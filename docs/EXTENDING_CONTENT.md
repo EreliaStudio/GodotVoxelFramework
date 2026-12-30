@@ -5,8 +5,8 @@ generic lives in the addon; each game adds its own **content types** and **creat
 without touching the addon code. Packs remain **data-only** (JSON + PNG): game scripts hold
 the schemas/pages, while the pack holds the content data.
 
-The framework visual catalogue (`VoxelVisualKit`: `entity`/`effect` content types + Studio
-pages) is built on this same API; see [VISUAL_CONTENT.md](VISUAL_CONTENT.md).
+The framework visual entity catalogue (`VoxelVisualKit`: `entity` content type + Studio page)
+is built on this same API; see [VISUAL_CONTENT.md](VISUAL_CONTENT.md).
 
 There are two extension levels:
 

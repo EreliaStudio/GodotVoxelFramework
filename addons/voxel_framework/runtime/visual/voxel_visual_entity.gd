@@ -3,11 +3,10 @@ extends Node3D
 ## Generic visual entity built from a data-only `entity` definition
 ## (`snapshot["custom"]["entity"][id]`): shared model (`VoxelModelInstance`), scale and role ->
 ## animation mapping (idle / walk / run / attack / hurt / death). It contains **no gameplay**
-## (health, AI, loot, feat board, equipment) and attaches **no effect automatically**: games
-## drive animations from their own gameplay scripts, subclass it and override
-## `_on_definition_applied` if useful, and call `VoxelVisualEffect.play(...)` explicitly when
-## they want a visual effect at a position/transform. New enemy/ally visuals are therefore
-## pure data (model + scale + animations) and reusable across Erelia/Vaylora.
+## (health, AI, loot, feat board, equipment) and no visual-effect logic: games drive
+## animations from their own gameplay scripts and subclass it, overriding
+## `_on_definition_applied` if useful. New enemy/ally visuals are therefore pure data
+## (model + scale + animations) and reusable across Erelia/Vaylora.
 
 signal role_changed(role: String, animation_id: String)
 signal animation_finished(animation_id: String)

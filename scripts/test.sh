@@ -55,7 +55,7 @@ echo "== Shared foundation tests (models, prefab runtime, terrain profile)"
 }
 grep -E "\[shared\] (RESULT|PASS|FAIL)" "$LOG_DIR/vf_shared.log"
 
-echo "== Generic visual catalogue tests (entities, effects, previews, Studio pages)"
+echo "== Generic visual entity catalogue tests (entities, no effects, previews, Studio page)"
 "$GODOT" --headless --path "$ROOT" -s tests/visual_test.gd > "$LOG_DIR/vf_visual.log" 2>&1 || {
   grep -nE "FAIL|SCRIPT ERROR|ERROR:" -A3 "$LOG_DIR/vf_visual.log" | head -50 >&2
   exit 1

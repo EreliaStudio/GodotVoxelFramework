@@ -2,6 +2,41 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.12.0] — 2026-12-30
+
+Remove visual effects feature pending redesign; keep pure visual entities.
+
+### Removed
+
+- **Visual effects feature** removed from framework and example:
+  - deleted `runtime/visual/voxel_visual_effect.gd` (`VoxelVisualEffect`) and its Studio
+    **Effets** page / content type registration (`effect` folder no longer created);
+  - `VoxelVisualKit` now registers only the pure `entity` content type + **Entités** page;
+  - `VoxelVisualPreview` is entity-only;
+  - example effects (`arcane_pulse`, `hit_spark`, `arcane_trail`) and all effect playback calls
+    removed; `MiniVoxelVisuals` now seeds only pure entities `golem_sentinel`/`statue_guardian`;
+  - removed `docs/screenshots/studio-effects.png` and effect references from README/docs;
+  - visual entities remain pure visuals (shared model + scale + role animations, no automatic
+    attachment, no effect fields).
+- Design notes for the future effects system are kept in
+  [docs/VISUAL_CONTENT.md](docs/VISUAL_CONTENT.md#visual-effects--removed-for-now-future-design-notes):
+  static vs mobile effects, effects spawning smaller child effects (fireworks, arrows with fire
+  trails), texture flipbooks/UV animation and data-configured shaders (packs stay data-only).
+  Nothing of that is implemented yet.
+
+### Tests
+
+- `tests/visual_test.gd` reduced to **44 assertions** focused on the visual entity catalogue:
+  kit installs only `entity` (no `effect` type, no `VoxelVisualEffect` file/class), entity
+  validator/builder/CRUD/Studio page, data-only save/reload/hash (entities only, no effects
+  folder), pure `VoxelVisualEntity` roles/velocity/fallbacks/cache/subclass hook/no attached
+  effects, 3D preview, example seeds.
+- Full suite: 716 assertions green (208+26+58+117+46+44+49+44+45+23+56).
+
+### Changed
+
+- Versions bumped to 0.12.0.
+
 ## [0.11.0] — 2026-12-30
 
 Explicit visual effect playback replaces the non-generic pre-attached "aura"; pure visual entities + moving/particle effects.

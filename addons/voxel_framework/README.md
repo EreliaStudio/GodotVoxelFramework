@@ -8,11 +8,10 @@ It provides:
 - data-only content packs (`VoxelContentPack`: JSON + PNG, SHA-256 hash, zip, custom content types);
 - shapes, voxels, model parts, models, rigid animations and the occlusion mesher (C++ GDExtension);
 - shared model/material caches (`VoxelModelInstance`);
-- generic visual catalogue (`runtime/visual/`): `VoxelVisualKit` (`entity` / `effect` content
-  types + Studio pages), `VoxelVisualEntity` (pure visual model/scale/roles, open subclass hook,
-  no auto-attached effects) and `VoxelVisualEffect` (explicit playback: `spawn`, `play_between`,
-  `play(parent, snapshot, id, P, R, S, P2, R2, S2, N, options)` for pulse/particles/model
-  recipes with light and easing);
+- generic visual entity catalogue (`runtime/visual/`): `VoxelVisualKit` (`entity` content type
+  + Studio **Entités** page), `VoxelVisualEntity` (pure visual model/scale/roles, open subclass
+  hook, no auto-attached effects) and `VoxelVisualPreview`; visual effects are not part of the
+  framework for now (future design notes in `docs/VISUAL_CONTENT.md`);
 - pass-based world generator (`VoxelGenerator`, `VoxelGenerationPass`, built-in passes, callables);
 - `VoxelWorld` streaming (per-player observers, remote-source client chunks, native/edits signals);
 - authoritative ENet multiplayer (`VoxelServer`, `VoxelClient`, `VoxelNetworkChannel`,

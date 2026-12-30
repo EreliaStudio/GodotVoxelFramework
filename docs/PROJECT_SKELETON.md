@@ -12,11 +12,11 @@ Godot project and use the example as a session/menu template.
 
 | Path | Role |
 | --- | --- |
-| `addons/voxel_framework/` | Generic native voxel framework (C++ GDExtension + GDScript runtime): content packs, shapes/voxels/models/animations, generic visual catalogue (`runtime/visual/`: entity/effect types, pages, runtime), occlusion mesher, streaming `VoxelWorld`, pass generator, ENet server/client/launcher, save store, prefab runtime/editor, Voxel Studio, creator pages. Nothing here imports example files. |
+| `addons/voxel_framework/` | Generic native voxel framework (C++ GDExtension + GDScript runtime): content packs, shapes/voxels/models/animations, generic visual entity catalogue (`runtime/visual/`: entity type, Studio page, `VoxelVisualEntity`, preview), occlusion mesher, streaming `VoxelWorld`, pass generator, ENet server/client/launcher, save store, prefab runtime/editor, Voxel Studio, creator pages. Nothing here imports example files. Visual effects are not included for now (design notes in [VISUAL_CONTENT.md](VISUAL_CONTENT.md)). |
 | `examples/mini_minecraft/main.gd`, `examples/mini_minecraft/main.tscn` | Example game entry scene: main menu, session modes, room/course build, player, HUD, proxies, pause menu, save requests, Studio wiring. Copy/replace it for your game. |
 | `examples/mini_minecraft/mini_world_generator.gd` | Example pass pipeline (native terrain + caves + ores + prefab ruins). Replace with your own `VoxelGenerator` subclass or use `terrain_profile`. |
 | `examples/mini_minecraft/mini_game_content.gd` | Example custom content type (`biome`) and custom creator page (`Biomes`) installed in Studio. |
-| `examples/mini_minecraft/mini_game_visuals.gd` | Example visual seeds using the framework catalogue: pure entities `golem_sentinel`/`statue_guardian`, effects `arcane_pulse` (pulse), `hit_spark` (particle burst) and `arcane_trail` (continuous particles played from P/R/S to P2/R2/S2). |
+| `examples/mini_minecraft/mini_game_visuals.gd` | Example visual seeds using the framework entity catalogue: pure entities `golem_sentinel` and `statue_guardian` (shared models + animation roles, no effects). |
 | `examples/mini_minecraft/player.gd`, `predefined_room.gd`, `physics_course.gd` | Demo FPS/TPS controller and demo structures. |
 | `starter_pack/` | Seed data-only content pack (JSON + PNG). Copied into `user://pack` on first launch. |
 | `tests/`, `tools/`, `scripts/` | Headless test suites, validators, screenshot capture helper and build/test scripts. |
@@ -29,15 +29,15 @@ Everything visual lives in the data-only pack and is edited in Voxel Studio:
 - **Forme** / **Voxel**: block shapes (CSG) and voxels (shape + atlas/fallback colours).
 - **Partie** / **Modèle** / **Animation**: free CSG parts (arms, legs, heads, weapons...),
   models assembled through articulation slots, rigid transform animation clips.
-- **Entités visuelles** / **Effets visuels** (generic visual kit): `VoxelVisualKit.install(pack,
-  studio)` registers `entity` and `effect` content types + Studio pages with 3D previews. An
-  entity definition is a pure visual: shared model, scale, animation roles (`idle`, `walk`,
-  `run`, `attack`, `hurt`, `death`), walk/run thresholds — **no attached effects, no gameplay**.
-  An effect definition is a `pulse`, `particles` (burst or continuous) or `model` recipe with
-  colours, particles, light and default duration. Effects are **only played explicitly** by
-  game code, e.g. `VoxelVisualEffect.play(parent, snapshot, id, P, R, S, P2, R2, S2, N)` for a
-  projectile/trail moving from one pose to another over N seconds, or
-  `VoxelVisualEffect.spawn(parent, snapshot, id, position)` for a fixed pose.
+- **Entités visuelles** (generic visual kit): `VoxelVisualKit.install(pack, studio)` registers
+  the `entity` content type + Studio **Entités** page with a 3D preview. An entity definition
+  is a pure visual: shared model, scale, animation roles (`idle`, `walk`, `run`, `attack`,
+  `hurt`, `death`), walk/run thresholds — **no gameplay and no attached effects**. Runtime
+  `VoxelVisualEntity` plays roles (`set_move_velocity`, `play_attack`, ...) and exposes
+  `_on_definition_applied` for gameplay subclasses.
+- **Effets visuels** : retirés du framework pour l'instant. Les notes de conception pour plus
+  tard (effets statiques/mobiles, effets enfants, textures flipbook, shaders paramétrés) sont
+  dans [VISUAL_CONTENT.md](VISUAL_CONTENT.md#visual-effects--removed-for-now-future-design-notes).
 - **Game content types/pages**: `biome` in the example; future `monster`, `feat`, `equipment`,
   `recipe`... registered by your game scripts with `VoxelContentPack.register_content_type`
   and `VoxelStudio.register_content_page`.
@@ -143,11 +143,12 @@ stay identical on both sides.
 
 - **Generic addon**: packs/hash, generation passes/base terrain, streaming per observer,
   authoritative server/client transport, edit journal, save store, prefab runtime/editor,
-  generic visual catalogue (`VoxelVisualKit`, `VoxelVisualEntity`, `VoxelVisualEffect`),
+  generic visual entity catalogue (`VoxelVisualKit`, `VoxelVisualEntity`, `VoxelVisualPreview`),
   occlusion mesher, shared model/material cache, Studio and custom creator pages.
 - **Game layer**: main menu layout, room/course content, player controller, which prefabs are
-  scattered, which visual entities/effects are seeded, gameplay events, save metadata (e.g.
-  `structure_built`), proxies' look.
+  scattered, which visual entities are seeded, gameplay events, save metadata (e.g.
+  `structure_built`), proxies' look. Visual effects will return later as an explicit,
+  non-pre-attached system (see design notes).
 - **Still planned platform pieces**: HTTP pack distribution/auto-update (handshake already
   rejects hash mismatches and reports `server_hash`), server-side GDScript mod loading/sandbox,
   prediction/reconciliation, data-driven gameplay layer (entities/interactions/UI/effects).
