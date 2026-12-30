@@ -933,7 +933,7 @@ func _collect_files() -> Array:
 	return files
 
 
-func _collect_files_recursive(root: String, relative: String, files: Array) -> void:
+static func _collect_files_recursive(root: String, relative: String, files: Array) -> void:
 	var dir_path := root.path_join(relative) if relative != "" else root
 	var dir := DirAccess.open(dir_path)
 	if dir == null:
@@ -946,17 +946,29 @@ func _collect_files_recursive(root: String, relative: String, files: Array) -> v
 		_collect_files_recursive(root, relative.path_join(sub) if relative != "" else sub, files)
 
 
-func content_hash() -> String:
-	save()
+## SHA-256 of a data-only pack directory (relative file paths + file bytes, sorted). Pure
+## read-only helper usable by handshake code on both client and server without rewriting files.
+static func hash_directory(dir_path: String) -> String:
+	var files: Array = []
+	_collect_files_recursive(dir_path, "", files)
+	files.sort()
 	var context := HashingContext.new()
 	context.start(HashingContext.HASH_SHA256)
-	for rel in _collect_files():
-		var file := FileAccess.open(pack_dir.path_join(rel), FileAccess.READ)
+	for rel in files:
+		var file := FileAccess.open(dir_path.path_join(rel), FileAccess.READ)
 		if file == null:
 			continue
-		context.update(rel.to_utf8_buffer())
-		context.update(file.get_buffer(file.get_length()))
+		context.update(str(rel).to_utf8_buffer())
+		var bytes := file.get_buffer(file.get_length())
+		if not bytes.is_empty():
+			context.update(bytes)
 	return context.finish().hex_encode()
+
+
+func content_hash(save_first: bool = true) -> String:
+	if save_first:
+		save()
+	return hash_directory(pack_dir)
 
 
 func export_zip(zip_path: String) -> bool:

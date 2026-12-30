@@ -1,6 +1,6 @@
 # Godot Voxel Framework
 
-**v0.8.0 — shared voxel foundation for Erelia & Vaylora: shared data-only models/content, prefab runtime, configurable terrain, custom creator pages, Sparkle-grade occlusion mesher, multiplayer-ready streaming and in-game Voxel Studio.**
+**v0.9.0 — generic voxel-world framework & cloneable project skeleton: pass-based world generator (caves, ores, replaces, cross-chunk prefab scattering...), authoritative ENet multiplayer (player-hosted or dedicated program, solo = hidden local dedicated server), per-player streaming, data-only save/load slots, main menu, shared data-only models/content, prefab runtime, configurable terrain, custom creator pages, Sparkle-grade occlusion mesher and in-game Voxel Studio.**
 A Godot 4.8 addon built on a C++23 GDExtension (`godot-cpp` 10.0.1-stable) plus runtime GDScript.
 It ships a small playable voxel demo (first/third person, physics test course, predefined spawn
 room) and a **ready-made in-game Voxel Studio**: a dedicated HUD with an **open-files bar** to
@@ -8,6 +8,10 @@ edit the content pack (shapes, voxels, free-form model parts, models, Sparkle-st
 and **prefab documents** (empty 1×1 grid at `y=0`, creative fly, inventory + shortcut bar,
 oriented blocks, tagged markers) — all stored as **data-only files** (JSON + PNG). Future games
 only call the studio's open function to get the whole editor.
+
+**Project-skeleton main menu** — Solo (hidden local dedicated server + ENet client), player-hosted / join multiplayer, and data-only save slots:
+
+![Project-skeleton main menu](docs/screenshots/main-menu.png)
 
 ![Game demo — spawn facing the predefined room](docs/screenshots/game.png)
 
@@ -47,8 +51,16 @@ Requirements: Godot **4.8** (Forward+). The compiled Linux editor library is che
 `addons/voxel_framework/bin/`; rebuild it with `scripts/build.sh` after touching C++.
 
 ```bash
-godot --path .            # or run game/main.tscn from the editor
+godot --path .            # opens the project-skeleton main menu (Solo / Multiplayer / Save slots)
+godot --path . -- --solo  # skip menu: hidden local dedicated server + ENet client
+godot --path . -- --host 7777   # player-hosted (listen) server
+godot --path . -- --join 127.0.0.1:7777
+godot --headless --path . -- --voxel-server --port 7777   # dedicated program
 ```
+
+The repository is designed to be **cloned and edited directly** as a game skeleton: keep the
+generic `addons/voxel_framework/` and replace/extend `game/`, `starter_pack/` and your content.
+See [docs/PROJECT_SKELETON.md](docs/PROJECT_SKELETON.md).
 
 - **ZQSD / WASD** (physical) + mouse — move, look; **Space** jump; **Shift** sprint.
 - **Left click / right click** — break / place the selected voxel.
@@ -58,7 +70,7 @@ godot --path .            # or run game/main.tscn from the editor
 - **V** — toggle **FPS / TPS** (third person uses a `SpringArm3D` camera with wall collision; mouse wheel zooms).
 - **F7** — open the **Voxel Studio** on the content pack (also in the pause menu).
 - **F8** — open the **Voxel Studio** directly on a new prefab document (also in the pause menu).
-- **Esc** — pause menu (Resume, Open Voxel Studio, New prefab, Quit).
+- **Esc** — pause menu (Resume, Studio, host/join, save/load slot, main menu, quit).
 
 A flat spawn plateau is carved into the generator: the predefined room stands in the middle,
 and a **physics test course** sits east of the hall (paved connector at `z=28`): successive rows
@@ -83,10 +95,37 @@ with priorities and a remote chunk source for clients). See
 [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
 
 The bundled starter pack (v1.1.0) is copied to `user://pack` on first launch. The content
-document edits that copy; saving reloads the world, voxels, textures, showcase models, hotbar and
-all open prefab documents. When the bundled starter pack version is newer than the working copy,
-it replaces `user://pack` so new default shapes reach existing players. Delete `user://pack` to
-restore the bundled starter content.
+document edits that copy; saving reloads the content **and restarts the authoritative server**
+(fresh hidden local server for Solo, or rebuilds the room/course in a player-hosted session)
+before the client reconnects. When the bundled starter pack version is newer than the working
+copy, it replaces `user://pack` so new default shapes reach existing players. Delete
+`user://pack` (and incompatible saves) to restore the bundled starter content.
+
+## New in 0.9.0 — generic worlds, multiplayer, saves, skeleton
+
+- **Pass-based generator** (`VoxelGenerator`, `VoxelGenerationPass`, `VoxelGenerationContext`):
+  ordered passes on a shared chunk buffer, deterministic world-space hashes/noise, native
+  `VoxelBaseTerrainPass`, `VoxelEmptyChunkPass`, `VoxelCavesPass`, `VoxelOreVeinsPass`,
+  `VoxelReplacePass`, `VoxelPrefabScatterPass` (seam-free across chunk borders), callable passes,
+  `VoxelGenerator.attach(world)` feeding `VoxelWorld` remote-source streaming. Demo pipeline:
+  base terrain + caves + ore veins + waystone ruin prefabs. Guide:
+  [docs/GENERATION.md](docs/GENERATION.md).
+- **Authoritative ENet multiplayer** (`runtime/net/`): `VoxelNetworkChannel` fixed-path RPC
+  relay, `VoxelServer`, `VoxelClient`, `VoxelServerLauncher`, `VoxelRemotePlayerProxy`.
+  Solo = hidden `--voxel-server` child process on `127.0.0.1` (`VoxelServerLauncher` + ready
+  file + parent monitor), player-hosted listen server (`--host` / menu *Héberger*), dedicated
+  headless program (`--voxel-server --port`), remote client (`--join`). Pack SHA-256 handshake
+  (mismatch rejected with `server_hash`), per-player chunk request queues/throttle, streaming
+  around own + remote players, edit intents/journal/revision broadcast with replay on chunk
+  reload, player states, events, custom messages, game-ready. Guide:
+  [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
+- **Saves** (`VoxelSaveStore`, `user://saves/*.json`): authoritative JSON slots (world config +
+  terrain profile, primary player, edit journal, structure flag/meta); client save requests via
+  dedicated/host server, `--load-save slot` loads before world creation and replays edits on
+  chunk load; main menu and pause menu save/load controls.
+- **Cloneable skeleton**: main menu with Solo, Host, Join, Load save slots and Quit; CLI flags
+  `--solo`, `--host`, `--join`, `--load-save`, `--voxel-server`; pause menu returns to main
+  menu. Guide: [docs/PROJECT_SKELETON.md](docs/PROJECT_SKELETON.md).
 
 ## What works
 
@@ -186,12 +225,12 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
 - **Configurable terrain profile** (`VoxelWorld.terrain_profile`): height noise
   base/amplitude/min/max/cutoff + octaves, layer voxel ids/depths, tree ids/density/trunk
   settings, plateau rectangle/top/margin. Defaults keep the starter terrain; each game sets its
-  own profile and changing it reloads chunks. Complex generators can use the remote-source
-  `chunk_requested` / `supply_chunk_volume` hook until native generation passes land.
+  own profile and changing it reloads chunks. Complex generators use the new `VoxelGenerator`
+  pass pipeline attached through the remote-source `chunk_requested` / `supply_chunk_volume`
+  sink ([docs/GENERATION.md](docs/GENERATION.md)).
 - **Audit guide**: [docs/COMMON_FOUNDATION.md](docs/COMMON_FOUNDATION.md) — status matrix,
   how to share packs/models/prefabs between both games, what stays game-specific and the
-  remaining common gaps (multiplayer transport, pack distribution, generation passes, gameplay
-  data layer).
+  remaining common gaps (pack distribution/update, gameplay data layer, native/threaded passes).
 
 ![Custom Biomes page in Voxel Studio](docs/screenshots/studio-biomes.png)
 
@@ -206,11 +245,21 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   triangles, `StaticBody3D` + concave collision, DDA voxel raycast, oriented voxel placement
   (`set_voxel_oriented`), batch edits (`apply_voxel_edits`) remeshing only touched/affected
   neighbour chunks, content reload. A flat spawn plateau is carved into the generator.
-- **Multiplayer-ready streaming**: local observer + extra observers around other players
-  (`set_stream_observer`, `set_stream_observer_target`, per-observer radius/priority, hysteresis,
+- **Per-player streaming + real multiplayer**: local observer (can be disabled on dedicated
+  servers with `local_observer_enabled`) + extra observers around every networked player
+  (`set_stream_observer`, node targets, per-observer radius/priority, hysteresis,
   `get_observer_chunks`, `get_wanted_chunks`); remote chunk source for clients
   (`set_remote_source(true)`, `chunk_requested`, `export_chunk_volume`,
-  `supply_chunk_volume`) — see [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
+  `supply_chunk_volume`); `edits_applied(edits)` signal + `generate_chunk_volume(coord)` native
+  helper; ENet server/client/launcher and save journal — see
+  [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
+- **Pass-based generator** (`runtime/generator/`): `VoxelGenerator`, `VoxelGenerationContext`,
+  `VoxelGenerationPass`, `VoxelCallablePass`, built-in base/empty/caves/ore/replace/prefab
+  scatter passes, attached to the server world's remote-source sink. Demo:
+  `game/demo_world_generator.gd`. See [docs/GENERATION.md](docs/GENERATION.md).
+- **Save slots** (`runtime/save/voxel_save_store.gd`): JSON capture/read/list/delete of
+  authoritative worlds (config, player, journal, metadata), compatible with `VoxelServer`
+  journal export/import and hidden-server `--load-save`.
 - **Predefined spawn room** (`game/predefined_room.gd`): built at spawn on the plateau — a
   large open-air hall (no ceiling, brick walls with windows: 6 high on the sides, tall north
   wall for the upper door), a west mezzanine made of upside-down `slab_planks` with low slab
@@ -261,10 +310,27 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   identical two-game packs/models/animations, snapshot spawning + shared mesh/material cache,
   prefab runtime rotation/placement/markers/`apply_to_world`, configurable terrain profile
   (layers, trees, plateau, reload).
-- `tests/studio_test.gd` — **46 integration assertions** on the real game scene: F7/F8 and pause
-  menu open calls, HUD/player pause/light masks/camera restore, open-files tabs, prefab
-  save/load with markers, prefab list opening tabs, dirty-tab save-and-close confirmation, pack
-  save reload and studio reopen state.
+- `tests/generator_test.gd` — **49 assertions** on the pass generator: context buffers/hashes/
+  noise, pass ordering/insert/remove/move/enable/alias, native base fidelity, caves/ores/
+  replace passes, cross-chunk prefab scatter (four chunks compared with `PrefabRuntime`),
+  attached world streaming, demo pipeline.
+- `tests/multiplayer_test.gd` — **44 real ENet assertions**: dedicated server subprocess +
+  two client subprocesses at different areas (handshake/game_ready, 30-chunk per-player
+  streaming union + remote-player auto observers, bidirectional edits, events, player table,
+  live server stats/journal, pack hash mismatch, launcher kill); in-process player-hosted
+  (listen) server with remote client (host edits, client edits, host state, events, per-peer
+  observers, journal).
+- `tests/save_load_test.gd` — **45 assertions**: save store capture/JSON/list/delete/corrupt
+  handling/compatibility, journal export/import into loaded chunks and replay-on-load, full
+  demo solo flow (edit + move → client-requested server save → `--load-save` fresh hidden
+  server → restored room/edits/player → return to main menu with listed slot), and real
+  player-hosted main + client subprocess (remote edit/geometry replication, proxies, host local
+  save with full journal).
+- `tests/studio_test.gd` — **56 integration assertions** on the real game scene: main menu
+  skeleton, Solo hidden local server + real ENet client startup, F7/F8 and pause menu open
+  calls, HUD/player pause/light masks/camera restore, open-files tabs, prefab save/load with
+  markers, prefab list opening tabs, dirty-tab save-and-close confirmation, pack save restart
+  of the hidden server, and studio reopen state.
 - `tools/make_starter_pack.gd` — regenerates `starter_pack/` (atlas, shapes, voxels, parts,
   generated part textures, golem/statue models, walk/idle animations).
 - `tools/validate.gd` — validates the bundled starter pack and prints a JSON report.
@@ -276,6 +342,10 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
 scripts/build.sh
 GODOT=/path/to/godot scripts/test.sh
 ```
+
+The full suite currently runs **672 headless assertions** (208 contract + 26 occlusion + 58
+streaming + 117 extensibility + 46 shared foundation + 49 generator + 44 real ENet multiplayer
++ 45 save/load + 23 walkability + 56 studio integration).
 
 ## Repository layout
 
@@ -294,44 +364,48 @@ addons/voxel_framework/
   runtime/creator/                VoxelCreator shell, page registry, VoxelCreatorPage base, VoxelCreatorSchemaPage, 5 built-in pages
   runtime/studio/voxel_studio.gd  VoxelStudio: open-files HUD, tabs, embedded documents, open API
   runtime/prefab/                 PrefabEditor, PrefabStage, PrefabFlyCamera, PrefabStore, PrefabRuntime
-game/                             playable demo
-  main.gd, player.gd, main.tscn   game loop, FPS/TPS player, hotbar, menus, studio wiring
+  runtime/generator/              VoxelGenerator, context, pass base/callable + built-in passes
+  runtime/net/                    VoxelNetworkChannel, VoxelServer, VoxelClient, VoxelServerLauncher, VoxelRemotePlayerProxy
+  runtime/save/voxel_save_store.gd JSON save slots + journal capture/restore helpers
+game/                             cloneable skeleton / playable demo
+  main.gd, player.gd, main.tscn   main menu, session modes (solo/host/join/dedicated), saves, FPS/TPS player, studio wiring
+  demo_world_generator.gd         example generator pipeline (base + caves + ores + waystone ruins)
   demo_custom_content.gd          example custom content type (Biome) + custom Biomes page
   predefined_room.gd              spawn room built on the plateau
   physics_course.gd               collision/physics test course (walls, murets, stairs, ramp)
 starter_pack/                     bundled data-only content pack (v1.1.0)
 tools/                            starter pack generator, Sparkle shape fixtures, validate, capture
-tests/                            tests.gd, occlusion_test.gd, world_streaming_test.gd, extensibility_test.gd, shared_foundation_test.gd, walk_test.gd, studio_test.gd
-docs/                             ARCHITECTURE.md, COMMON_FOUNDATION.md, CONTENT_PACK.md, STUDIO.md, MULTIPLAYER.md, EXTENDING_CONTENT.md, screenshots
+tests/                            tests.gd, occlusion_test.gd, world_streaming_test.gd, extensibility_test.gd, shared_foundation_test.gd, generator_test.gd, multiplayer_test.gd, save_load_test.gd, walk_test.gd, studio_test.gd, fixtures/
+docs/                             ARCHITECTURE.md, COMMON_FOUNDATION.md, CONTENT_PACK.md, STUDIO.md, MULTIPLAYER.md, GENERATION.md, PROJECT_SKELETON.md, EXTENDING_CONTENT.md, screenshots
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/COMMON_FOUNDATION.md](docs/COMMON_FOUNDATION.md),
-[docs/CONTENT_PACK.md](docs/CONTENT_PACK.md), [docs/STUDIO.md](docs/STUDIO.md),
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PROJECT_SKELETON.md](docs/PROJECT_SKELETON.md),
+[docs/COMMON_FOUNDATION.md](docs/COMMON_FOUNDATION.md), [docs/CONTENT_PACK.md](docs/CONTENT_PACK.md),
+[docs/GENERATION.md](docs/GENERATION.md), [docs/STUDIO.md](docs/STUDIO.md),
 [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) and [docs/EXTENDING_CONTENT.md](docs/EXTENDING_CONTENT.md).
 
 ## Not implemented yet (next milestones)
 
-This is the working single-player foundation (content core + ready-made studio + demo game).
-The planned platform layer is not built yet:
+The generic world/multiplayer/save foundation is implemented and tested. Remaining platform
+work:
 
-- **Multiplayer**: the streaming core is in place (multi-observer interest sets around all
-  players, remote chunk source for clients, cross-chunk occlusion, edit/remesh hooks — see
-  [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md)); still to build: ENet transport/RPCs, entity and
-  edit replication, solo local server subprocess on `127.0.0.1`, dedicated headless server and
-  server-side GDScript mods.
-- **Pack distribution**: server-driven pack handshake (client `client_hash` + capability
-  manifest, `required_capabilities`, HTTP zip download, atomic extraction, live updates).
-- **Prefab gameplay layer**: `PrefabRuntime` now places prefab blocks into the world and
-  returns transformed markers (anchors, spawns, chests…), but game-specific marker behaviours
-  (spawns, NPC/model placement, chests, doors, lights/materials) remain to be built per game or
-  as a shared schema once Erelia and Vaylora converge.
-- **Gameplay data types**: entity definitions, interactions/prompts, declarative UI + data-driven
-  renderer, effect primitives, sounds (including animation/effect editors).
-- **Generator passes**: the built-in generator is now data-driven through
-  `VoxelWorld.terrain_profile` (height octaves, layers, trees, plateau) and games can plug a
-  custom generator through the remote-source `chunk_requested`/`supply_chunk_volume` hook;
-  Sparkle-style pluggable passes (biome distribution, strata, prefab scattering,
-  masks/dependencies, native/server GDScript passes) are still to do.
-- Erelia-specific content (biomes, prefab gameplay, levels) will be built on top of this framework.
+- **Pack distribution**: HTTP pack requirement/download/update after `pack_hash_mismatch`
+  (capability manifest, client hash, zip transfer, atomic extraction, live update, optional
+  multi-pack layering). Handshake and rejection with `server_hash` exist; packs stay data-only.
+- **Server-side mods**: loading game GDScript mods on dedicated/host servers outside packs with
+  a trust/capability model. Dedicated servers currently run the project's own main scene.
+- **Multiplayer refinements**: client-side edit prediction/reconciliation, periodic chunk hash
+  resync, delta compression/batched interest push, bandwidth budgets, party/spectator observers
+  UI, chat/voice.
+- **Generator passes (native/threaded)**: current passes run synchronously on the main thread
+  in GDScript (native C++ base terrain still off-thread for native generation); a native pass
+  ABI, threaded GDScript pass scheduling, biome-distribution helpers, dependency/mask graph and
+  generator descriptors in saves are future work.
+- **Prefab gameplay layer**: `PrefabRuntime` places blocks and returns transformed markers;
+  game-specific marker behaviours (spawns, NPC/model placement, chests, doors, lights) remain
+  per game or a shared schema.
+- **Gameplay data types**: entity definitions, interactions/prompts, declarative UI renderer,
+  effect primitives, sounds and their creator pages.
+- Erelia/Vaylora-specific content and gameplay will be built on top of this framework.
 
 Packs are strictly data-only (JSON + PNG) and the client never executes code from a pack.

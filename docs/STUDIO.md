@@ -57,7 +57,11 @@ player through `opened` / `closed` (in the demo, `main.gd` does exactly that).
 Host pack reload flow: when the content document saves, `VoxelStudio` rebuilds its snapshot,
 updates every open prefab editor's registry/inventory/hotbar and emits `pack_saved(pack)`. The
 host then reloads its world/registry and may call `studio.on_pack_reloaded(pack, snapshot)` to
-share the rebuilt snapshot (optional, the studio already updated itself).
+share the rebuilt snapshot (optional, the studio already updated itself). In a multiplayer
+default game the authoritative world lives on the server: the demo's `game/main.gd` handles
+`pack_saved` by stopping/reconnecting the client, restarting a fresh hidden local dedicated
+server for Solo (so it loads the updated pack and pack hash), or rebuilding the world/room in a
+player-hosted session; remote clients must reload the same pack.
 
 ## Open-files bar (top HUD)
 
@@ -180,5 +184,6 @@ var built := PrefabRuntime.build_prefab(prefab_data, Vector3i(4, 8, -2), turns)
 | `addons/voxel_framework/runtime/prefab/prefab_runtime.gd` | `PrefabRuntime`: prefab loading, quarter-turn transforms, block edits/markers/bounds, `apply_to_world`. |
 
 `tests/tests.gd` covers store/stage/editor basics and `VoxelStudio` tabs, switching, dirty
-confirmation and close/reopen; `tests/studio_test.gd` drives the real game scene through F7/F8,
-the pause menu, prefab save/load with markers, tab close confirmation and pack-save reload.
+confirmation and close/reopen; `tests/studio_test.gd` drives the real game scene through the
+main menu, hidden solo multiplayer startup, F7/F8, the pause menu, prefab save/load with
+markers, tab close confirmation and pack-save hidden-server restart.

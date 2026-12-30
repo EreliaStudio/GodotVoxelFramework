@@ -1,0 +1,209 @@
+class_name VoxelGenerator
+extends RefCounted
+## Ordered, extensible chunk generator built from `VoxelGenerationPass` objects. Attach it to
+## a `VoxelWorld` with `attach(world)`: the world switches to the remote-source mode (no native
+## generation jobs), emits `chunk_requested(coord)` when a chunk enters any observer's stream,
+## and the generator runs all passes and supplies the finished volume (`supply_chunk_volume`).
+## On a dedicated/host server the generator therefore produces authoritative chunks; clients
+## never run it (they receive chunks from the server). `BaseTerrainPass` reuses the native C++
+## terrain profile as the base layer, then custom passes (caves, ores, prefabs, biomes...) add
+## complexity on top.
+
+signal chunk_generated(coord: Vector3i)
+signal passes_changed
+
+var passes: Array[VoxelGenerationPass] = []
+var world: VoxelWorld
+var chunk_size: int = 16
+var seed: int = 1337
+## When true, a pass may implement `generate(context)` instead of `apply(context)`.
+var prefer_generate_alias: bool = false
+var generated_chunks: int = 0
+var last_stats: Dictionary = {}
+var total_generation_ms: float = 0.0
+
+var _attached: bool = false
+
+
+func add_pass(generation_pass: VoxelGenerationPass, at: int = -1) -> VoxelGenerationPass:
+	if generation_pass == null:
+		return null
+	if at < 0 or at >= passes.size():
+		passes.append(generation_pass)
+	else:
+		passes.insert(at, generation_pass)
+	passes_changed.emit()
+	return generation_pass
+
+
+func add_callable(pass_name: String, callable: Callable, at: int = -1) -> VoxelCallablePass:
+	var generation_pass := VoxelCallablePass.new(pass_name, callable)
+	add_pass(generation_pass, at)
+	return generation_pass
+
+
+func remove_pass(pass_or_name) -> bool:
+	var index := get_pass_index(pass_or_name)
+	if index < 0:
+		return false
+	passes.remove_at(index)
+	passes_changed.emit()
+	return true
+
+
+func get_pass_index(pass_or_name) -> int:
+	if pass_or_name is VoxelGenerationPass:
+		return passes.find(pass_or_name)
+	if pass_or_name is String:
+		for i in passes.size():
+			if passes[i].pass_name == str(pass_or_name):
+				return i
+	return -1
+
+
+func get_pass(pass_name: String) -> VoxelGenerationPass:
+	var index := get_pass_index(pass_name)
+	return passes[index] if index >= 0 else null
+
+
+func has_pass(pass_or_name) -> bool:
+	return get_pass_index(pass_or_name) >= 0
+
+
+func move_pass(from: int, to: int) -> bool:
+	if from < 0 or from >= passes.size() or to < 0 or to >= passes.size():
+		return false
+	var generation_pass := passes[from]
+	passes.remove_at(from)
+	passes.insert(to, generation_pass)
+	passes_changed.emit()
+	return true
+
+
+func clear_passes() -> void:
+	passes.clear()
+	passes_changed.emit()
+
+
+func count_passes() -> int:
+	return passes.size()
+
+
+func get_pass_names() -> Array:
+	var names: Array = []
+	for generation_pass in passes:
+		names.append(generation_pass.pass_name)
+	return names
+
+
+func set_pass_enabled(pass_name: String, enabled: bool) -> bool:
+	var generation_pass := get_pass(pass_name)
+	if generation_pass == null:
+		return false
+	generation_pass.enabled = enabled
+	passes_changed.emit()
+	return true
+
+
+func _effective_chunk_size() -> int:
+	if world != null:
+		return world.get_chunk_size()
+	return chunk_size
+
+
+func _effective_seed() -> int:
+	if world != null:
+		return world.get_seed()
+	return seed
+
+
+## Runs all enabled passes for `coord` and returns `{size, coord, seed, ids, orientations, hash,
+## voxel_count, pass_timings, pass_count}`. Does not require an attached world.
+func generate_chunk(coord: Vector3i) -> Dictionary:
+	var size := maxi(8, _effective_chunk_size())
+	var context := VoxelGenerationContext.new(coord, size, _effective_seed(), world, self)
+	var started := Time.get_ticks_usec()
+	var timings: Array = []
+	var executed := 0
+	for generation_pass in passes:
+		if generation_pass == null or not generation_pass.enabled:
+			continue
+		var pass_start := Time.get_ticks_usec()
+		if prefer_generate_alias:
+			generation_pass.generate(context)
+		else:
+			generation_pass.apply(context)
+		timings.append({"name": generation_pass.pass_name, "ms": float(Time.get_ticks_usec() - pass_start) / 1000.0})
+		executed += 1
+	var elapsed_ms := float(Time.get_ticks_usec() - started) / 1000.0
+	total_generation_ms += elapsed_ms
+	last_stats = {"coord": coord, "size": size, "seed": context.seed, "pass_count": executed, "pass_timings": timings, "generation_ms": elapsed_ms}
+	var result := {
+		"coord": coord,
+		"size": Vector3i(size, size, size),
+		"seed": context.seed,
+		"ids": context.ids,
+		"orientations": context.orientations,
+		"hash": _volume_hash(context.ids, context.orientations),
+		"voxel_count": context.voxel_count(),
+		"pass_timings": timings,
+		"pass_count": executed,
+		"generation_ms": elapsed_ms,
+	}
+	return result
+
+
+func generate_chunk_with_context(coord: Vector3i) -> VoxelGenerationContext:
+	var size := maxi(8, _effective_chunk_size())
+	return VoxelGenerationContext.new(coord, size, _effective_seed(), world, self)
+
+
+static func _volume_hash(ids: PackedInt32Array, orientations: PackedByteArray) -> String:
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(ids.to_byte_array())
+	ctx.update(orientations)
+	return ctx.finish().hex_encode()
+
+
+## Hooks the generator to `world`: switches the world to remote-source chunking and answers
+## every `chunk_requested(coord)` synchronously with `supply_chunk_volume`.
+func attach(p_world: VoxelWorld) -> void:
+	if p_world == null:
+		return
+	if _attached and world != null and world.chunk_requested.is_connected(_on_chunk_requested):
+		world.chunk_requested.disconnect(_on_chunk_requested)
+	world = p_world
+	world.set_remote_source(true)
+	if not world.chunk_requested.is_connected(_on_chunk_requested):
+		world.chunk_requested.connect(_on_chunk_requested)
+	_attached = true
+
+
+func detach() -> void:
+	if world != null and world.chunk_requested.is_connected(_on_chunk_requested):
+		world.chunk_requested.disconnect(_on_chunk_requested)
+	_attached = false
+	world = null
+
+
+func is_attached() -> bool:
+	return _attached and world != null
+
+
+func _on_chunk_requested(coord: Vector3i) -> void:
+	if world == null or not _attached:
+		return
+	var packet := generate_chunk(coord)
+	if world.supply_chunk_volume(coord, packet.ids, packet.orientations):
+		generated_chunks += 1
+		chunk_generated.emit(coord)
+
+
+## Convenience descriptor for debug UI / docs.
+func describe() -> Dictionary:
+	var pass_descriptions: Array = []
+	for generation_pass in passes:
+		if generation_pass != null:
+			pass_descriptions.append(generation_pass.describe())
+	return {"passes": pass_descriptions, "attached": is_attached(), "generated_chunks": generated_chunks, "last_stats": last_stats}

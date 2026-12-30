@@ -17,6 +17,7 @@ var _prefab := false
 var _prefab_demo := false
 var _open_inventory := false
 var _marker_dialog := false
+var _menu := false
 
 
 func _initialize() -> void:
@@ -55,6 +56,8 @@ func _initialize() -> void:
 				_open_inventory = true
 			"--marker-dialog":
 				_marker_dialog = true
+			"--menu":
+				_menu = true
 		i += 1
 	call_deferred("_run")
 
@@ -63,8 +66,23 @@ func _run() -> void:
 	var scene: PackedScene = load("res://game/main.tscn")
 	var main: Node = scene.instantiate()
 	root.add_child(main)
-	for _i in 30:
-		await process_frame
+	await process_frame
+	if not _menu and main.has_method("start_solo_game"):
+		main.call("start_solo_game", "")
+	if _menu:
+		for _i in 20:
+			await process_frame
+	elif _page == "":
+		# Solo launches a hidden local dedicated server subprocess + ENet client; wait for the
+		# real handshake/streaming instead of a fixed frame count.
+		var wait_start := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - wait_start < 20000 and not bool(main.get("_spawn_ready")):
+			await process_frame
+		for _i in 8:
+			await process_frame
+	else:
+		for _i in 30:
+			await process_frame
 	if _page != "":
 		var studio: VoxelStudio = main.get("studio")
 		studio.open_studio()
@@ -85,7 +103,7 @@ func _run() -> void:
 		for _i in 30:
 			await process_frame
 	else:
-		for _i in _frames:
+		for _i in maxi(2, _frames):
 			await process_frame
 			if bool(main.get("_spawn_ready")):
 				break

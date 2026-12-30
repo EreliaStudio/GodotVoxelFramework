@@ -35,7 +35,10 @@ VoxelStudio (runtime/studio) ──► VoxelCreator (content document)
 | `VoxelModelPart` | Free geometric forms (`box` / `prism`, add/subtract, position/rotation/size) baked through CSG, articulation slots, deterministic UV-atlas unwrap, `build_mesh()`, `generate_texture(size)`. |
 | `VoxelModel` | Editable model description: array of node dictionaries `{name, part_id, parent, slot, position, rotation, scale}` with validation. |
 | `VoxelAnimation` | Reusable clip: duration, loop, tracks `{target: rotation|translation|scale, node, slot, keys}` with keyframe validation. |
-| `VoxelWorld` | 3D chunk grid (`16³` default, 8–32), worker pool (`worker_threads`, 1–4) for terrain generation (`seed`, configurable `terrain_profile`: height octaves, layer ids/depth, trees, plateau) and occlusion meshing from immutable snapshots, multi-observer streaming (local target + extra networked-player observers with radii/priority/hysteresis), `MeshInstance3D` + `StaticBody3D` per chunk, DDA voxel raycast, `set_voxel` / `set_voxel_oriented` / `apply_voxel_edits` with neighbour-aware synchronous remesh, remote chunk source (`chunk_requested` / `export_chunk_volume` / `supply_chunk_volume`) usable as a custom generator hook too, stats and `get_chunk_info`. |
+| `VoxelWorld` | 3D chunk grid (`16³` default, 8–32), worker pool (`worker_threads`, 1–4) for terrain generation (`seed`, configurable `terrain_profile`: height octaves, layer ids/depth, trees, plateau) and occlusion meshing from immutable snapshots, multi-observer streaming (local target — can be disabled with `local_observer_enabled` for dedicated servers — + extra networked-player observers with radii/priority/hysteresis), `MeshInstance3D` + `StaticBody3D` per chunk, DDA voxel raycast, `set_voxel` / `set_voxel_oriented` / `apply_voxel_edits` with neighbour-aware synchronous remesh plus normalised `edits_applied(edits)` signal, remote chunk source (`chunk_requested` / `export_chunk_volume` / `supply_chunk_volume`), native `generate_chunk_volume(coord)` helper, stats and `get_chunk_info`. |
+| `VoxelGenerator` + passes (`runtime/generator/`) | Ordered pass pipeline on a shared `VoxelGenerationContext` (ids/orientations, deterministic hash/noise, box/world helpers, per-pass timings): `VoxelBaseTerrainPass`, `VoxelEmptyChunkPass`, `VoxelCavesPass`, `VoxelOreVeinsPass`, `VoxelReplacePass`, `VoxelPrefabScatterPass`, callable/custom passes. `attach(world)` feeds the world's remote-source sink synchronously; clients never run it. Demo pipeline in `game/demo_world_generator.gd`. See [GENERATION.md](GENERATION.md). |
+| Multiplayer (`runtime/net/`) | `VoxelNetworkChannel` at `/root/VoxelNetworkChannel` (reliable + unreliable-ordered RPC relays), `VoxelServer` (pack hash handshake, peer table, per-player observers, throttled chunk requests, edit intent validation + journal + revision broadcasts, player states, events, game-ready, save journal export/import), `VoxelClient` (remote-source world, chunk requests/supply, buffered edit replay, remote player observers), `VoxelServerLauncher` (hidden local dedicated process + ready-file), `VoxelRemotePlayerProxy`. Solo = hidden `--voxel-server` child on loopback; listen host keeps local observer 0 + host player id 1; dedicated sets `local_observer_enabled=false` + anchor/peer observers. See [MULTIPLAYER.md](MULTIPLAYER.md). |
+| Saves (`runtime/save/voxel_save_store.gd`) | JSON slots in `user://saves`: world config/terrain profile, encoded primary player, authoritative edit journal, metadata, compatibility by format + pack hash; capture/read/list/delete; paired with `VoxelServer.export/import_journal_edits`. Dedicated/host `save_game` messages and `--load-save` hidden server. See [PROJECT_SKELETON.md](PROJECT_SKELETON.md). |
 
 `src/content/voxel_mesh.*` holds `Volume` (voxel IDs + per-cell orientation byte), the baked
 shape specification (`MeshSpec`: per-definition 8 `OrientedShape`s with `outer[6]` boundary
@@ -53,9 +56,13 @@ inner shells are skipped only when all six neighbours fully occlude the cell; fu
 full-face blockers short-circuit without clipping. Faces are emitted as non-indexed clockwise
 Godot triangles with baked UVs/colours.
 
-Multi-observer streaming, the remote chunk source API and the planned ENet layer are detailed
-in [MULTIPLAYER.md](MULTIPLAYER.md). Game-defined content types and custom creator pages are
-documented in [EXTENDING_CONTENT.md](EXTENDING_CONTENT.md); the demo example lives in
+Pass-based world generation is documented in [GENERATION.md](GENERATION.md); per-player
+streaming, the authoritative ENet session layer, hidden solo server, listen host, dedicated
+program, handshake, chunk/edit/player/event protocol and save requests are detailed in
+[MULTIPLAYER.md](MULTIPLAYER.md). The cloneable project skeleton (main menu, CLI flags, save
+format, dedicated server contract, how to replace the demo) is in
+[PROJECT_SKELETON.md](PROJECT_SKELETON.md). Game-defined content types and custom creator pages
+are documented in [EXTENDING_CONTENT.md](EXTENDING_CONTENT.md); the demo example lives in
 `game/demo_custom_content.gd` (installed by `game/main.gd`). The shared Erelia/Vaylora
 foundation matrix and remaining common gaps are tracked in
 [COMMON_FOUNDATION.md](COMMON_FOUNDATION.md).
@@ -130,7 +137,9 @@ Sparkle shapes.
 
 ### Demo game (`game/`)
 
-`main.gd` builds the environment, lights, `VoxelWorld` (seed 2026), a `CharacterBody3D` player
+`main.gd` is the cloneable skeleton game: it builds the main menu (Solo/Multiplayer/Save
+slots), environment, lights, `VoxelWorld` (seed 2026, remote source for clients, demo pass
+generator for authoritative servers), a `CharacterBody3D` player
 (`player.gd`), HUD/hotbar (10 slots, keys `1`–`0`), pause menu and the reusable Voxel Studio.
 The generator flattens a spawn plateau (`world.cpp` constants, kept in sync
 with `game/predefined_room.gd`). Once the chunks covering the structures are streamed, `main.gd`
@@ -243,7 +252,11 @@ when an observer changes chunk center, radius, priority or target configuration;
 position updates (e.g. many networked players) are cheap. Content reload stops and joins the
 workers, frees chunk nodes, clears snapshots/cache and restarts with the new registry spec.
 Prefab editors remain on the main thread (interactive edits rebuild MultiMeshes
-synchronously).
+synchronously). `VoxelGenerator.attach(world)` switches the world to remote-source streaming:
+wanted chunks are generated synchronously on the server's main thread by the pass pipeline
+(native C++ base pass + GDScript passes) and supplied through `supply_chunk_volume`; clients
+only mesh received volumes. Remesh/boundary jobs still use the worker pool. Saves replay
+authoritative journal edits on top of freshly generated chunks via `chunk_loaded`.
 
 ## Testing
 
@@ -255,9 +268,10 @@ prefab store/stage/creator (grid, raycast, markers, R/T orientation, inventory, 
 `tests/walk_test.gd` runs 23 physics integration checks: room ramp/stairs/corridor, course
 walls, doorways, slab step-up, muret blocking and jump, planks step jump, 2-high wall, stone
 stairs, slope ramp, platform drop/landing, and FPS/TPS camera arm length, wall pull-in and body
-visibility. `tests/studio_test.gd` drives the real game scene through the Voxel Studio (46
-checks: open/close wiring, open-files tabs, prefab save/load with markers, dirty-tab
-confirmation, pack-save reload, camera/light restoration). `tests/occlusion_test.gd` (26 checks)
+visibility. `tests/studio_test.gd` drives the real game scene (56 checks: main menu skeleton,
+Solo hidden dedicated server + ENet client startup, Voxel Studio open/close wiring, open-files
+tabs, prefab save/load with markers, dirty-tab confirmation, pack-save hidden server restart,
+camera/light restoration). `tests/occlusion_test.gd` (26 checks)
 covers exact clipping, all 8 slope orientations, inner shells/closed cells, the isolated fast
 path, cross-volume consistency and determinism; `tests/world_streaming_test.gd` (58 checks)
 covers multi-observer streaming, observer moves/unloads, node-targeted observers, the remote
@@ -268,7 +282,12 @@ and `VoxelCreatorPage` lifecycle, `VoxelCreatorSchemaPage` field types/CRUD/sign
 custom page registration and the demo "Biomes" page; `tests/shared_foundation_test.gd` (46
 checks) covers the Erelia/Vaylora shared base (two-game pack/model/animation sharing, model
 cache and snapshot spawning, prefab runtime transforms/placement/markers, configurable terrain
-profile). `tools/validate.gd` validates the
+profile); `tests/generator_test.gd` (49 checks) covers the pass pipeline (context, passes,
+cross-chunk prefab scatter, attached streaming, demo pipeline); `tests/multiplayer_test.gd` (44
+checks) runs real ENet dedicated/listen-server integration with two client subprocesses;
+`tests/save_load_test.gd` (45 checks) covers save slots, journal replay, the full demo solo
+save→load→menu flow and a player-hosted main + client subprocess (replication, proxies, host
+save). `tools/validate.gd` validates the
 bundled starter pack; `tools/capture.gd` renders screenshots of the game, content pages and
 studio prefab documents (`--page`, `--tps`, `--prefab`, `--inventory`, `--marker-dialog`,
 `--prefab-demo`; windowed with Xvfb + software Vulkan in CI-like runs).

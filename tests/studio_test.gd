@@ -54,11 +54,26 @@ func _run() -> void:
 	var scene: PackedScene = load("res://game/main.tscn")
 	var main: Node = scene.instantiate()
 	root.add_child(main)
+	await process_frame
+	var menu: Control = main.get("_main_menu")
+	_check(menu != null and menu.visible and str(main.get("_state")) == "main_menu", "cloned project skeleton launches on the main menu (Solo / Multiplayer / Save slots) without auto-spawning")
+	_check(main.has_method("start_solo_game") and main.has_method("start_host_game") and main.has_method("load_save_game"), "main menu exposes Solo, player-hosted Multiplayer and load-game entry points")
+	main.call("start_solo_game", "")
 	var frames := 0
-	while frames < 900 and not bool(main.get("_spawn_ready")):
+	var wait_start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - wait_start < 30000 and not bool(main.get("_spawn_ready")):
 		await process_frame
 		frames += 1
-	_check(bool(main.get("_spawn_ready")), "main scene spawns and builds room + course (%d frames)" % frames)
+	_check(bool(main.get("_spawn_ready")), "main scene spawns through hidden solo multiplayer (local dedicated server + ENet client) and builds room + course (%d frames, %d ms)" % [frames, Time.get_ticks_msec() - wait_start])
+	_check(str(main.get("_session_mode")) == "solo", "choosing Solo starts the hidden multiplayer session")
+	var solo_client: VoxelClient = main.get("_net_client")
+	var solo_launcher: VoxelServerLauncher = main.get("_server_launcher")
+	var solo_world: VoxelWorld = main.get("world")
+	_check(solo_client != null and solo_client.is_joined() and solo_client.get_local_peer_id() > 1, "solo client is a real ENet client connected to a server-assigned peer id")
+	_check(solo_launcher != null and solo_launcher.pid > 0 and solo_launcher.port > 0 and solo_client.get_welcome().get("server_name", "") != "", "solo runs a real hidden dedicated server subprocess on loopback (UDP port %d)" % (solo_launcher.port if solo_launcher != null else 0))
+	_check(solo_world != null and bool(solo_world.get_stats().get("remote_source", false)) and int(solo_world.get_stats().get("generated_chunks", 0)) == 0, "solo client world never generates terrain locally (authoritative server supplies chunks)")
+	var solo_pid_before := solo_launcher.pid if solo_launcher != null else 0
+	_check(int(solo_world.get_stats().get("loaded_chunks", 0)) >= 10 and bool(solo_client.get_stats().get("game_ready", false)), "solo client received game_ready and streamed room chunks from the local server (%d loaded)" % (int(solo_world.get_stats().get("loaded_chunks", 0)) if solo_world != null else 0))
 	var studio: VoxelStudio = main.get("studio")
 	var player = main.get("player")
 	var hud: Control = main.get("_hud")
@@ -168,10 +183,14 @@ func _run() -> void:
 	await process_frame
 	_check(pack_saved_events[0] == 1 and not pack_editor.dirty, "saving the content pack emits studio.pack_saved and clears dirty")
 	var reload_frames := 0
-	while reload_frames < 600 and not bool(main.get("_spawn_ready")):
+	var reload_start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - reload_start < 30000 and not bool(main.get("_spawn_ready")):
 		await process_frame
 		reload_frames += 1
-	_check(bool(main.get("_spawn_ready")), "host reloads world, room and course after the pack save (%d frames)" % reload_frames)
+	_check(bool(main.get("_spawn_ready")), "solo session restarts its hidden server, reloads world, room and course after the pack save (%d frames, %d ms)" % [reload_frames, Time.get_ticks_msec() - reload_start])
+	_check(str(main.get("_session_mode")) == "solo" and main.get("_net_client") != null and (main.get("_net_client") as VoxelClient).is_joined(), "client is reconnected to the freshly started local server after pack save")
+	_check(main.get("_server_launcher") != null and (main.get("_server_launcher") as VoxelServerLauncher).pid > 0 and (main.get("_server_launcher") as VoxelServerLauncher).pid != solo_pid_before, "a new hidden dedicated server process was launched for the updated pack")
+	_check(not VoxelServerLauncher.is_process_alive(solo_pid_before), "the previous hidden server process was terminated during the reload")
 	_check(studio.is_open() and studio.get_active_document_id() == doc1_id and editor1.stage.block_count() == 2 and editor1.stage.marker_count() == 2, "studio stays open on the same prefab tab with its content after pack reload")
 	_check(str(studio.get_open_documents()[0]["title"]).find("●") < 0, "content tab is clean after save")
 

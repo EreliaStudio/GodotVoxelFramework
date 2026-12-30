@@ -355,6 +355,9 @@ namespace vx
 		godot::ClassDB::bind_method(godot::D_METHOD("set_collision_enabled", "enabled"), &VoxelWorld::set_collision_enabled);
 		godot::ClassDB::bind_method(godot::D_METHOD("get_collision_enabled"), &VoxelWorld::get_collision_enabled);
 		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::BOOL, "collision_enabled"), "set_collision_enabled", "get_collision_enabled");
+		godot::ClassDB::bind_method(godot::D_METHOD("set_local_observer_enabled", "enabled"), &VoxelWorld::set_local_observer_enabled);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_local_observer_enabled"), &VoxelWorld::get_local_observer_enabled);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::BOOL, "local_observer_enabled"), "set_local_observer_enabled", "get_local_observer_enabled");
 
 		godot::ClassDB::bind_method(godot::D_METHOD("set_stream_observer", "id", "position", "view_distance", "vertical_radius", "priority"), &VoxelWorld::set_stream_observer, DEFVAL(-1), DEFVAL(-1), DEFVAL(0));
 		godot::ClassDB::bind_method(godot::D_METHOD("set_stream_observer_target", "id", "target", "view_distance", "vertical_radius", "priority"), &VoxelWorld::set_stream_observer_target, DEFVAL(-1), DEFVAL(-1), DEFVAL(0));
@@ -383,6 +386,7 @@ namespace vx
 		godot::ClassDB::bind_method(godot::D_METHOD("get_voxel_orientation", "global_cell"), &VoxelWorld::get_voxel_orientation);
 		godot::ClassDB::bind_method(godot::D_METHOD("get_terrain_height_at", "world_x", "world_z"), &VoxelWorld::get_terrain_height_at);
 		godot::ClassDB::bind_method(godot::D_METHOD("debug_generate_chunk", "chunk_coord"), &VoxelWorld::debug_generate_chunk);
+		godot::ClassDB::bind_method(godot::D_METHOD("generate_chunk_volume", "chunk_coord"), &VoxelWorld::generate_chunk_volume);
 
 		ADD_SIGNAL(godot::MethodInfo("chunk_loaded", godot::PropertyInfo(godot::Variant::VECTOR3I, "chunk_coord")));
 		ADD_SIGNAL(godot::MethodInfo("chunk_unloaded", godot::PropertyInfo(godot::Variant::VECTOR3I, "chunk_coord")));
@@ -390,6 +394,7 @@ namespace vx
 		ADD_SIGNAL(godot::MethodInfo("chunk_remeshed", godot::PropertyInfo(godot::Variant::VECTOR3I, "chunk_coord")));
 		ADD_SIGNAL(godot::MethodInfo("voxel_changed", godot::PropertyInfo(godot::Variant::VECTOR3I, "cell"), godot::PropertyInfo(godot::Variant::INT, "id")));
 		ADD_SIGNAL(godot::MethodInfo("voxels_changed", godot::PropertyInfo(godot::Variant::INT, "count")));
+		ADD_SIGNAL(godot::MethodInfo("edits_applied", godot::PropertyInfo(godot::Variant::ARRAY, "edits")));
 	}
 
 	VoxelWorld::~VoxelWorld()
@@ -606,6 +611,21 @@ namespace vx
 		return _collision_enabled;
 	}
 
+	void VoxelWorld::set_local_observer_enabled(bool enabled)
+	{
+		if (_local_observer_enabled == enabled)
+		{
+			return;
+		}
+		_local_observer_enabled = enabled;
+		_stream_dirty = true;
+	}
+
+	bool VoxelWorld::get_local_observer_enabled() const
+	{
+		return _local_observer_enabled;
+	}
+
 	void VoxelWorld::reload_content()
 	{
 		_needs_restart = true;
@@ -730,7 +750,10 @@ namespace vx
 			entry["wanted_chunks"] = chunks == _observer_chunks.end() ? 0 : static_cast<int>(chunks->second.size());
 			result.push_back(entry);
 		};
-		append_observer(0, _target_position(), _stream_target, _view_distance, _vertical_radius, _stream_priority);
+		if (_local_observer_enabled)
+		{
+			append_observer(0, _target_position(), _stream_target, _view_distance, _vertical_radius, _stream_priority);
+		}
 		for (const auto &[id, observer] : _observers)
 		{
 			const int view_distance = observer.view_distance < 0 ? _view_distance : observer.view_distance;
@@ -1072,14 +1095,17 @@ namespace vx
 	{
 		std::vector<ObserverRuntime> observers;
 		observers.reserve(_observers.size() + 1);
-		ObserverRuntime local;
-		local.id = 0;
-		local.position = _target_position();
-		local.center = _chunk_coord_at(local.position);
-		local.view_distance = _view_distance;
-		local.vertical_radius = _vertical_radius;
-		local.priority = std::clamp(_stream_priority, -1000, 1000);
-		observers.push_back(local);
+		if (_local_observer_enabled)
+		{
+			ObserverRuntime local;
+			local.id = 0;
+			local.position = _target_position();
+			local.center = _chunk_coord_at(local.position);
+			local.view_distance = _view_distance;
+			local.vertical_radius = _vertical_radius;
+			local.priority = std::clamp(_stream_priority, -1000, 1000);
+			observers.push_back(local);
+		}
 		for (const auto &[id, observer] : _observers)
 		{
 			ObserverRuntime runtime;
@@ -1793,7 +1819,7 @@ namespace vx
 	// Voxel edits
 	// ==================================================================
 
-	int VoxelWorld::_apply_edits(std::map<ChunkCoord, std::vector<LocalEdit>> &edits)
+	int VoxelWorld::_apply_edits(std::map<ChunkCoord, std::vector<LocalEdit>> &edits, std::vector<godot::Dictionary> *applied_edits)
 	{
 		std::set<ChunkCoord> dirty;
 		int applied = 0;
@@ -1820,9 +1846,19 @@ namespace vx
 				const std::uint8_t old_orientation = new_volume->orientations.empty()
 														 ? 0
 														 : static_cast<std::uint8_t>(new_volume->orientations[static_cast<std::size_t>(index)] & 7u);
-				if (new_volume->ids[static_cast<std::size_t>(index)] != edit.id || old_orientation != new_orientation)
+				const std::int32_t old_id = new_volume->ids[static_cast<std::size_t>(index)];
+				if (old_id != edit.id || old_orientation != new_orientation)
 				{
 					changed = true;
+					if (applied_edits != nullptr)
+					{
+						godot::Dictionary entry;
+						entry["cell"] = godot::Vector3i(key.x * _chunk_size + edit.x, key.y * _chunk_size + edit.y, key.z * _chunk_size + edit.z);
+						entry["id"] = static_cast<int>(edit.id);
+						entry["turns"] = edit.id == 0 ? 0 : static_cast<int>(new_orientation & 3u);
+						entry["flip"] = edit.id != 0 && (new_orientation & 4u) != 0;
+						applied_edits->push_back(entry);
+					}
 				}
 				new_volume->set_oriented(edit.x, edit.y, edit.z, edit.id, new_orientation);
 			}
@@ -1933,10 +1969,20 @@ namespace vx
 		edit.orientation = static_cast<std::uint8_t>(turns | (vertical_flip ? 4 : 0));
 		std::map<ChunkCoord, std::vector<LocalEdit>> edits;
 		edits[key].push_back(edit);
-		const int applied = _apply_edits(edits);
+		std::vector<godot::Dictionary> applied_edits;
+		const int applied = _apply_edits(edits, &applied_edits);
 		if (applied > 0)
 		{
 			emit_signal("voxel_changed", global_cell, id);
+		}
+		if (!applied_edits.empty())
+		{
+			godot::Array changes;
+			for (const godot::Dictionary &entry : applied_edits)
+			{
+				changes.push_back(entry);
+			}
+			emit_signal("edits_applied", changes);
 		}
 		return applied > 0;
 	}
@@ -1982,10 +2028,20 @@ namespace vx
 			local_edit.orientation = static_cast<std::uint8_t>(clamped_turns | (flip ? 4 : 0));
 			grouped[key].push_back(local_edit);
 		}
-		const int applied = _apply_edits(grouped);
+		std::vector<godot::Dictionary> applied_edits;
+		const int applied = _apply_edits(grouped, &applied_edits);
 		if (applied > 0)
 		{
 			emit_signal("voxels_changed", applied);
+		}
+		if (!applied_edits.empty())
+		{
+			godot::Array changes;
+			for (const godot::Dictionary &entry : applied_edits)
+			{
+				changes.push_back(entry);
+			}
+			emit_signal("edits_applied", changes);
 		}
 		return applied;
 	}
@@ -2121,6 +2177,29 @@ namespace vx
 		return result;
 	}
 
+	godot::Dictionary VoxelWorld::generate_chunk_volume(const godot::Vector3i &chunk_coord) const
+	{
+		const Volume volume = _generate_volume({chunk_coord.x, chunk_coord.y, chunk_coord.z}, _seed, _chunk_size, _terrain_profile);
+		const int64_t count = static_cast<int64_t>(volume.ids.size());
+		godot::PackedInt32Array ids;
+		ids.resize(count);
+		godot::PackedByteArray orientations;
+		orientations.resize(count);
+		for (int64_t i = 0; i < count; ++i)
+		{
+			ids[i] = volume.ids[static_cast<std::size_t>(i)];
+			orientations[i] = static_cast<std::uint8_t>(
+				static_cast<std::size_t>(i) < volume.orientations.size() ? (volume.orientations[static_cast<std::size_t>(i)] & 7u) : 0u);
+		}
+		godot::Dictionary result;
+		result["size"] = volume.size;
+		result["ids"] = ids;
+		result["orientations"] = orientations;
+		result["hash"] = godot::String(hex_hash(volume_hash(volume)).c_str());
+		result["voxel_count"] = volume.voxel_count();
+		return result;
+	}
+
 	// ==================================================================
 	// Queries / stats
 	// ==================================================================
@@ -2145,7 +2224,8 @@ namespace vx
 		stats["last_generation_ms"] = _last_generation_ms;
 		stats["last_mesh_ms"] = _last_mesh_ms;
 		stats["worker_threads"] = static_cast<int>(_workers.size());
-		stats["stream_observers"] = static_cast<int>(_observers.size() + 1);
+		stats["stream_observers"] = static_cast<int>(_observers.size() + (_local_observer_enabled ? 1 : 0));
+		stats["local_observer_enabled"] = _local_observer_enabled;
 		stats["wanted_chunks"] = static_cast<int>(_wanted_costs.size());
 		stats["queued_chunks"] = queued;
 		stats["pending_remesh"] = pending_remesh;

@@ -20,16 +20,20 @@ The demo game (`game/`) is only a thin consumer of the addon: nothing in
 | Occlusion mesher (Sparkle principle, orientations, partial faces, inner shells, neighbour chunks, cache) | **Ready** | `voxel_occlusion.*`, `voxel_mesher.*`, `OcclusionCache`, tests `occlusion_test.gd`. |
 | World streaming around local + other players, remote chunk source | **Ready** | `VoxelWorld` multi-observer streamer, `chunk_requested` / `export_chunk_volume` / `supply_chunk_volume`, tests `world_streaming_test.gd`. |
 | Configurable terrain generation | **Ready (profile)** | `VoxelWorld.terrain_profile` controls height noise octaves/base/amplitude/bounds, layer voxel ids + depth, tree generation ids/density/trunk/surface threshold, and plateau rectangle/top/margin. Defaults reproduce the starter terrain; games override per world. Changing it reloads chunks. |
-| Custom world generator (game code) | **Hook available** | Run the world with `set_remote_source(true)` and connect `chunk_requested(coord)` to the game generator, which builds ids/orientations and calls `supply_chunk_volume(coord, ids, orientations)`. (Main-thread hook; native pass pipeline still planned.) |
+| Pass-based complex generator | **Ready (new)** | `VoxelGenerator` + `VoxelGenerationPass`/`VoxelGenerationContext`: ordered passes (native base terrain, empty, caves, ore veins, replace, cross-chunk prefab scatter, callables/custom GDScript), deterministic hashes/noise, attach to world remote-source streaming. Demo `DemoWorldGenerator`. See [GENERATION.md](GENERATION.md). |
+| Custom world generator (game code) | **Ready** | Same pass pipeline (`attach(world)` uses `chunk_requested`/`supply_chunk_volume` under the hood); raw remote-source hook still usable directly for game logic. Passes run on the authoritative server main thread (native/threaded pass ABI planned). |
 | Prefab authoring UI + JSON (blocks, orientation, markers tag/text/position) | **Ready** | Voxel Studio prefab tabs, `PrefabStore`. |
 | Prefab runtime (place in world, rotation, markers) | **Ready (new)** | `PrefabRuntime`: quarter-turn transforms matching voxel orientation, block edit generation, marker world-space transform + tag lookup, `apply_to_world()` with dropped/missing reporting. |
 | Custom content types per game (biomes, items, quests, recipes…) | **Ready** | `VoxelContentPack.register_content_type` + CRUD/validation/build/hash/zip/snapshot, demo `biome` example. |
 | Custom creator pages per game | **Ready** | `VoxelCreator.register_page` / `VoxelStudio.register_content_page`, `VoxelCreatorPage` base, declarative `VoxelCreatorSchemaPage`. |
 | Studio HUD / open-files / prefabs / isolation | **Ready** | `VoxelStudio`, one open call for the game. |
-| Content distribution handshake (capabilities, `client_hash`, HTTP) | **Planned** | SHA-256 content hash + zip export already available; handshake/requirements/download not built yet. |
-| Authoritative multiplayer transport (ENet, RPCs, solo subprocess, server mods) | **Planned** | Streaming/edits/occlusion core is ready; network transport, entity replication and edit replication messages remain. See [MULTIPLAYER.md](MULTIPLAYER.md). |
+| Authoritative multiplayer transport (ENet, RPCs, solo hidden subprocess, listen host, dedicated program, per-player streaming, edit journal) | **Ready (new)** | `VoxelServer`/`VoxelClient`/`VoxelNetworkChannel`/`VoxelServerLauncher`/`VoxelRemotePlayerProxy`: pack SHA-256 handshake (`pack_hash_mismatch` + `server_hash`), player-hosted listen server + dedicated `--voxel-server` + hidden local solo server, per-player chunk streaming with queues/throttle and client remote-player observers, edit intents/journal/revision broadcasts + replay on chunk load, player states, events, custom messages, game-ready. See [MULTIPLAYER.md](MULTIPLAYER.md). |
+| Save/load of authoritative worlds | **Ready (new)** | `VoxelSaveStore` JSON slots + `VoxelServer.export/import_journal_edits`: world config/terrain profile, primary player, edit journal, metadata, pack hash compatibility; client `save_game` → server write → `save_result`; hidden/dedicated `--load-save`; main menu + pause save/load. See [PROJECT_SKELETON.md](PROJECT_SKELETON.md). |
+| Project skeleton cloneable (main menu, Solo/Multi/Custom pages/saves) | **Ready (new)** | Demo `game/` starts on a main menu (Solo, Host, Join, load saves, Quit), CLI `--solo/--host/--join/--load-save/--voxel-server`, pause host/join/save/load/main-menu controls; dedicated server contract documented for games cloned from this repo. |
+| Content distribution handshake (capabilities, `client_hash`, HTTP download/update) | **Partial / planned** | SHA-256 directory hash (`VoxelContentPack.hash_directory`, read-only) and zip export exist; handshake rejects mismatches and returns `server_hash`; HTTP requirement/download/update and capability manifest are still planned. |
+| Server-side GDScript mods outside packs | **Planned** | Dedicated/host servers run the project's main scene code; a trust/capability mod loader is still to design. |
 | Gameplay data layer (entities, interactions, prompts, UI, effects, sounds) | **Planned** | Not implemented yet; game-specific or future generic data types. |
-| Sparkle-style generation passes (biomes, strata, prefab scattering, persistence) | **Planned** | Current world = configurable noise/layers/trees/plateau profile + edits/remote-source hook. Pass pipeline with dependencies/masks still to build. |
+| Sparkle-style generation passes | **Ready (core)** | Ordered passes with deterministic world-space noise/hash, base/empty/caves/ores/replace/prefab scatter, custom/callable passes, cross-chunk consistency, streaming integration, live server edits/journal. Planned refinements: native/threaded passes, pass dependency/mask graph, biome-distribution helpers, generator descriptors in saves. |
 | Multi-pack overlays (shared base pack + per-game pack merged at runtime) | **Not built** | Both games can share one pack directory/seed or identical copies (verified); layering/override semantics belong with the future pack distribution layer. |
 
 ## Sharing the same content between two games
@@ -87,22 +91,25 @@ e.g. a marker tagged `npc` whose hidden text is a model id, spawned with
 These are the pieces still missing for Erelia and Vaylora to run as full shared-framework
 games (in suggested priority order):
 
-1. **Multiplayer transport & session layer** — ENet authoritative server, solo local server
-   subprocess, RPC messages for `chunk_requested`/`export_chunk_volume`/`supply_chunk_volume`
-   and edit replication, entity/player replication (streaming core exists).
-2. **Pack distribution** — `client_hash` + capability manifest handshake, HTTP zip download,
-   atomic update/live reload, and optionally multi-pack layering (shared base pack + game
-   packs).
-3. **Generation pass pipeline** — pluggable passes (biome distribution, height combination,
-   strata, prefab scattering, dependencies/masks), native or server-side GDScript; the current
-   `terrain_profile` + remote-source hook covers simple worlds and prototypes.
-4. **Gameplay data layer** — data-driven entities, interactions/prompts, declarative UI,
-   effect primitives and sounds, plus their creator pages (the creator page extension API is
-   already ready for those pages).
-5. **Prefab gameplay helpers** — optional high-level helpers on top of `PrefabRuntime` markers
+1. **Pack distribution & live update** — capability manifest, HTTP pack requirement/download
+   after `pack_hash_mismatch`, zip transfer, atomic extraction/live reload, optional pack
+   layering (shared base pack + per-game packs). Hash handshake/rejection already exists.
+2. **Server-side mods** — trust/capability model to load game GDScript mods outside data-only
+   packs on dedicated/host servers. Current dedicated programs execute the project main scene.
+3. **Multiplayer refinements** — client-side edit prediction/reconciliation, periodic chunk
+   hash resync, delta compression/batched interest push, bandwidth budgets, party/spectator
+   observer controls, chat/voice.
+4. **Generator refinements** — native/threaded pass ABI, dependency/mask graph, biome
+   distribution helpers, generator descriptors in saves. Core pass pipeline is ready.
+5. **Gameplay data layer** — data-driven entities (partial: player table + events/messages),
+   interactions/prompts, declarative UI, effect primitives and sounds, plus their creator
+   pages (creator page extension API ready).
+6. **Prefab gameplay helpers** — optional high-level helpers on top of `PrefabRuntime` markers
    for common conventions (model markers, light/material markers); marker semantics stay in
    the game layer until both games converge on a shared schema.
 
 Tests covering this audit live in `tests/shared_foundation_test.gd` (46 checks: shared
 packs/models/animations/caches, prefab runtime transforms/placement/markers, configurable
-terrain profile + reload).
+terrain profile + reload), `tests/generator_test.gd` (49), `tests/multiplayer_test.gd` (44)
+and `tests/save_load_test.gd` (45). See [PROJECT_SKELETON.md](PROJECT_SKELETON.md) for the
+cloneable skeleton and [MULTIPLAYER.md](MULTIPLAYER.md) for session/save details.

@@ -55,6 +55,27 @@ echo "== Shared foundation tests (models, prefab runtime, terrain profile)"
 }
 grep -E "\[shared\] (RESULT|PASS|FAIL)" "$LOG_DIR/vf_shared.log"
 
+echo "== Pass-based world generator tests (context, passes, prefab scatter, streaming)"
+"$GODOT" --headless --path "$ROOT" -s tests/generator_test.gd > "$LOG_DIR/vf_generator.log" 2>&1 || {
+  grep -nE "FAIL|SCRIPT ERROR|ERROR:" -A3 "$LOG_DIR/vf_generator.log" | head -40 >&2
+  exit 1
+}
+grep -E "\[gen\] (RESULT|PASS|FAIL)" "$LOG_DIR/vf_generator.log"
+
+echo "== Real ENet multiplayer tests (dedicated subprocess, listen host, 2 clients, streaming, edits)"
+"$GODOT" --headless --path "$ROOT" -s tests/multiplayer_test.gd > "$LOG_DIR/vf_multiplayer.log" 2>&1 || {
+  grep -nE "FAIL|SCRIPT ERROR|ERROR:" -A3 "$LOG_DIR/vf_multiplayer.log" | head -60 >&2
+  exit 1
+}
+grep -E "\[mp\] (RESULT|PASS|FAIL)" "$LOG_DIR/vf_multiplayer.log"
+
+echo "== Save/load tests (data-only slots, journal replay, solo save -> load -> menu)"
+"$GODOT" --headless --path "$ROOT" -s tests/save_load_test.gd > "$LOG_DIR/vf_save_load.log" 2>&1 || {
+  grep -nE "FAIL|SCRIPT ERROR|ERROR:" -A3 "$LOG_DIR/vf_save_load.log" | head -60 >&2
+  exit 1
+}
+grep -E "\[save\] (RESULT|PASS|FAIL)" "$LOG_DIR/vf_save_load.log"
+
 echo "== Walkability integration test (predefined room)"
 "$GODOT" --headless --path "$ROOT" -s tests/walk_test.gd > "$LOG_DIR/vf_walk.log" 2>&1 || {
   grep -nE "FAIL|SCRIPT ERROR|ERROR:" -A3 "$LOG_DIR/vf_walk.log" | head -40 >&2

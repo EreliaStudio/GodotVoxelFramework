@@ -2,6 +2,97 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.9.0] — 2026-12-30
+
+Generic voxel worlds: pass-based generator, authoritative ENet multiplayer (player-hosted or dedicated, solo hidden local server), per-player streaming, data-only save slots and cloneable project skeleton with main menu.
+
+### Added
+
+- **Pass-based world generator** (`runtime/generator/`):
+  - `VoxelGenerator`: ordered pass list (`add_pass`, `add_callable`, `remove_pass`, `move_pass`,
+    `clear_passes`, `get_pass`, `set_pass_enabled`, per-pass timings), standalone
+    `generate_chunk(coord)` packet, `attach(world)`/`detach()` feeding remote-source streaming
+    (`chunk_requested` → passes → `supply_chunk_volume`), `chunk_generated(coord)` signal.
+  - `VoxelGenerationContext`: per-chunk ids/orientations buffer, local/world get/set/fill helpers,
+    `column_top`, counts, shared `state`, deterministic `unit2/unit3`, `value_noise2/3`,
+    `fbm2/3` on world coordinates, orientation packing (turns + vertical flip).
+  - `VoxelGenerationPass` base (apply or generate alias) and `VoxelCallablePass`.
+  - Built-in passes: `VoxelBaseTerrainPass` (native C++ `generate_chunk_volume` using world
+    seed/profile/size), `VoxelEmptyChunkPass`, `VoxelCavesPass` (3D FBM caves below the surface
+    with surface margin), `VoxelOreVeinsPass`, `VoxelReplacePass` (range/chance/id swaps) and
+    `VoxelPrefabScatterPass` (deterministic world-grid scatter of data-only prefabs, rotated
+    block edits, region/spacing/chance/surface placement, horizontal reach over all four turns
+    so structures crossing chunk borders generate identically on both sides).
+  - Demo pipeline `game/demo_world_generator.gd` (base terrain + caves + ore veins + waystone
+    ruin prefabs east of spawn), used by the demo's authoritative server.
+- **World additions (C++)**: `VoxelWorld.local_observer_enabled` property (dedicated servers
+  with no local player observer), `edits_applied(edits)` signal with normalised changed cells
+  `{cell, id, turns, flip}` emitted by `set_voxel_oriented`/`apply_voxel_edits` (while
+  `voxel_changed`/`voxels_changed` keep legacy semantics), `generate_chunk_volume(coord)`
+  exposing native terrain ids/orientations/hash/voxel count.
+- **Authoritative multiplayer (`runtime/net/`)**:
+  - `VoxelNetworkChannel` fixed at `/root/VoxelNetworkChannel`: reliable `_c2s`/`_s2c` and
+    unreliable-ordered `_c2s_fast`/`_s2c_fast` RPC relay with sender id.
+  - `VoxelServer`: ENet listen/dedicated session, protocol + pack SHA-256 handshake with
+    `reject` payloads (`pack_hash_mismatch` + `server_hash`, `protocol_mismatch`, `server_full`),
+    auth timeout and delayed disconnect, host registration (`register_host`,
+    `set_local_player_state`), peer table, per-player world observers from states, per-peer
+    chunk request queues with dedupe/wait/drop and `chunks_per_tick` throttle, strict own
+    observer option or shared wanted-union interest, edit intent validation/filter hook, edit
+    journal per chunk + monotonic revision + batched `chunk_edits` broadcasts, silent journal
+    replay on server `chunk_loaded`, player join/leave/state broadcasts, event relay with
+    policy hook, custom messages, `mark_game_ready`/late-join metadata, `export_journal_edits`/
+    `import_journal_edits`/`reset_journal`.
+  - `VoxelClient`: real ENet client for remote-source `VoxelWorld`, queue of wanted chunks
+    (including ones pending before attach), chunk request sending, welcome config/spawn/
+    player snapshot application, `supply_chunk_volume`, edit buffer for unloaded chunks replayed
+    on `chunk_loaded`, automatic remote-player observers (id = peer id) by default, player
+    table/signals, events/messages, `request_edits`/`request_voxel_edit`,
+    `send_player_state(state, reliable=false)`, save message helper.
+  - `VoxelServerLauncher`: hidden local dedicated server subprocess launcher on a free loopback
+    UDP port with ready-file handshake, parent-pid monitoring helper (`/proc` on Linux),
+    process stop/kill, arg parsing helpers; `pick_free_udp_port`.
+  - `VoxelRemotePlayerProxy`: optional proxy avatar (capsule/head/visor/name label) driven by
+    replicated player dicts with interpolation.
+- **Save/load (`runtime/save/voxel_save_store.gd`)**: JSON slots in `user://saves`
+  (`capture/server world config + terrain profile + player + journal edits + meta`,
+  `write_slot`, `read_slot`, `list_slots`, `delete_slot`, `encode/decode_player`,
+  `is_compatible` by format + pack hash, slot sanitization). Client save requests (`save_game`)
+  merge the requester's state snapshot on the authoritative server, write the save and
+  broadcast `save_result`; host saves locally. Hidden/dedicated servers load with
+  `--load-save slot` before world creation (world settings, player spawn, imported journal,
+  skip room rebuild when `structure_built`), replaying edits as chunks load.
+- **Cloneable project skeleton / demo integration**:
+  - Main menu on launch: Solo (hidden local dedicated server + ENet client), Héberger/Rejoindre
+    (`host:port`), Charger une partie list of compatible saves, Quitter; CLI `--solo`,
+    `--host`, `--join`, `--load-save`, `--voxel-server`.
+  - Demo main branches: deferred dedicated server runner (`--voxel-server`, `--port`,
+    `--ready-file`, `--parent-pid`, `--load-save`), hidden solo launch, listen host (demo pass
+    generator, room/course built once chunks are resident, host player id 1), remote client
+    (remote source, saved spawn, room/course ready from `game_ready`, no local generation),
+    pause menu host/join/save/load/main-menu controls, remote proxies, player replication,
+    client edit intents, pack-save hidden server restart (solo) or host rebuild.
+  - `VoxelContentPack.hash_directory` read-only SHA-256 helper; `content_hash(save_first=false)`
+    option.
+- **Docs**: new `GENERATION.md`, `PROJECT_SKELETON.md`; rewritten `MULTIPLAYER.md`; updated
+  `ARCHITECTURE.md`, `COMMON_FOUNDATION.md`, `README.md`.
+- **Tests**: `tests/generator_test.gd` (49), `tests/multiplayer_test.gd` (44, real ENet
+  dedicated subprocess + two real client subprocesses + in-process listen host + pack mismatch
+  rejection), `tests/save_load_test.gd` (45, addon save store/journal + full demo solo
+  save→load→menu flow + player-hosted main with real client subprocess/proxies/host save), fixture `tests/fixtures/net_fixture.{gd,tscn}`; `studio_test.gd` expanded
+  to 56 checks (main menu, hidden local server solo startup, pack-save server restart); all
+  wired into `scripts/test.sh`. Full suite: 208+26+58+117+46+49+44+45+23+56 = 672 assertions
+  green.
+
+### Changed
+
+- Default launch now opens the skeleton main menu; `--solo` preserves direct hidden-multiplayer
+  startup for tools/tests. `tools/capture.gd` and `tests/studio_test.gd` start Solo explicitly
+  and wait with wall-clock timeouts for the real ENet/server startup.
+- Player state packets are unreliable-ordered by default with reliable option for critical
+  transitions; save requests include a current player-state snapshot to avoid ordering races.
+- CMake and `project.godot` versions bumped to 0.9.0.
+
 ## [0.8.0] — 2026-12-30
 
 Shared Erelia/Vaylora foundation audit: prefab runtime, shared model caches and configurable terrain profile.

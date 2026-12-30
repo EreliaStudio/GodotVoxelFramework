@@ -192,6 +192,7 @@ namespace vx
 		int _stream_priority = 0;
 		int _worker_threads = 2;
 		bool _remote_source = false;
+		bool _local_observer_enabled = true;
 		godot::Vector3 _stream_center{0.0f, 16.0f, 0.0f};
 		godot::NodePath _stream_target;
 		TerrainProfile _terrain_profile;
@@ -284,7 +285,7 @@ namespace vx
 			const ChunkCoord &coord,
 			VolumePtr &out_target,
 			std::array<VolumePtr, kDirectionCount> &out_neighbours) const;
-		int _apply_edits(std::map<ChunkCoord, std::vector<LocalEdit>> &edits);
+		int _apply_edits(std::map<ChunkCoord, std::vector<LocalEdit>> &edits, std::vector<godot::Dictionary> *applied_edits = nullptr);
 
 		[[nodiscard]] static TerrainProfile _parse_terrain_profile(const godot::Dictionary &config);
 		[[nodiscard]] static godot::Dictionary _terrain_profile_to_dict(const TerrainProfile &profile);
@@ -324,6 +325,8 @@ namespace vx
 		[[nodiscard]] godot::Dictionary get_terrain_profile() const;
 		void set_collision_enabled(bool enabled);
 		[[nodiscard]] bool get_collision_enabled() const;
+		void set_local_observer_enabled(bool enabled);
+		[[nodiscard]] bool get_local_observer_enabled() const;
 
 		// Multi-observer streaming (extra observers, id > 0; id 0 is the local observer).
 		bool set_stream_observer(std::int64_t id, const godot::Vector3 &position, int view_distance = -1, int vertical_radius = -1, int priority = 0);
@@ -353,5 +356,6 @@ namespace vx
 		[[nodiscard]] int get_voxel_orientation(const godot::Vector3i &global_cell) const;
 		[[nodiscard]] int get_terrain_height_at(int world_x, int world_z) const;
 		[[nodiscard]] godot::Dictionary debug_generate_chunk(const godot::Vector3i &chunk_coord) const;
+		[[nodiscard]] godot::Dictionary generate_chunk_volume(const godot::Vector3i &chunk_coord) const;
 	};
 }
