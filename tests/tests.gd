@@ -151,16 +151,41 @@ func _run() -> void:
 	var world := VoxelWorld.new()
 	world.set_seed(2026)
 	world.set_chunk_size(16)
-	world.set_view_distance(1)
-	world.set_vertical_radius(1)
-	world.set_stream_center(Vector3(8.5, 14.0, 8.5))
+	world.set_view_distance(2)
+	world.set_vertical_radius(2)
+	world.set_stream_center(Vector3(0.5, 12.0, 20.5))
 	world.set_registry(snap["registry"])
 	root.add_child(world)
 	var frames := 0
-	while int(world.get_stats().get("loaded_chunks", 0)) < 1 and frames < 240:
+	var room_ready := false
+	while frames < 500:
 		await process_frame
 		frames += 1
-	_check(int(world.get_stats().get("loaded_chunks", 0)) >= 1, "world streams and loads chunks (%d loaded, %d frames)" % [int(world.get_stats().get("loaded_chunks", 0)), frames])
+		room_ready = true
+		for coord in PredefinedRoom.required_chunks():
+			if not world.is_chunk_loaded(coord):
+				room_ready = false
+				break
+		if room_ready:
+			break
+	_check(room_ready, "world streams all chunks required by the predefined room (%d loaded, %d frames)" % [int(world.get_stats().get("loaded_chunks", 0)), frames])
+	_check(world.get_terrain_height_at(0, 0) == PredefinedRoom.PLATEAU_TOP_CELL, "spawn plateau is flattened by the generator")
+	var applied_room := PredefinedRoom.build(world, {})
+	_check(applied_room > 1500, "predefined room applies its voxel edits in one batch (%d edits)" % applied_room)
+	_check(world.get_voxel(Vector3i(-8, 11, 10)) == 8, "great hall wall built from bricks")
+	_check(world.get_voxel(Vector3i(0, 18, 3)) == 0, "north doorway opening is air")
+	_check(world.get_voxel(Vector3i(-7, 14, 8)) == 12 and world.get_voxel_orientation(Vector3i(-7, 14, 8)) == 4, "mezzanine uses upside-down slab_planks")
+	_check(world.get_voxel(Vector3i(-3, 14, 14)) == 17 and world.get_voxel_orientation(Vector3i(-3, 14, 14)) == 2, "slope ramp reaches the mezzanine")
+	_check(world.get_voxel(Vector3i(-2, 16, 7)) == 15 and world.get_voxel_orientation(Vector3i(-2, 16, 7)) == 1, "grand staircase uses north-ascending stair blocks")
+	_check(world.get_voxel(Vector3i(-3, 18, 0)) == 14 and world.get_voxel_orientation(Vector3i(-3, 18, 0)) == 1, "corridor side window oriented through X")
+	_check(world.get_voxel(Vector3i(0, 22, -10)) != 0 and world.get_voxel(Vector3i(0, 23, -10)) == 0, "small room has a roof")
+	_check(world.get_voxel(Vector3i(0, 10, 23)) == 8, "paved path cell at spawn")
+	var batch_edits: Array = [
+		{"cell": Vector3i(8, 12, 9), "id": 15, "turns": 1, "flip": true},
+		{"cell": Vector3i(8, 13, 9), "id": 17, "turns": 2},
+	]
+	_check(world.apply_voxel_edits(batch_edits) == 2, "batch voxel edits apply")
+	_check(world.get_voxel(Vector3i(8, 12, 9)) == 15 and world.get_voxel_orientation(Vector3i(8, 12, 9)) == 5, "batch edit stores voxel and orientation bits")
 	var surface_y := world.get_terrain_height_at(8, 8)
 	var surface_cell := Vector3i(8, surface_y, 8)
 	var original_id := world.get_voxel(surface_cell)
@@ -171,11 +196,11 @@ func _run() -> void:
 	_check(world.raycast_voxel(Vector3(8.5, float(surface_y) + 6.0, 8.5), Vector3(0, -1, 0), 12.0).get("hit", false), "voxel raycast hits placed voxel")
 	_check(world.set_voxel(surface_cell, 0), "voxel can be removed")
 	_check(world.get_voxel(surface_cell) == 0, "removed voxel reads as air")
-	var gen_a: Dictionary = world.debug_generate_chunk(Vector3i(0, 0, 0))
-	var gen_b: Dictionary = world.debug_generate_chunk(Vector3i(0, 0, 0))
+	var gen_a: Dictionary = world.debug_generate_chunk(Vector3i(3, 0, 3))
+	var gen_b: Dictionary = world.debug_generate_chunk(Vector3i(3, 0, 3))
 	_check(gen_a.get("hash") == gen_b.get("hash") and int(gen_a.get("voxel_count", 0)) > 0, "terrain chunk generation is deterministic and non-empty")
 	world.set_seed(99)
-	var gen_c: Dictionary = world.debug_generate_chunk(Vector3i(0, 0, 0))
+	var gen_c: Dictionary = world.debug_generate_chunk(Vector3i(3, 0, 3))
 	_check(gen_a.get("hash") != gen_c.get("hash"), "terrain depends on seed")
 	world.queue_free()
 	await process_frame

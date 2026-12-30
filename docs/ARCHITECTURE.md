@@ -62,11 +62,20 @@ slope wedge.
 ### Demo game (`game/`)
 
 `main.gd` builds the environment, lights, `VoxelWorld` (seed 2026), a first-person
-`CharacterBody3D` player (`player.gd`), HUD/hotbar, pause menu and the creator overlay. It
-spawns showcase `VoxelModelInstance`s (golems with walk/idle animations, statue) on the terrain.
-Saving from the creator reloads the registry, restarts chunk streaming, respawns the showcase
-models and refreshes the hotbar. `R` / `F` adjust the placement orientation; placing uses
-`world.set_voxel_oriented`.
+`CharacterBody3D` player (`player.gd`), HUD/hotbar, pause menu and the creator overlay. The
+generator flattens a spawn plateau (`world.cpp` constants, kept in sync with
+`game/predefined_room.gd`). Once the chunks covering the structure are streamed, `main.gd`
+builds the predefined room in one batch (`PredefinedRoom.build` → `VoxelWorld.apply_voxel_edits`):
+large open-air hall with brick walls/windows, inverted-slab mezzanine with slab curbs and
+posts reached by a slope ramp, 4-wide `stairs_planks` grand staircase to a landing and upper
+door, covered corridor with windows, and a smaller raised covered room. Showcase
+`VoxelModelInstance`s (walking/idle golems, statue) stand inside the rooms. The player
+controller has 0.5-block step-up logic for the stair steps and walks the 45° slope ramp
+(`tests/walk_test.gd` validates both paths with physics).
+
+Saving from the creator reloads the registry, restarts chunk streaming, rebuilds the room and
+showcase models and refreshes the hotbar. `R` / `F` adjust the placement orientation; placing
+uses `world.set_voxel_oriented`.
 
 ## Threading
 

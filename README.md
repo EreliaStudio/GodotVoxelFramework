@@ -6,7 +6,11 @@ It ships a small playable voxel demo and a full **in-game creator** (F7) to auth
 voxels, free-form model parts, models and Sparkle-style animations — all stored in a
 **data-only content pack** (JSON + PNG).
 
-![Game demo](docs/screenshots/game.png)
+![Game demo — spawn facing the predefined room](docs/screenshots/game.png)
+
+**Predefined spawn room** — open-air hall, inverted-slab mezzanine + slope ramp, grand staircase, covered corridor and raised small room:
+
+![Predefined room overview](docs/screenshots/room-overview.png)
 
 | Creator — Modèle | Creator — Partie |
 | --- | --- |
@@ -73,8 +77,15 @@ copy; saving reloads the world, voxels, textures, showcase models and hotbar. De
 - **3D chunked voxel world** (`VoxelWorld`): 16³ chunks, deterministic terrain + trees generated
   on a worker thread, 3D streaming around a target, shape-aware meshing (full cubes fast path
   and real polygons for custom shapes), `StaticBody3D` + concave collision, voxel DDA raycast,
-  oriented voxel placement (`set_voxel_oriented`), voxel edits with chunk remesh, content
-  reload.
+  oriented voxel placement (`set_voxel_oriented`), batch edits (`apply_voxel_edits`), voxel
+  edits with chunk remesh, content reload. A flat spawn plateau is carved into the generator.
+- **Predefined spawn room** (`game/predefined_room.gd`): built at spawn on the plateau — a
+  large open-air hall (no ceiling, brick walls with windows: 6 high on the sides, tall north wall for the upper door), a west mezzanine made of
+  upside-down `slab_planks` with low slab curbs and support posts, reached by a 2-wide
+  `slope_planks` ramp; a 4-wide grand staircase of `stairs_planks` climbing to a landing and
+  door at the top; a covered brick corridor (with side windows) leading to a smaller raised,
+  covered room. The player has step-up movement for the 0.5-block stair steps and walks the
+  45° slope ramp; 109 headless assertions + a physics walkability test verify it.
 - **Oriented voxels**: each cell stores voxel ID + 3 bits of orientation (4 horizontal turns +
   vertical flip), matching Sparkle's `Shape::Orientation`. Default `slab`, `slope`, `stairs`
   geometry and orientation transforms come from Sparkle's voxel shape fixtures.
@@ -85,9 +96,11 @@ copy; saving reloads the world, voxels, textures, showcase models and hotbar. De
 
 ### Tests & tools
 
-- `tests/tests.gd` — **97 headless assertions** covering core content, Sparkle shapes and
+- `tests/tests.gd` — **109 headless assertions** covering core content, Sparkle shapes and
   orientation meshes, CSG parts and generated textures, model/animation sampling, pack hash/zip
-  roundtrip, 3D world streaming/orientation/raycast/edit determinism and every creator page.
+  roundtrip, 3D world streaming/orientation/raycast/edit determinism, the predefined room
+  geometry and every creator page. `tests/walk_test.gd` simulates the player walking up the
+  slope ramp to the mezzanine and through the grand staircase + corridor to the small room.
 - `tools/make_starter_pack.gd` — regenerates `starter_pack/` (atlas, shapes, voxels, parts,
   generated part textures, golem/statue models, walk/idle animations).
 - `tools/validate.gd` — validates the bundled starter pack and prints a JSON report.

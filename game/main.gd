@@ -31,7 +31,7 @@ var _place_turns := 0
 var _place_flip := false
 var _state := "playing"
 var _spawn_ready := false
-var _reload_countdown := -1.0
+var _structure_built := false
 var _toast_time := 0.0
 var _stats_timer := 0.0
 var _mesher_ready := false
@@ -55,7 +55,7 @@ func _ready() -> void:
 	player = CharacterBody3D.new()
 	player.name = "Player"
 	player.set_script(PlayerScript)
-	player.position = Vector3(0.5, 24.0, 0.5)
+	player.position = PredefinedRoom.SPAWN_POSITION
 	add_child(player)
 	world.set_stream_target(player.get_path())
 
@@ -273,10 +273,10 @@ func _on_pack_saved(p_pack: VoxelContentPack) -> void:
 	_spawn_showcase()
 	_build_hotbar()
 	_spawn_ready = false
-	_reload_countdown = 6.0
+	_structure_built = false
 	if _state == "playing":
 		player.set_playing(false)
-	_show_toast("Pack rechargé : monde, voxels et modèles mis à jour")
+	_show_toast("Pack rechargé : monde, salle et modèles mis à jour")
 
 
 func _spawn_showcase() -> void:
@@ -294,15 +294,14 @@ func _spawn_showcase() -> void:
 		return
 	var model: VoxelModel = models["golem"]
 	var entries := [
-		{"pos": Vector2(5.6, -6.6), "yaw": -30.0, "scale": 0.54, "anim": "walk"},
-		{"pos": Vector2(-5.2, -7.2), "yaw": 24.0, "scale": 0.5, "anim": "idle"},
+		{"pos": Vector3(4.8, PredefinedRoom.HALL_FLOOR_TOP + 0.02, 6.8), "yaw": -28.0, "scale": 0.55, "anim": "walk"},
+		{"pos": Vector3(2.0, PredefinedRoom.SMALL_FLOOR_TOP + 0.02, -8.8), "yaw": 24.0, "scale": 0.5, "anim": "idle"},
 	]
 	for entry in entries:
-		var xy: Vector2 = entry["pos"]
-		var height := world.get_terrain_height_at(int(floor(xy.x)), int(floor(xy.y)))
+		var pos: Vector3 = entry["pos"]
 		var instance := VoxelModelInstance.new()
 		instance.setup(model, parts, animations, showcase_mesh_cache)
-		instance.position = Vector3(xy.x, float(height + 1) + 0.02, xy.y)
+		instance.position = pos
 		instance.rotation_degrees = Vector3(0.0, float(entry["yaw"]), 0.0)
 		instance.scale = Vector3.ONE * float(entry["scale"])
 		showcase_root.add_child(instance)
@@ -310,12 +309,11 @@ func _spawn_showcase() -> void:
 		if animations.has(anim_id):
 			instance.play(anim_id)
 	if models.has("statue") and parts.has("anvil"):
-		var height := world.get_terrain_height_at(-1, -12)
 		var statue := VoxelModelInstance.new()
 		statue.setup(models["statue"], parts, animations, showcase_mesh_cache)
-		statue.position = Vector3(-1.0, float(height + 1) + 0.02, -12.0)
-		statue.rotation_degrees = Vector3(0.0, 180.0, 0.0)
-		statue.scale = Vector3.ONE * 0.62
+		statue.position = Vector3(6.4, PredefinedRoom.HALL_FLOOR_TOP + 0.02, 13.6)
+		statue.rotation_degrees = Vector3(0.0, 205.0, 0.0)
+		statue.scale = Vector3.ONE * 0.55
 		showcase_root.add_child(statue)
 
 
@@ -375,6 +373,13 @@ func _selected_voxel_id() -> int:
 	return 1
 
 
+func _room_chunks_loaded() -> bool:
+	for coord in PredefinedRoom.required_chunks():
+		if not world.is_chunk_loaded(coord):
+			return false
+	return true
+
+
 func _show_toast(text: String) -> void:
 	if _toast_label == null:
 		return
@@ -388,25 +393,20 @@ func _process(delta: float) -> void:
 		_toast_time -= delta
 		if _toast_time < 0.8:
 			_toast_label.modulate.a = clampf(_toast_time / 0.8, 0.0, 1.0)
-	if _reload_countdown > 0.0:
-		_reload_countdown -= delta
-
 	if not _spawn_ready and world != null and player != null:
-		var stats: Dictionary = world.get_stats()
-		var loaded := int(stats.get("loaded_chunks", 0))
-		var ready := loaded >= 3 or _reload_countdown <= 0.0
-		if ready:
-			var px := player.global_position.x
-			var pz := player.global_position.z
-			if _reload_countdown <= 0.0:
-				px = 0.5
-				pz = 0.5
-			var height := world.get_terrain_height_at(int(floor(px)), int(floor(pz)))
-			player.teleport(Vector3(px, float(height + 1) + 2.2, pz))
+		if not _structure_built and _room_chunks_loaded():
+			var name_to_id: Dictionary = {}
+			for voxel_key in pack.voxel_defs:
+				name_to_id[str(voxel_key)] = int(pack.voxel_defs[voxel_key].get("registry_id", 0))
+			var applied := PredefinedRoom.build(world, name_to_id)
+			_structure_built = true
+			print("[room] built predefined room: %d voxel edits applied" % applied)
+		if _structure_built:
+			player.teleport(PredefinedRoom.SPAWN_POSITION)
 			_spawn_ready = true
 			if _state == "playing":
 				player.set_playing(true)
-			_show_toast("Monde prêt · F7 pour ouvrir le créateur")
+			_show_toast("Salle prédéfinie prête · F7 pour ouvrir le créateur")
 
 	_stats_timer -= delta
 	if _stats_timer <= 0.0:

@@ -21,6 +21,26 @@ namespace vx
 		constexpr int32_t IdWood = 4;
 		constexpr int32_t IdLeaves = 5;
 
+		// Flat spawn plateau reserved for the predefined room structure. Kept in sync with
+		// game/predefined_room.gd (PLATEAU_* constants).
+		constexpr int kPlateauMinX = -14;
+		constexpr int kPlateauMaxX = 15;
+		constexpr int kPlateauMinZ = -19;
+		constexpr int kPlateauMaxZ = 30;
+		constexpr int kPlateauTopCell = 10;
+		constexpr int kPlateauTreeMargin = 3;
+
+		[[nodiscard]] bool in_spawn_plateau(int x, int z) noexcept
+		{
+			return x >= kPlateauMinX && x <= kPlateauMaxX && z >= kPlateauMinZ && z <= kPlateauMaxZ;
+		}
+
+		[[nodiscard]] bool in_plateau_tree_margin(int x, int z) noexcept
+		{
+			return x >= kPlateauMinX - kPlateauTreeMargin && x <= kPlateauMaxX + kPlateauTreeMargin &&
+				z >= kPlateauMinZ - kPlateauTreeMargin && z <= kPlateauMaxZ + kPlateauTreeMargin;
+		}
+
 		[[nodiscard]] double now_ms()
 		{
 			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -127,6 +147,8 @@ namespace vx
 		godot::ClassDB::bind_method(godot::D_METHOD("raycast_voxel", "from", "direction", "max_distance"), &VoxelWorld::raycast_voxel);
 		godot::ClassDB::bind_method(godot::D_METHOD("set_voxel", "global_cell", "id"), &VoxelWorld::set_voxel);
 		godot::ClassDB::bind_method(godot::D_METHOD("set_voxel_oriented", "global_cell", "id", "horizontal_turns", "vertical_flip"), &VoxelWorld::set_voxel_oriented, DEFVAL(0), DEFVAL(false));
+		godot::ClassDB::bind_method(godot::D_METHOD("apply_voxel_edits", "edits"), &VoxelWorld::apply_voxel_edits);
+		godot::ClassDB::bind_method(godot::D_METHOD("is_chunk_loaded", "chunk_coord"), &VoxelWorld::is_chunk_loaded);
 		godot::ClassDB::bind_method(godot::D_METHOD("get_voxel", "global_cell"), &VoxelWorld::get_voxel);
 		godot::ClassDB::bind_method(godot::D_METHOD("get_voxel_orientation", "global_cell"), &VoxelWorld::get_voxel_orientation);
 		godot::ClassDB::bind_method(godot::D_METHOD("get_terrain_height_at", "world_x", "world_z"), &VoxelWorld::get_terrain_height_at);
@@ -135,6 +157,7 @@ namespace vx
 		ADD_SIGNAL(godot::MethodInfo("chunk_loaded", godot::PropertyInfo(godot::Variant::VECTOR3I, "chunk_coord")));
 		ADD_SIGNAL(godot::MethodInfo("chunk_unloaded", godot::PropertyInfo(godot::Variant::VECTOR3I, "chunk_coord")));
 		ADD_SIGNAL(godot::MethodInfo("voxel_changed", godot::PropertyInfo(godot::Variant::VECTOR3I, "cell"), godot::PropertyInfo(godot::Variant::INT, "id")));
+		ADD_SIGNAL(godot::MethodInfo("voxels_changed", godot::PropertyInfo(godot::Variant::INT, "count")));
 	}
 
 	VoxelWorld::~VoxelWorld()
@@ -643,6 +666,10 @@ namespace vx
 		{
 			for (int tx = origin_x - 2; tx < origin_x + chunk_size + 2; ++tx)
 			{
+				if (in_plateau_tree_margin(tx, tz))
+				{
+					continue;
+				}
 				const std::uint64_t h = mix64(
 					static_cast<std::uint64_t>(static_cast<std::uint32_t>(tx)) * 0x9e3779b185ebca87ull ^
 					static_cast<std::uint64_t>(static_cast<std::uint32_t>(tz)) * 0xc2b2ae3d27d4eb4full ^
@@ -703,6 +730,10 @@ namespace vx
 
 	int VoxelWorld::_terrain_height(int world_x, int world_z, int seed) const
 	{
+		if (in_spawn_plateau(world_x, world_z))
+		{
+			return kPlateauTopCell;
+		}
 		const float n = terrain_noise(static_cast<float>(world_x), static_cast<float>(world_z), seed);
 		return std::clamp(6 + static_cast<int>(std::round(n * 10.0f)), 3, 24);
 	}
@@ -763,6 +794,65 @@ namespace vx
 		_rebuild_chunk_nodes(key, it->second);
 		emit_signal("voxel_changed", global_cell, id);
 		return true;
+	}
+
+	int VoxelWorld::apply_voxel_edits(const godot::Array &edits)
+	{
+		std::set<ChunkCoord> dirty;
+		int applied = 0;
+		for (int64_t i = 0; i < edits.size(); ++i)
+		{
+			if (edits[i].get_type() != godot::Variant::DICTIONARY)
+			{
+				continue;
+			}
+			const godot::Dictionary edit = edits[i];
+			if (!edit.has("cell") || !edit.has("id"))
+			{
+				continue;
+			}
+			const godot::Vector3i cell = edit["cell"];
+			const int id = static_cast<int>(edit["id"]);
+			const int turns = edit.has("turns") ? static_cast<int>(edit["turns"]) : 0;
+			const bool flip = edit.has("flip") ? static_cast<bool>(edit["flip"]) : false;
+			const ChunkCoord key = _chunk_coord_for_cell(cell);
+			auto it = _chunks.find(key);
+			if (it == _chunks.end())
+			{
+				continue;
+			}
+			const godot::Vector3i local(
+				cell.x - key.x * _chunk_size,
+				cell.y - key.y * _chunk_size,
+				cell.z - key.z * _chunk_size);
+			if (!it->second.volume.in_bounds(local.x, local.y, local.z))
+			{
+				continue;
+			}
+			const int clamped_turns = ((turns % 4) + 4) % 4;
+			const std::uint8_t orientation = static_cast<std::uint8_t>(clamped_turns | (flip ? 4 : 0));
+			it->second.volume.set_oriented(local.x, local.y, local.z, id, orientation);
+			dirty.insert(key);
+			++applied;
+		}
+		for (const ChunkCoord &key : dirty)
+		{
+			auto it = _chunks.find(key);
+			if (it != _chunks.end())
+			{
+				_rebuild_chunk_nodes(key, it->second);
+			}
+		}
+		if (applied > 0)
+		{
+			emit_signal("voxels_changed", applied);
+		}
+		return applied;
+	}
+
+	bool VoxelWorld::is_chunk_loaded(const godot::Vector3i &chunk_coord) const
+	{
+		return _chunks.find({chunk_coord.x, chunk_coord.y, chunk_coord.z}) != _chunks.end();
 	}
 
 	int VoxelWorld::get_voxel(const godot::Vector3i &global_cell) const

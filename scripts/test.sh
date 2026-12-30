@@ -27,6 +27,13 @@ echo "== Headless contract tests"
 }
 grep -E "\[test\] (RESULT|PASS|FAIL)" "$LOG_DIR/vf_tests.log"
 
+echo "== Walkability integration test (predefined room)"
+"$GODOT" --headless --path "$ROOT" -s tests/walk_test.gd > "$LOG_DIR/vf_walk.log" 2>&1 || {
+  grep -nE "FAIL|SCRIPT ERROR|ERROR:" -A3 "$LOG_DIR/vf_walk.log" | head -40 >&2
+  exit 1
+}
+grep -E "\[walk\] (ok|RESULT|PASS|FAIL)" "$LOG_DIR/vf_walk.log" | tail -8
+
 echo "== Starter pack validation"
 "$GODOT" --headless --path "$ROOT" -s tools/validate.gd > "$LOG_DIR/vf_validate.log" 2>&1 || {
   cat "$LOG_DIR/vf_validate.log" >&2

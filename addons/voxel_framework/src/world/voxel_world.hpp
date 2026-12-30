@@ -14,6 +14,7 @@
 #include <godot_cpp/classes/node3d.hpp>
 #include <godot_cpp/classes/standard_material3d.hpp>
 #include <godot_cpp/classes/static_body3d.hpp>
+#include <godot_cpp/variant/array.hpp>
 
 #include "voxel_content.hpp"
 #include "voxel_mesh.hpp"
@@ -152,6 +153,8 @@ namespace vx
 		[[nodiscard]] godot::Dictionary raycast_voxel(const godot::Vector3 &from, const godot::Vector3 &direction, float max_distance) const;
 		bool set_voxel(const godot::Vector3i &global_cell, int id);
 		bool set_voxel_oriented(const godot::Vector3i &global_cell, int id, int horizontal_turns, bool vertical_flip);
+		int apply_voxel_edits(const godot::Array &edits);
+		[[nodiscard]] bool is_chunk_loaded(const godot::Vector3i &chunk_coord) const;
 		[[nodiscard]] int get_voxel(const godot::Vector3i &global_cell) const;
 		[[nodiscard]] int get_voxel_orientation(const godot::Vector3i &global_cell) const;
 		[[nodiscard]] int get_terrain_height_at(int world_x, int world_z) const;

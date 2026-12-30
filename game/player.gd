@@ -4,6 +4,7 @@ extends CharacterBody3D
 const WALK_SPEED := 5.2
 const SPRINT_SPEED := 7.8
 const JUMP_VELOCITY := 7.4
+const STEP_HEIGHT := 0.58
 const GRAVITY := 22.0
 const MOUSE_SENSITIVITY := 0.0022
 const PITCH_LIMIT := deg_to_rad(86.0)
@@ -92,7 +93,35 @@ func _physics_process(delta: float) -> void:
 		velocity.y = JUMP_VELOCITY
 	else:
 		velocity.y = 0.0
+	var wanted_direction := wish * speed
 	move_and_slide()
+	if input_2d.length_squared() > 0.01 and is_on_floor():
+		_try_step_up(wanted_direction.normalized() * maxf(speed, WALK_SPEED) * delta)
+
+
+func _try_step_up(motion: Vector3) -> bool:
+	if motion.length_squared() < 1.0e-8:
+		return false
+	var collision := KinematicCollision3D.new()
+	if not test_move(global_transform, motion, collision):
+		return false
+	if collision.get_normal().y > 0.55:
+		return false
+	var up := Vector3(0.0, STEP_HEIGHT + 0.02, 0.0)
+	if test_move(global_transform, up):
+		return false
+	var raised := global_transform.translated(up)
+	if test_move(raised, motion):
+		return false
+	var forward := raised.translated(motion)
+	var down_col := KinematicCollision3D.new()
+	if not test_move(forward, Vector3(0.0, -(STEP_HEIGHT + 0.06), 0.0), down_col):
+		return false
+	if down_col.get_normal().y < 0.55:
+		return false
+	global_position = forward.origin + down_col.get_travel()
+	velocity.y = 0.0
+	return true
 
 
 func get_look_basis() -> Basis:
