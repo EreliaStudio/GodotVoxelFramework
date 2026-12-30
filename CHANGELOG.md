@@ -2,6 +2,74 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.6.0] — 2026-12-30
+
+Sparkle-style occlusion mesher and multiplayer-ready multi-observer world streaming.
+
+### Added
+
+- **Occlusion-aware mesher** (`src/content/voxel_occlusion.*`, `src/content/voxel_mesher.*`,
+  reworked `voxel_mesh.*`): Sparkle's occlusion principle ported to the C++ core:
+  - per-definition, per-orientation baked shapes (`8` orientations = 4 horizontal turns +
+    vertical flip) with atlas UVs/colours pre-applied; polygons split into boundary faces (all
+    vertices on a unit-cube plane) and inner shells, matching Sparkle's `boundaryOf` rule;
+  - exact 2D polygon subtraction (Sutherland-Hodgman clipping with orientations, UV/normal/colour
+    interpolation, tolerance constants matching Sparkle) between source boundary polygons and
+    opposite-facing neighbour boundary polygons;
+  - neighbour-aware meshing across chunk borders (`NeighbourVolumes` on all 6 faces), inner
+    shells hidden only when all six neighbours fully occlude the cell, full-face/full-cube
+    shortcuts, `blockerCanOcclude` shortcut, isolated-cell prebuilt fast path;
+  - persistent per-worker templates and a two-tier occlusion cache (thread-local results in
+    front of a thread-safe world-lifetime `OcclusionCache`);
+  - sequential non-indexed interleaved vertices for render + collision from one buffer, UVs
+    baked once at spec build, plus `get_chunk_info` and mesh stats (`outer_faces_clipped`,
+    `outer_faces_fully_occluded`, `inner_skipped_closed`, `isolated_cells`, cache counters);
+  - `VoxelRegistry.debug_mesh_volume(volume, neighbours)` helper for tools/tests.
+- **Multiplayer-ready world infrastructure** (`VoxelWorld`):
+  - worker pool (`worker_threads`, 1–4, default 2) generating and occlusion-meshing from
+    immutable `shared_ptr<const Volume>` snapshots, priority heap ordered by observer cost
+    (remesh jobs first), stale-result rejection by mesh revision;
+  - **multi-observer streaming**: local observer (id `0`) + extra observers (`id > 0`) for
+    networked players, positive/negative priorities (clamped ±1000), per-observer radius,
+    union-of-interests wanted set, one-chunk hysteresis, per-observer chunk lists
+    (`get_observer_chunks`, `get_wanted_chunks`, `get_loaded_chunks`, `get_stream_observers`),
+    cheap per-frame position updates (recompute only when a chunk center changes);
+  - cross-chunk occlusion reconciliation: loading/unloading a chunk queues neighbour remeshes
+    only when both boundary layers contain solid cells; edits (`set_voxel_oriented` /
+    `apply_voxel_edits`) use copy-on-write volume snapshots and synchronously remesh the edited
+    chunk plus interacting loaded neighbours, cancelling stale remesh jobs;
+  - **remote chunk source** for clients: `set_remote_source(true)` emits `chunk_requested`
+    instead of generating; `export_chunk_volume(coord)` returns ids/orientations/size/hash;
+    `supply_chunk_volume(coord, ids, orientations)` loads and meshes a server chunk; remote
+    observers around other players trigger requests for chunks around them too;
+  - new `chunk_requested`, `chunk_remeshed` signals and extended stats/diagnostics.
+- **Docs**: new [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) (implemented streaming primitives,
+  server/client flow, chunk subscription protocol, edit replication and ENet roadmap), updated
+  ARCHITECTURE, CONTENT_PACK, README.
+- **Tests**: `tests/occlusion_test.gd` (26 checks: exact clipping areas/triangles, all 8 slope
+  orientations, inner shells/closed cells, isolated fast path, determinism, cross-volume
+  consistency) and `tests/world_streaming_test.gd` (58 checks: multi-observer union, observer
+  moves/unloads/hysteresis, node targets, remote source request/supply, cross-chunk occlusion
+  reconciliation, neighbour remesh on edits, cache reuse); both wired into `scripts/test.sh`.
+
+### Changed
+
+- `VoxelWorld` stats extend the existing keys (`generated_chunks`, `loaded_triangles`, timing,
+  view radii) with `remeshed_chunks`, `worker_threads`, `stream_observers`, `wanted_chunks`,
+  `queued_chunks`, `pending_remesh`, `remote_source`, `requested_chunks`, occlusion cache
+  counters, `last_mesh_stats` and cumulative face/clipping/isolation counters.
+- Cube/custom voxel meshes are now built through the unified template path; preview meshes and
+  collision shapes are non-indexed triangle lists (same visual winding).
+- Chunk edits no longer remesh the whole chunk synchronously without neighbour awareness: only
+  edited chunks and loaded neighbours whose boundary planes interact are rebuilt.
+- CMake project version 0.6.0; `project.godot` version 0.6.0.
+
+### Compatibility
+
+- Existing GDScript APIs (`VoxelWorld` properties/methods, signals, `VoxelRegistry`
+  previews, Voxel Studio, prefabs, content pack format) are unchanged; the default worker count
+  is now 2 instead of 1.
+
 ## [0.5.0] — 2026-12-30
 
 Physics playground, FPS/TPS camera toggle and reusable in-game Voxel Studio.

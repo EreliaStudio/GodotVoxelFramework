@@ -9,32 +9,98 @@ namespace vx
 {
 	namespace
 	{
-			struct DirectionInfo
-			{
-				int dx;
-				int dy;
-				int dz;
-				Vector3 normal;
-				Vector3 corners[4];
-			};
+		const DirectionInfo Directions[6] = {
+			// +X : v0=(1,0,1), v1=(1,0,0), v2=(1,1,0), v3=(1,1,1)
+			{1, 0, 0, {1, 0, 0}, {{1, 0, 1}, {1, 0, 0}, {1, 1, 0}, {1, 1, 1}}},
+			// -X : v0=(0,0,0), v1=(0,0,1), v2=(0,1,1), v3=(0,1,0)
+			{-1, 0, 0, {-1, 0, 0}, {{0, 0, 0}, {0, 0, 1}, {0, 1, 1}, {0, 1, 0}}},
+			// +Y : v0=(0,1,1), v1=(1,1,1), v2=(1,1,0), v3=(0,1,0)
+			{0, 1, 0, {0, 1, 0}, {{0, 1, 1}, {1, 1, 1}, {1, 1, 0}, {0, 1, 0}}},
+			// -Y : v0=(0,0,0), v1=(1,0,0), v2=(1,0,1), v3=(0,0,1)
+			{0, -1, 0, {0, -1, 0}, {{0, 0, 0}, {1, 0, 0}, {1, 0, 1}, {0, 0, 1}}},
+			// +Z : v0=(0,0,1), v1=(1,0,1), v2=(1,1,1), v3=(0,1,1)
+			{0, 0, 1, {0, 0, 1}, {{0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}}},
+			// -Z : v0=(1,0,0), v1=(0,0,0), v2=(0,1,0), v3=(1,1,0)
+			{0, 0, -1, {0, 0, -1}, {{1, 0, 0}, {0, 0, 0}, {0, 1, 0}, {1, 1, 0}}},
+		};
 
-			const DirectionInfo Directions[6] = {
-				// +X : v0=(1,0,1), v1=(1,0,0), v2=(1,1,0), v3=(1,1,1)
-				{1, 0, 0, {1, 0, 0}, {{1, 0, 1}, {1, 0, 0}, {1, 1, 0}, {1, 1, 1}}},
-				// -X : v0=(0,0,0), v1=(0,0,1), v2=(0,1,1), v3=(0,1,0)
-				{-1, 0, 0, {-1, 0, 0}, {{0, 0, 0}, {0, 0, 1}, {0, 1, 1}, {0, 1, 0}}},
-				// +Y : v0=(0,1,1), v1=(1,1,1), v2=(1,1,0), v3=(0,1,0)
-				{0, 1, 0, {0, 1, 0}, {{0, 1, 1}, {1, 1, 1}, {1, 1, 0}, {0, 1, 0}}},
-				// -Y : v0=(0,0,0), v1=(1,0,0), v2=(1,0,1), v3=(0,0,1)
-				{0, -1, 0, {0, -1, 0}, {{0, 0, 0}, {1, 0, 0}, {1, 0, 1}, {0, 0, 1}}},
-				// +Z : v0=(0,0,1), v1=(1,0,1), v2=(1,1,1), v3=(0,1,1)
-				{0, 0, 1, {0, 0, 1}, {{0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}}},
-				// -Z : v0=(1,0,0), v1=(0,0,0), v2=(0,1,0), v3=(1,1,0)
-				{0, 0, -1, {0, 0, -1}, {{1, 0, 0}, {0, 0, 0}, {0, 1, 0}, {1, 1, 0}}},
-			};
+		const std::array<Vector2, 4> QuadUvs = {{{0, 1}, {1, 1}, {1, 0}, {0, 0}}};
 
-			const Vector2 QuadUvs[4] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+		constexpr std::size_t kFastLookupLimit = 4096;
+	}
+
+	const DirectionInfo &direction_info(int direction) noexcept
+	{
+		return Directions[static_cast<std::size_t>(direction % 6)];
+	}
+
+	const std::array<Vector2, 4> &quad_uvs() noexcept
+	{
+		return QuadUvs;
+	}
+
+	void MeshSpec::finalize(ShapeDefinition fallback)
+	{
+		std::stable_sort(shapes.begin(), shapes.end(), [](const ShapeDefinition &a, const ShapeDefinition &b) {
+			return a.id < b.id;
+		});
+		shape_index.clear();
+		shape_index.reserve(shapes.size() + 1);
+		int32_t max_id = -1;
+		for (std::size_t i = 0; i < shapes.size(); ++i)
+		{
+			shapes[i].index = static_cast<std::uint32_t>(i);
+			shape_index.emplace(shapes[i].id, static_cast<std::uint32_t>(i));
+			max_id = std::max(max_id, shapes[i].id);
 		}
+		fallback.id = 0;
+		fallback.index = static_cast<std::uint32_t>(shapes.size());
+		shapes.push_back(std::move(fallback));
+		const std::size_t lookup_size = max_id >= 0
+											? std::min<std::size_t>(kFastLookupLimit, static_cast<std::size_t>(max_id) + 1)
+											: 0;
+		fast_lookup.assign(lookup_size, nullptr);
+		for (std::size_t i = 0; i + 1 < shapes.size(); ++i)
+		{
+			const ShapeDefinition &shape = shapes[i];
+			if (shape.id > 0 && static_cast<std::size_t>(shape.id) < lookup_size)
+			{
+				fast_lookup[static_cast<std::size_t>(shape.id)] = &shape;
+			}
+		}
+	}
+
+	const ShapeDefinition *MeshSpec::find_shape(int32_t id) const noexcept
+	{
+		if (id <= 0 || shapes.size() <= 1)
+		{
+			return nullptr;
+		}
+		if (static_cast<std::size_t>(id) < fast_lookup.size())
+		{
+			const ShapeDefinition *fast = fast_lookup[static_cast<std::size_t>(id)];
+			if (fast != nullptr)
+			{
+				return fast;
+			}
+		}
+		if (static_cast<std::size_t>(id) < kFastLookupLimit)
+		{
+			return nullptr;
+		}
+		const auto it = shape_index.find(id);
+		return it == shape_index.end() ? nullptr : &shapes[it->second];
+	}
+
+	bool MeshSpec::is_full_cube(int32_t id) const noexcept
+	{
+		const ShapeDefinition *shape = find_shape(id);
+		if (shape == nullptr)
+		{
+			return true;
+		}
+		return shape->orientations[0].is_full_cube;
+	}
 
 	Vector3 polygon_normal(const std::vector<Vector3> &polygon)
 	{
@@ -81,170 +147,6 @@ namespace vx
 		return true;
 	}
 
-	MeshArrays build_volume_mesh(const Volume &volume, const MeshSpec &spec, bool cutaway)
-	{
-		MeshArrays arrays;
-		const auto is_visible_solid = [&](int x, int y, int z) -> bool {
-			if (!volume.in_bounds(x, y, z))
-			{
-				return false;
-			}
-			if (cutaway && y == volume.size.y - 1)
-			{
-				return false;
-			}
-			return volume.at(x, y, z) != 0;
-		};
-		const auto is_full_cube_neighbor = [&](int x, int y, int z) -> bool {
-			if (!is_visible_solid(x, y, z))
-			{
-				return false;
-			}
-			return spec.is_full_cube(volume.at(x, y, z));
-		};
-		const int cols = std::max(1, spec.atlas_grid.x);
-		const int rows = std::max(1, spec.atlas_grid.y);
-		for (int z = 0; z < volume.size.z; ++z)
-		{
-			for (int y = 0; y < volume.size.y; ++y)
-			{
-				for (int x = 0; x < volume.size.x; ++x)
-				{
-					const int32_t id = volume.at(x, y, z);
-					if (id == 0)
-					{
-						continue;
-					}
-					if (cutaway && y == volume.size.y - 1)
-					{
-						continue;
-					}
-					const auto customIt = spec.custom_shapes.find(id);
-					if (customIt != spec.custom_shapes.end())
-					{
-						// Shape-based voxel: emit its actual convex polygons (outer and inner
-						// shells). Boundary polygons are culled only when the adjacent cell is
-						// a full cube that completely covers that side.
-						const Vector3 cell_origin{static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)};
-						const std::size_t oriented_index = static_cast<std::size_t>(volume.orientation_at(x, y, z) & 7u);
-						for (const ShapeFace &face : customIt->second[oriented_index].faces)
-						{
-							if (face.positions.size() < 3)
-							{
-								continue;
-							}
-							if (face.on_boundary)
-							{
-								Vector3i offset{0, 0, 0};
-								if (face.boundary_axis == 0)
-								{
-									offset.x = face.boundary_sign;
-								}
-								else if (face.boundary_axis == 1)
-								{
-									offset.y = face.boundary_sign;
-								}
-								else
-								{
-									offset.z = face.boundary_sign;
-								}
-								if (is_full_cube_neighbor(x + offset.x, y + offset.y, z + offset.z))
-								{
-									continue;
-								}
-							}
-							const int sprite = std::max(0, face.sprite);
-							const int col = sprite % cols;
-							const int row = std::clamp(sprite / cols, 0, rows - 1);
-							const int32_t base = static_cast<int32_t>(arrays.vertices.size());
-							for (std::size_t i = 0; i < face.positions.size(); ++i)
-							{
-								const Vector3 &local = face.positions[i];
-								arrays.vertices.push_back(cell_origin + local);
-								arrays.normals.push_back(face.normal);
-								if (spec.use_atlas)
-								{
-									const Vector2 &uv = face.uvs.size() == face.positions.size() ? face.uvs[i] : Vector2(0, 0);
-									arrays.uvs.push_back({
-										(static_cast<float>(col) + uv.x) / static_cast<float>(cols),
-										(static_cast<float>(row) + uv.y) / static_cast<float>(rows)});
-									arrays.colors.push_back(Color(1, 1, 1, 1));
-								}
-								else
-								{
-									arrays.uvs.push_back({0, 0});
-									arrays.colors.push_back(face.color);
-								}
-							}
-							for (std::size_t i = 1; i + 1 < face.positions.size(); ++i)
-							{
-								// Clockwise winding for Godot front faces.
-								arrays.indices.push_back(base);
-								arrays.indices.push_back(base + static_cast<int32_t>(i + 1));
-								arrays.indices.push_back(base + static_cast<int32_t>(i));
-							}
-						}
-						continue;
-					}
-					const auto styleIt = spec.styles.find(id);
-					VoxelStyle style{};
-					if (styleIt != spec.styles.end())
-					{
-						style = styleIt->second;
-					}
-					else
-					{
-						for (auto &face : style.faces)
-						{
-							face.sprite = 0;
-							face.color = Color(0.78f, 0.82f, 0.9f, 1.0f);
-						}
-					}
-					for (int dir = 0; dir < 6; ++dir)
-					{
-						const DirectionInfo &info = Directions[dir];
-						if (is_full_cube_neighbor(x + info.dx, y + info.dy, z + info.dz))
-						{
-							continue;
-						}
-						const DirectionStyle &ds = style.faces[static_cast<std::size_t>(dir)];
-						const int sprite = std::max(0, ds.sprite);
-						const int col = sprite % cols;
-						const int row = std::clamp(sprite / cols, 0, rows - 1);
-						const Vector3 origin{static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)};
-						const int32_t base = static_cast<int32_t>(arrays.vertices.size());
-						for (int corner = 0; corner < 4; ++corner)
-						{
-							arrays.vertices.push_back(origin + info.corners[corner]);
-							arrays.normals.push_back(info.normal);
-							if (spec.use_atlas)
-							{
-								const float u = (static_cast<float>(col) + QuadUvs[corner].x) / static_cast<float>(cols);
-								const float v = (static_cast<float>(row) + QuadUvs[corner].y) / static_cast<float>(rows);
-								arrays.uvs.push_back({u, v});
-								arrays.colors.push_back(Color(1, 1, 1, 1));
-							}
-							else
-							{
-								arrays.uvs.push_back({0, 0});
-								arrays.colors.push_back(ds.color);
-							}
-						}
-						// Godot treats clockwise winding as front-facing, so emit
-						// (0, 2, 1) and (0, 3, 2) for an outward-facing quad.
-						arrays.indices.push_back(base + 0);
-						arrays.indices.push_back(base + 2);
-						arrays.indices.push_back(base + 1);
-						arrays.indices.push_back(base + 0);
-						arrays.indices.push_back(base + 3);
-						arrays.indices.push_back(base + 2);
-					}
-				}
-			}
-		}
-		return arrays;
-	}
-
 	MeshArrays build_convex_polygons_mesh(const std::vector<std::vector<Vector3>> &polygons)
 	{
 		MeshArrays arrays;
@@ -255,19 +157,24 @@ namespace vx
 				continue;
 			}
 			const Vector3 normal = polygon_normal(polygon);
-			const int32_t base = static_cast<int32_t>(arrays.vertices.size());
-			for (const Vector3 &point : polygon)
-			{
-				arrays.vertices.push_back(point);
-				arrays.normals.push_back(normal);
-				arrays.colors.push_back(Color(1, 1, 1, 1));
-			}
 			for (std::size_t i = 1; i + 1 < polygon.size(); ++i)
 			{
 				// Clockwise winding (Godot front faces).
-				arrays.indices.push_back(base);
-				arrays.indices.push_back(base + static_cast<int32_t>(i + 1));
-				arrays.indices.push_back(base + static_cast<int32_t>(i));
+				MeshVertex a;
+				a.position = polygon[0];
+				a.normal = normal;
+				a.color = Color(1, 1, 1, 1);
+				MeshVertex b;
+				b.position = polygon[i + 1];
+				b.normal = normal;
+				b.color = Color(1, 1, 1, 1);
+				MeshVertex c;
+				c.position = polygon[i];
+				c.normal = normal;
+				c.color = Color(1, 1, 1, 1);
+				arrays.vertices.push_back(a);
+				arrays.vertices.push_back(b);
+				arrays.vertices.push_back(c);
 			}
 		}
 		return arrays;

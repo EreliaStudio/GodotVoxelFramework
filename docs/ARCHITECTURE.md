@@ -31,14 +31,30 @@ VoxelStudio (runtime/studio) ──► VoxelCreator (content document)
 | --- | --- |
 | `VoxelShape` | Convex polygon CSG shape in the unit cube: box builder, face extrusion/pockets, profile extrusion, box add/subtract, validation, shell analysis, preview mesh. Ported from the validated CSG spike. |
 | `VoxelDefinition` | Registry ID, display name, `VoxelShape`, per-slot atlas sprite index, fallback colour. |
-| `VoxelRegistry` | List of definitions + atlas texture/grid. `make_mesh_spec()` builds cube styles and eight oriented polygon variants per custom shape (`orientation = turns | vertical_flip << 2`); `build_definition_mesh(definition, orientation)` produces a textured single-voxel preview. |
+| `VoxelRegistry` | List of definitions + atlas texture/grid. `make_mesh_spec()` bakes each definition into eight oriented shapes (`orientation = turns | vertical_flip << 2`) with atlas UVs/colours pre-applied, splitting polygons into boundary faces and inner shells; `build_definition_mesh(definition, orientation)` produces a textured single-voxel preview; `debug_mesh_volume(volume, neighbours)` meshes a small volume + neighbours for tests/tools. |
 | `VoxelModelPart` | Free geometric forms (`box` / `prism`, add/subtract, position/rotation/size) baked through CSG, articulation slots, deterministic UV-atlas unwrap, `build_mesh()`, `generate_texture(size)`. |
 | `VoxelModel` | Editable model description: array of node dictionaries `{name, part_id, parent, slot, position, rotation, scale}` with validation. |
 | `VoxelAnimation` | Reusable clip: duration, loop, tracks `{target: rotation|translation|scale, node, slot, keys}` with keyframe validation. |
-| `VoxelWorld` | 3D chunk grid (`16³` default), worker-thread terrain generation (`seed`, trees, flattened spawn plateau), mesh + `StaticBody3D` per chunk, streaming around a target, DDA voxel raycast, `set_voxel` / `set_voxel_oriented`, `apply_voxel_edits`, `get_voxel_orientation`, `reload_content`, stats. |
+| `VoxelWorld` | 3D chunk grid (`16³` default, 8–32), worker pool (`worker_threads`, 1–4) for terrain generation (`seed`, trees, flattened spawn plateau) and occlusion meshing from immutable snapshots, multi-observer streaming (local target + extra networked-player observers with radii/priority/hysteresis), `MeshInstance3D` + `StaticBody3D` per chunk, DDA voxel raycast, `set_voxel` / `set_voxel_oriented` / `apply_voxel_edits` with neighbour-aware synchronous remesh, remote chunk source (`chunk_requested` / `export_chunk_volume` / `supply_chunk_volume`), stats and `get_chunk_info`. |
 
-`src/content/voxel_mesh.*` holds `Volume` (voxel IDs + per-cell orientation byte), meshing
-(full-cube fast path, custom-shape faces, inner shells, atlas UVs) and hashing.
+`src/content/voxel_mesh.*` holds `Volume` (voxel IDs + per-cell orientation byte), the baked
+shape specification (`MeshSpec`: per-definition 8 `OrientedShape`s with `outer[6]` boundary
+groups and `inner` shells), sequential `MeshVertex`/`MeshArrays` buffers and hashing.
+`src/content/voxel_occlusion.*` implements Sparkle's occlusion algorithm: exact 2D polygon
+subtraction with orientations between source boundary polygons and opposite-facing blocker
+boundary polygons, a full-face coverage test and a thread-safe world-lifetime `OcclusionCache`.
+`src/content/voxel_mesher.*` builds per-shape/orientation templates (`outer[6]`, `inner`,
+lazy `isolated` surface, full-face / fully-occludes shortcuts), meshes chunks with neighbour
+volumes, uses the isolated-cell fast path and keeps a local occlusion-result tier in front of
+the shared cache. As in Sparkle, a polygon is boundary/outer only when **all** its vertices
+lie on one of the six unit-cube planes; every other polygon is inner-shell. Boundary faces are
+culled or clipped against the adjacent cell's opposite boundary polygons in both orientations;
+inner shells are skipped only when all six neighbours fully occlude the cell; full cubes and
+full-face blockers short-circuit without clipping. Faces are emitted as non-indexed clockwise
+Godot triangles with baked UVs/colours.
+
+Multi-observer streaming, the remote chunk source API and the planned ENet layer are detailed
+in [MULTIPLAYER.md](MULTIPLAYER.md).
 
 **Orientation** follows Sparkle's voxel shape convention:
 
@@ -183,11 +199,23 @@ through `opened`/`closed` (the studio handles mouse capture and cameras itself).
 
 ## Threading
 
-Chunk generation and meshing run on a single C++ worker thread fed by a priority queue. The
-main thread drains completed chunks, creates `MeshInstance3D` / `StaticBody3D` nodes, handles
-streaming/unloading, and performs edits by rebuilding only the touched chunk. Content reload
-stops the worker, frees chunk nodes and restarts generation with the new registry spec. The
-prefab editors run entirely on the main thread (interactive edits rebuild MultiMeshes
+`VoxelWorld` runs `worker_threads` (1–4, default 2) C++ workers. Each worker owns a persistent
+`Mesher` (template cache + local occlusion cache) sharing the world's thread-safe
+`OcclusionCache` and immutable `MeshSpec`. Pending jobs sit in a priority heap ordered by
+observer-weighted chunk cost (remesh jobs first). A generation job creates a `Volume`, captures
+shared `shared_ptr<const Volume>` neighbour snapshots under a short mutex and meshes with
+cross-chunk occlusion; a remesh job receives captured target/neighbour snapshots. The main
+thread drains completed results, discards stale results by mesh revision, creates
+`MeshInstance3D`/`StaticBody3D` nodes and reconciles border interactions with loaded
+neighbours (queuing an asynchronous neighbour remesh only when both boundary layers contain
+solid cells). Edits (`set_voxel_oriented` / `apply_voxel_edits`) run synchronously on the main
+thread through a persistent main-thread `Mesher`: edited chunks are copy-on-write snapshots,
+only chunks whose boundary layers interact are remeshed, and pending remesh jobs for those
+chunks are invalidated by revision. Multi-observer streaming recomputes the wanted union only
+when an observer changes chunk center, radius, priority or target configuration; per-frame
+position updates (e.g. many networked players) are cheap. Content reload stops and joins the
+workers, frees chunk nodes, clears snapshots/cache and restarts with the new registry spec.
+Prefab editors remain on the main thread (interactive edits rebuild MultiMeshes
 synchronously).
 
 ## Testing
@@ -202,7 +230,12 @@ walls, doorways, slab step-up, muret blocking and jump, planks step jump, 2-high
 stairs, slope ramp, platform drop/landing, and FPS/TPS camera arm length, wall pull-in and body
 visibility. `tests/studio_test.gd` drives the real game scene through the Voxel Studio (46
 checks: open/close wiring, open-files tabs, prefab save/load with markers, dirty-tab
-confirmation, pack-save reload, camera/light restoration). `tools/validate.gd` validates the
+confirmation, pack-save reload, camera/light restoration). `tests/occlusion_test.gd` (26 checks)
+covers exact clipping, all 8 slope orientations, inner shells/closed cells, the isolated fast
+path, cross-volume consistency and determinism; `tests/world_streaming_test.gd` (58 checks)
+covers multi-observer streaming, observer moves/unloads, node-targeted observers, the remote
+chunk source request/supply flow and cross-chunk occlusion reconciliation/edit/cache reuse.
+`tools/validate.gd` validates the
 bundled starter pack; `tools/capture.gd` renders screenshots of the game, content pages and
 studio prefab documents (`--page`, `--tps`, `--prefab`, `--inventory`, `--marker-dialog`,
 `--prefab-demo`; windowed with Xvfb + software Vulkan in CI-like runs).

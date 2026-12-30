@@ -61,6 +61,12 @@ Unit-cube convex polygons with a declared slot list:
 - At runtime a shape has 8 oriented mesh variants (4 horizontal turns × vertical flip), used
   for voxel cells carrying orientation bits. For `wall`/`muret`, `turns=0` runs along X and
   `turns=1` runs along Z, so they form continuous walls when placed side by side.
+- Occlusion classification follows Sparkle: a polygon is a **boundary face** when all its
+  vertices lie on one of the six unit-cube planes (0 or 1 on X/Y/Z); every other polygon
+  (sloped tops, cavity walls, stepped inner faces…) is an **inner-shell** polygon. Boundary
+  faces are clipped exactly against opposite-facing boundary faces of neighbouring voxels in
+  both orientations; inner shells are hidden only when all six neighbours fully occlude the
+  cell, so shapes stay watertight from every visible side.
 - The prefab editor (Voxel Studio) saves block orientations as `turns` (0..3) and `flip` (bool) using the same
   convention (`orientation = turns | (flip ? 4 : 0)`).
 

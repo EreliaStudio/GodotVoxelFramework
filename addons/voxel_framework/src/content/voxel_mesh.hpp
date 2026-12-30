@@ -1,9 +1,11 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
-#include <map>
+#include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <godot_cpp/variant/color.hpp>
@@ -19,6 +21,32 @@ namespace vx
 	using godot::Vector2i;
 	using godot::Vector3;
 	using godot::Vector3i;
+
+	// Direction order: +X, -X, +Y, -Y, +Z, -Z. `direction ^ 1` is the opposite face.
+	inline constexpr int DirPx = 0;
+	inline constexpr int DirNx = 1;
+	inline constexpr int DirPy = 2;
+	inline constexpr int DirNy = 3;
+	inline constexpr int DirPz = 4;
+	inline constexpr int DirNz = 5;
+	inline constexpr int kDirectionCount = 6;
+
+	[[nodiscard]] constexpr int opposite_dir(int direction) noexcept
+	{
+		return direction ^ 1;
+	}
+
+	struct DirectionInfo
+	{
+		int dx;
+		int dy;
+		int dz;
+		Vector3 normal;
+		Vector3 corners[4];
+	};
+
+	[[nodiscard]] const DirectionInfo &direction_info(int direction) noexcept;
+	[[nodiscard]] const std::array<Vector2, 4> &quad_uvs() noexcept;
 
 	struct Volume
 	{
@@ -81,13 +109,7 @@ namespace vx
 		}
 	};
 
-	// Direction order: +X, -X, +Y, -Y, +Z, -Z
-	inline constexpr int DirPx = 0;
-	inline constexpr int DirNx = 1;
-	inline constexpr int DirPy = 2;
-	inline constexpr int DirNy = 3;
-	inline constexpr int DirPz = 4;
-	inline constexpr int DirNz = 5;
+	using VolumePtr = std::shared_ptr<const Volume>;
 
 	struct DirectionStyle
 	{
@@ -100,54 +122,76 @@ namespace vx
 		std::array<DirectionStyle, 6> faces{};
 	};
 
-	struct ShapeFace
+	// Interleaved, ready-to-copy mesh vertex. UVs and colours are baked at MeshSpec build
+	// (atlas mapping or fallback vertex colour) so templates never resolve slots at runtime.
+	struct MeshVertex
 	{
-		std::vector<Vector3> positions;
-		std::vector<Vector2> uvs;
-		Vector3 normal{0, 1, 0};
-		int sprite = 0;
-		Color color{0.72f, 0.78f, 0.88f, 1.0f};
-		bool on_boundary = false;
-		int boundary_axis = -1;
-		int boundary_sign = 0;
+		Vector3 position{};
+		Vector3 normal{0.0f, 1.0f, 0.0f};
+		Vector2 uv{};
+		Color color{1.0f, 1.0f, 1.0f, 1.0f};
 	};
 
-	struct ShapeMeshSpec
+	// Convex polygon in cell-local space. `boundary` is -1 for inner-shell polygons, or
+	// 0..5 when all vertices lie on the corresponding unit-cube boundary plane (Sparkle rule).
+	struct ShapePolygon
 	{
-		std::vector<ShapeFace> faces;
-		std::vector<Vector3> polygon_normals;
-		bool has_inner_shells = false;
+		std::vector<MeshVertex> vertices;
+		Vector3 normal{0.0f, 1.0f, 0.0f};
+		int boundary = -1;
 	};
 
+	struct OrientedShape
+	{
+		std::array<std::vector<ShapePolygon>, kDirectionCount> outer;
+		std::vector<ShapePolygon> inner;
+		std::array<bool, kDirectionCount> has_outer{};
+		bool has_inner = false;
+		bool is_full_cube = false;
+	};
+
+	struct ShapeDefinition
+	{
+		int32_t id = 0;
+		std::uint32_t index = 0;
+		// Indexed by (vertical_flip ? 4 : 0) | horizontal_turns (Sparkle convention).
+		std::array<OrientedShape, 8> orientations;
+	};
+
+	// Immutable after finalize(); shared between worker threads and persistent meshers.
 	struct MeshSpec
 	{
-		std::map<int32_t, VoxelStyle> styles;
-		// Custom shapes store eight oriented variants indexed by (vertical_flip * 4 + horizontal_turns).
-		std::map<int32_t, std::array<ShapeMeshSpec, 8>> custom_shapes;
+		std::vector<ShapeDefinition> shapes;
+		std::unordered_map<int32_t, std::uint32_t> shape_index;
+		std::vector<const ShapeDefinition *> fast_lookup;
 		Vector2i atlas_grid{4, 4};
 		bool use_atlas = false;
 
-		[[nodiscard]] bool is_full_cube(int32_t id) const noexcept
-		{
-			return custom_shapes.find(id) == custom_shapes.end();
-		}
+		// Sorts definitions, assigns dense indices and appends the fallback cube last.
+		void finalize(ShapeDefinition fallback);
+		[[nodiscard]] const ShapeDefinition *find_shape(int32_t id) const noexcept;
+		[[nodiscard]] const ShapeDefinition &fallback_shape() const noexcept { return shapes.back(); }
+		[[nodiscard]] bool has_shape(int32_t id) const noexcept { return find_shape(id) != nullptr; }
+		[[nodiscard]] bool is_full_cube(int32_t id) const noexcept;
 	};
 
+	using MeshSpecPtr = std::shared_ptr<const MeshSpec>;
+
+	// Sequential triangle list (three vertices per triangle, no index buffer).
 	struct MeshArrays
 	{
-		std::vector<Vector3> vertices;
-		std::vector<Vector3> normals;
-		std::vector<Vector2> uvs;
-		std::vector<Color> colors;
-		std::vector<int32_t> indices;
+		std::vector<MeshVertex> vertices;
 
 		[[nodiscard]] int triangle_count() const noexcept
 		{
-			return static_cast<int>(indices.size() / 3);
+			return static_cast<int>(vertices.size() / 3);
+		}
+		[[nodiscard]] bool empty() const noexcept
+		{
+			return vertices.empty();
 		}
 	};
 
-	[[nodiscard]] MeshArrays build_volume_mesh(const Volume &volume, const MeshSpec &spec, bool cutaway = false);
 	[[nodiscard]] MeshArrays build_convex_polygons_mesh(const std::vector<std::vector<Vector3>> &polygons);
 
 	[[nodiscard]] bool point_in_convex_polygon(const std::vector<Vector3> &polygon, const Vector3 &point, float epsilon = 1.0e-4f);

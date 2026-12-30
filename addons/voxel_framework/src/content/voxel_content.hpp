@@ -123,9 +123,14 @@ namespace vx
 		[[nodiscard]] MeshSpec make_mesh_spec() const;
 		[[nodiscard]] godot::Ref<godot::StandardMaterial3D> make_material() const;
 		[[nodiscard]] godot::Ref<godot::ArrayMesh> build_definition_mesh(const godot::Ref<VoxelDefinition> &definition, int orientation = 0) const;
+		// Builds a volume from {size: Vector3i, ids: PackedInt32Array, orientations: PackedByteArray}
+		// with optional neighbour volumes {"px","nx","py","ny","pz","nz"} and returns the
+		// occlusion-meshed triangle soup and stats for tests/tools.
+		[[nodiscard]] godot::Dictionary debug_mesh_volume(const godot::Dictionary &volume_data, const godot::Dictionary &neighbour_volumes = godot::Dictionary()) const;
 	};
 
 	[[nodiscard]] godot::Ref<godot::ArrayMesh> mesh_from_arrays(const MeshArrays &arrays, const godot::Ref<godot::Material> &material);
 	[[nodiscard]] godot::Ref<godot::ConcavePolygonShape3D> collision_from_arrays(const MeshArrays &arrays);
 	[[nodiscard]] godot::Ref<godot::StandardMaterial3D> default_shape_material();
+	[[nodiscard]] MeshSpec make_default_mesh_spec();
 }

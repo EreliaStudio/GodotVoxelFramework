@@ -1,9 +1,10 @@
 #pragma once
 
-#include <atomic>
+#include <array>
 #include <condition_variable>
-#include <deque>
+#include <cstdint>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <thread>
@@ -15,9 +16,12 @@
 #include <godot_cpp/classes/standard_material3d.hpp>
 #include <godot_cpp/classes/static_body3d.hpp>
 #include <godot_cpp/variant/array.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
 
 #include "voxel_content.hpp"
 #include "voxel_mesh.hpp"
+#include "voxel_mesher.hpp"
 
 namespace vx
 {
@@ -45,77 +49,201 @@ namespace vx
 		}
 	};
 
-	/// Server-style voxel world: 3D chunk grid, deterministic terrain generation on a
-	/// worker thread, streaming around a target, shape-aware meshing, collision bodies,
-	/// DDA raycast and voxel edits.
+	/// Authoritative voxel world: 3D chunk grid with worker-thread generation + occlusion
+	/// meshing, immutable volume snapshots shared with workers, multi-observer streaming
+	/// (local player + extra observers such as networked players), synchronous edits
+	/// with neighbour-aware remeshing and an optional remote chunk source for clients.
 	class VoxelWorld : public godot::Node3D
 	{
 		GDCLASS(VoxelWorld, godot::Node3D)
 
 	private:
+		struct StreamObserver
+		{
+			std::int64_t id = 0;
+			godot::Vector3 position{};
+			godot::NodePath target;
+			int view_distance = -1; // -1 uses the world default
+			int vertical_radius = -1;
+			int priority = 0;
+		};
+
+		struct ObserverRuntime
+		{
+			std::int64_t id = 0;
+			godot::Vector3 position{};
+			ChunkCoord center{};
+			int view_distance = 0;
+			int vertical_radius = 0;
+			int priority = 0;
+		};
+
+		struct ObserverState
+		{
+			ChunkCoord center{};
+			int view_distance = 0;
+			int vertical_radius = 0;
+			int priority = 0;
+
+			[[nodiscard]] bool operator==(const ObserverState &other) const noexcept
+			{
+				return center == other.center && view_distance == other.view_distance &&
+					   vertical_radius == other.vertical_radius && priority == other.priority;
+			}
+		};
+
+		struct VolumeSnapshot
+		{
+			VolumePtr volume;
+			std::uint64_t version = 0;
+		};
+
+		struct MeshJob
+		{
+			ChunkCoord coord;
+			bool generate = true;
+			std::uint64_t version = 0;
+			VolumePtr target;
+			std::array<VolumePtr, kDirectionCount> neighbours{};
+			std::int64_t cost = 0;
+		};
+
 		struct ChunkResult
 		{
 			ChunkCoord coord;
-			Volume volume;
+			bool remesh = false;
+			std::uint64_t version = 0;
+			VolumePtr volume;
+			std::array<std::uint64_t, kDirectionCount> seen_neighbour_versions{};
 			MeshArrays arrays;
+			MeshStats stats;
 			double generation_ms = 0.0;
 			double mesh_ms = 0.0;
 		};
 
 		struct LoadedChunk
 		{
-			Volume volume;
+			VolumePtr volume;
+			std::uint64_t volume_version = 0;
+			std::uint64_t mesh_version = 0;
 			godot::MeshInstance3D *mesh = nullptr;
 			godot::StaticBody3D *body = nullptr;
 			godot::CollisionShape3D *collision = nullptr;
 			int triangles = 0;
+			int vertices = 0;
 		};
 
+		struct LocalEdit
+		{
+			int x = 0;
+			int y = 0;
+			int z = 0;
+			int32_t id = 0;
+			std::uint8_t orientation = 0;
+		};
+
+		// World configuration.
 		godot::Ref<VoxelRegistry> _registry;
 		int _seed = 1337;
 		float _voxel_size = 1.0f;
 		int _chunk_size = 16;
 		int _view_distance = 3;
 		int _vertical_radius = 2;
+		int _stream_priority = 0;
+		int _worker_threads = 2;
+		bool _remote_source = false;
 		godot::Vector3 _stream_center{0.0f, 16.0f, 0.0f};
 		godot::NodePath _stream_target;
 		bool _collision_enabled = true;
 		bool _needs_restart = true;
+		bool _stream_dirty = true;
 
-		std::thread _worker;
+		// Worker pipeline state guarded by _mutex.
 		mutable std::mutex _mutex;
 		std::condition_variable _cv;
-		std::deque<ChunkCoord> _pending;
-		std::set<ChunkCoord> _queued;
+		std::vector<MeshJob> _jobs; // binary heap, highest priority at front
 		std::vector<ChunkResult> _completed;
+		std::map<ChunkCoord, VolumeSnapshot> _snapshots;
+		std::set<ChunkCoord> _queued_generate;
+		int _pending_remesh = 0;
 		bool _stop = false;
-		bool _worker_running = false;
-
-		MeshSpec _worker_spec;
-		godot::Ref<godot::StandardMaterial3D> _material;
+		std::vector<std::thread> _workers;
+		MeshSpecPtr _worker_spec;
+		std::shared_ptr<OcclusionCache> _worker_cache;
 		int _worker_seed = 1337;
 		int _worker_chunk_size = 16;
 
+		// Main-thread world state.
+		std::unique_ptr<Mesher> _main_mesher;
+		godot::Ref<godot::StandardMaterial3D> _material;
 		std::map<ChunkCoord, LoadedChunk> _chunks;
+		std::uint64_t _next_version = 0;
+
+		// Multi-observer streaming state (main thread only).
+		std::map<std::int64_t, StreamObserver> _observers; // extra observers, id > 0
+		std::map<std::int64_t, ObserverState> _observer_state;
+		std::map<std::int64_t, std::vector<ChunkCoord>> _observer_chunks;
+		std::map<ChunkCoord, std::int64_t> _wanted_costs;
+		std::set<ChunkCoord> _requested;
+
+		// Diagnostics (main thread).
 		int _generated_chunks = 0;
+		int _remeshed_chunks = 0;
 		int _loaded_triangles = 0;
 		double _last_generation_ms = 0.0;
 		double _last_mesh_ms = 0.0;
+		MeshStats _last_mesh_stats;
+		MeshStats _total_mesh_stats;
 
-		void _stop_worker();
-		void _start_worker();
+		void _stop_workers();
+		void _start_workers();
 		void _worker_loop();
-		void _drain_completed();
 		void _refresh_configuration();
+		void _drain_completed();
 		void _update_streaming();
-		void _queue_neighbors(const ChunkCoord &coord);
+		void _recompute_streaming(const std::vector<ObserverRuntime> &observers);
+		void _accept_generated(ChunkResult &&result);
+		void _accept_remeshed(ChunkResult &&result);
+		void _install_chunk(
+			const ChunkCoord &coord,
+			VolumePtr volume,
+			const MeshArrays &arrays,
+			const MeshStats &stats,
+			const std::array<std::uint64_t, kDirectionCount> &seen_neighbour_versions);
+		void _reconcile_loaded_chunk(
+			const ChunkCoord &coord,
+			const Volume &volume,
+			const std::array<std::uint64_t, kDirectionCount> &seen_neighbour_versions);
+		void _queue_remesh(const ChunkCoord &coord, std::int64_t cost = -1000000);
+		void _cancel_remesh_jobs(const std::set<ChunkCoord> &coords);
+		void _record_mesh_stats(const MeshStats &stats, double mesh_ms);
+
 		[[nodiscard]] godot::Vector3 _target_position() const;
+		[[nodiscard]] godot::Vector3 _observer_position(const StreamObserver &observer) const;
+		[[nodiscard]] std::vector<ObserverRuntime> _collect_observers() const;
 		[[nodiscard]] ChunkCoord _chunk_coord_at(const godot::Vector3 &position) const;
 		[[nodiscard]] ChunkCoord _chunk_coord_for_cell(const godot::Vector3i &cell) const;
 		[[nodiscard]] ChunkCoord _key_for(int x, int y, int z) const;
-		void _load_result(ChunkResult &&result);
-		void _free_chunk(LoadedChunk &chunk);
-		void _rebuild_chunk_nodes(const ChunkCoord &coord, LoadedChunk &chunk);
+		[[nodiscard]] static ChunkCoord _offset_coord(const ChunkCoord &coord, int direction) noexcept;
+		[[nodiscard]] static bool _job_lower_priority(const MeshJob &a, const MeshJob &b) noexcept;
+
+		void _free_chunk_nodes(LoadedChunk &chunk);
+		void _apply_mesh(LoadedChunk &chunk, const ChunkCoord &coord, const MeshArrays &arrays);
+		[[nodiscard]] bool _boundary_layer_has_solid(const Volume &volume, int direction) const noexcept;
+		[[nodiscard]] bool _boundary_planes_interact(const Volume &a, int direction, const Volume &b) const noexcept;
+
+		void _publish_snapshot(const ChunkCoord &coord, const VolumePtr &volume, std::uint64_t volume_version);
+		void _remove_snapshot(const ChunkCoord &coord);
+		void _capture_neighbours_locked(
+			const ChunkCoord &coord,
+			std::array<VolumePtr, kDirectionCount> &out_volumes,
+			std::array<std::uint64_t, kDirectionCount> &out_versions) const;
+		void _capture_target_locked(
+			const ChunkCoord &coord,
+			VolumePtr &out_target,
+			std::array<VolumePtr, kDirectionCount> &out_neighbours) const;
+		int _apply_edits(std::map<ChunkCoord, std::vector<LocalEdit>> &edits);
+
 		[[nodiscard]] Volume _generate_volume(const ChunkCoord &coord, int seed, int chunk_size) const;
 		[[nodiscard]] int _terrain_height(int world_x, int world_z, int seed) const;
 
@@ -141,6 +269,10 @@ namespace vx
 		[[nodiscard]] int get_view_distance() const;
 		void set_vertical_radius(int radius);
 		[[nodiscard]] int get_vertical_radius() const;
+		void set_stream_priority(int priority);
+		[[nodiscard]] int get_stream_priority() const;
+		void set_worker_threads(int threads);
+		[[nodiscard]] int get_worker_threads() const;
 		void set_stream_center(const godot::Vector3 &center);
 		[[nodiscard]] godot::Vector3 get_stream_center() const;
 		void set_stream_target(const godot::NodePath &path);
@@ -148,8 +280,25 @@ namespace vx
 		void set_collision_enabled(bool enabled);
 		[[nodiscard]] bool get_collision_enabled() const;
 
+		// Multi-observer streaming (extra observers, id > 0; id 0 is the local observer).
+		bool set_stream_observer(std::int64_t id, const godot::Vector3 &position, int view_distance = -1, int vertical_radius = -1, int priority = 0);
+		bool set_stream_observer_target(std::int64_t id, const godot::NodePath &target, int view_distance = -1, int vertical_radius = -1, int priority = 0);
+		bool remove_stream_observer(std::int64_t id);
+		void clear_stream_observers();
+		[[nodiscard]] godot::Array get_stream_observers() const;
+		[[nodiscard]] godot::Array get_observer_chunks(std::int64_t id) const;
+		[[nodiscard]] godot::Array get_wanted_chunks() const;
+		[[nodiscard]] godot::Array get_loaded_chunks() const;
+
+		// Network-facing chunk source/sink (client side streaming).
+		void set_remote_source(bool enabled);
+		[[nodiscard]] bool get_remote_source() const;
+		bool supply_chunk_volume(const godot::Vector3i &coord, const godot::PackedInt32Array &ids, const godot::PackedByteArray &orientations);
+		[[nodiscard]] godot::Dictionary export_chunk_volume(const godot::Vector3i &coord) const;
+
 		void reload_content();
 		[[nodiscard]] godot::Dictionary get_stats() const;
+		[[nodiscard]] godot::Dictionary get_chunk_info(const godot::Vector3i &chunk_coord) const;
 		[[nodiscard]] godot::Dictionary raycast_voxel(const godot::Vector3 &from, const godot::Vector3 &direction, float max_distance) const;
 		bool set_voxel(const godot::Vector3i &global_cell, int id);
 		bool set_voxel_oriented(const godot::Vector3i &global_cell, int id, int horizontal_turns, bool vertical_flip);

@@ -5,12 +5,17 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <memory>
+#include <string>
 
 #include <godot_cpp/classes/base_material3d.hpp>
 #include <godot_cpp/classes/material.hpp>
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
+
+#include "voxel_mesher.hpp"
 
 namespace vx
 {
@@ -55,6 +60,201 @@ namespace vx
 				result.push_back(std::move(polygon));
 			}
 			return result;
+		}
+
+		constexpr float kBoundaryTolerance = 1.0e-5f;
+
+		// Sparkle's rule: a polygon is a boundary (outer) polygon when every vertex lies
+		// on one of the six unit-cube planes. The face index follows the plane, not the
+		// normal; occlusion filters facing normals separately.
+		int boundary_direction_of(const std::vector<CsgVertex> &vertices)
+		{
+			static constexpr int positive_directions[3] = {DirPx, DirPy, DirPz};
+			static constexpr int negative_directions[3] = {DirNx, DirNy, DirNz};
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				bool on_zero = true;
+				bool on_one = true;
+				for (const CsgVertex &vertex : vertices)
+				{
+					const float coordinate = axis == 0 ? vertex.position.x : (axis == 1 ? vertex.position.y : vertex.position.z);
+					if (std::abs(coordinate) > kBoundaryTolerance)
+					{
+						on_zero = false;
+					}
+					if (std::abs(coordinate - 1.0f) > kBoundaryTolerance)
+					{
+						on_one = false;
+					}
+				}
+				if (on_zero)
+				{
+					return negative_directions[axis];
+				}
+				if (on_one)
+				{
+					return positive_directions[axis];
+				}
+			}
+			return -1;
+		}
+
+		struct BakedVertexColors
+		{
+			Vector2 uv{};
+			Color color{1.0f, 1.0f, 1.0f, 1.0f};
+		};
+
+		BakedVertexColors bake_vertex_uv(const Vector2 &local_uv, int sprite, const MeshSpec &spec, const Color &fallback)
+		{
+			BakedVertexColors result;
+			if (spec.use_atlas)
+			{
+				const int cols = std::max(1, spec.atlas_grid.x);
+				const int rows = std::max(1, spec.atlas_grid.y);
+				const int clamped = std::max(0, sprite);
+				const int col = clamped % cols;
+				const int row = std::clamp(clamped / cols, 0, rows - 1);
+				result.uv = {
+					(static_cast<float>(col) + local_uv.x) / static_cast<float>(cols),
+					(static_cast<float>(row) + local_uv.y) / static_cast<float>(rows)};
+				result.color = Color(1, 1, 1, 1);
+			}
+			else
+			{
+				result.uv = {0, 0};
+				result.color = fallback;
+			}
+			return result;
+		}
+
+		OrientedShape make_cube_oriented_shape(const VoxelStyle &style, const MeshSpec &spec)
+		{
+			OrientedShape shape;
+			shape.is_full_cube = true;
+			for (int direction = 0; direction < kDirectionCount; ++direction)
+			{
+				const DirectionInfo &info = direction_info(direction);
+				const DirectionStyle &direction_style = style.faces[static_cast<std::size_t>(direction)];
+				ShapePolygon polygon;
+				polygon.normal = info.normal;
+				polygon.boundary = direction;
+				polygon.vertices.reserve(4);
+				for (int corner = 0; corner < 4; ++corner)
+				{
+					MeshVertex vertex;
+					vertex.position = info.corners[static_cast<std::size_t>(corner)];
+					vertex.normal = info.normal;
+					const BakedVertexColors baked = bake_vertex_uv(
+						quad_uvs()[static_cast<std::size_t>(corner)],
+						direction_style.sprite,
+						spec,
+						direction_style.color);
+					vertex.uv = baked.uv;
+					vertex.color = baked.color;
+					polygon.vertices.push_back(vertex);
+				}
+				shape.outer[static_cast<std::size_t>(direction)].push_back(std::move(polygon));
+				shape.has_outer[static_cast<std::size_t>(direction)] = true;
+			}
+			return shape;
+		}
+
+		ShapeDefinition make_fallback_cube_shape(const MeshSpec &spec)
+		{
+			VoxelStyle style{};
+			for (DirectionStyle &face : style.faces)
+			{
+				face.sprite = 0;
+				face.color = Color(0.78f, 0.82f, 0.9f, 1.0f);
+			}
+			ShapeDefinition fallback;
+			fallback.id = 0;
+			const OrientedShape cube = make_cube_oriented_shape(style, spec);
+			fallback.orientations.fill(cube);
+			return fallback;
+		}
+
+		bool parse_volume_dict(const godot::Dictionary &data, Volume &volume)
+		{
+			if (!data.has("size") || !data.has("ids"))
+			{
+				return false;
+			}
+			const Vector3i size = data["size"];
+			if (size.x < 0 || size.y < 0 || size.z < 0)
+			{
+				return false;
+			}
+			const std::size_t count = static_cast<std::size_t>(size.x) * static_cast<std::size_t>(size.y) * static_cast<std::size_t>(size.z);
+			volume.allocate(size);
+			const godot::Variant ids_value = data["ids"];
+			if (ids_value.get_type() == godot::Variant::PACKED_INT32_ARRAY)
+			{
+				const godot::PackedInt32Array ids = ids_value;
+				if (static_cast<std::size_t>(ids.size()) != count)
+				{
+					return false;
+				}
+				for (std::size_t i = 0; i < count; ++i)
+				{
+					volume.ids[i] = ids[static_cast<int64_t>(i)];
+				}
+			}
+			else if (ids_value.get_type() == godot::Variant::ARRAY)
+			{
+				const godot::Array ids = ids_value;
+				if (static_cast<std::size_t>(ids.size()) != count)
+				{
+					return false;
+				}
+				for (std::size_t i = 0; i < count; ++i)
+				{
+					volume.ids[i] = static_cast<int32_t>(static_cast<int64_t>(ids[static_cast<int64_t>(i)]));
+				}
+			}
+			else
+			{
+				return false;
+			}
+			if (data.has("orientations"))
+			{
+				const godot::Variant orientations_value = data["orientations"];
+				if (orientations_value.get_type() == godot::Variant::PACKED_BYTE_ARRAY)
+				{
+					const godot::PackedByteArray orientations = orientations_value;
+					if (static_cast<std::size_t>(orientations.size()) == count)
+					{
+						for (std::size_t i = 0; i < count; ++i)
+						{
+							volume.orientations[i] = static_cast<std::uint8_t>(orientations[static_cast<int64_t>(i)] & 7u);
+						}
+					}
+				}
+				else if (orientations_value.get_type() == godot::Variant::PACKED_INT32_ARRAY)
+				{
+					const godot::PackedInt32Array orientations = orientations_value;
+					if (static_cast<std::size_t>(orientations.size()) == count)
+					{
+						for (std::size_t i = 0; i < count; ++i)
+						{
+							volume.orientations[i] = static_cast<std::uint8_t>(orientations[static_cast<int64_t>(i)] & 7);
+						}
+					}
+				}
+				else if (orientations_value.get_type() == godot::Variant::ARRAY)
+				{
+					const godot::Array orientations = orientations_value;
+					if (static_cast<std::size_t>(orientations.size()) == count)
+					{
+						for (std::size_t i = 0; i < count; ++i)
+						{
+							volume.orientations[i] = static_cast<std::uint8_t>(static_cast<int64_t>(orientations[static_cast<int64_t>(i)]) & 7);
+						}
+					}
+				}
+			}
+			return true;
 		}
 	}
 
@@ -870,6 +1070,7 @@ namespace vx
 		godot::ClassDB::bind_method(godot::D_METHOD("get_definition_ids"), &VoxelRegistry::get_definition_ids);
 		godot::ClassDB::bind_method(godot::D_METHOD("validate"), &VoxelRegistry::validate);
 		godot::ClassDB::bind_method(godot::D_METHOD("build_definition_mesh", "definition", "orientation"), &VoxelRegistry::build_definition_mesh, DEFVAL(0));
+		godot::ClassDB::bind_method(godot::D_METHOD("debug_mesh_volume", "volume_data", "neighbour_volumes"), &VoxelRegistry::debug_mesh_volume, DEFVAL(godot::Dictionary()));
 	}
 
 	void VoxelRegistry::set_definitions(const godot::Array &definitions)
@@ -999,73 +1200,6 @@ namespace vx
 			const godot::Color fallback = definition->get_fallback_color();
 			const godot::Dictionary sprites = definition->get_slot_sprites();
 			const godot::Ref<VoxelShape> shape = definition->get_shape();
-			if (shape.is_valid() && !shape->is_full_cube())
-			{
-				const auto make_spec = [&](const std::vector<CsgPolygon> &polygons) {
-					ShapeMeshSpec custom;
-					custom.has_inner_shells = csg_analyze_shape(polygons).inner_shells > 0;
-					for (const CsgPolygon &polygon : polygons)
-					{
-						if (polygon.vertices.size() < 3)
-						{
-							continue;
-						}
-						ShapeFace face;
-						face.normal = polygon.plane.normal;
-						face.color = fallback;
-						const godot::String slot(polygon.slot.c_str());
-						face.sprite = sprites.has(slot) ? static_cast<int>(sprites[slot]) : 0;
-						face.positions.reserve(polygon.vertices.size());
-						face.uvs.reserve(polygon.vertices.size());
-						for (const CsgVertex &vertex : polygon.vertices)
-						{
-							face.positions.push_back(vertex.position);
-							face.uvs.push_back(vertex.uv);
-						}
-						const Vector3 &normal = face.normal;
-						const float ax = std::abs(normal.x);
-						const float ay = std::abs(normal.y);
-						const float az = std::abs(normal.z);
-						int axis = 0;
-						if (ay >= ax && ay >= az)
-						{
-							axis = 1;
-						}
-						else if (az >= ax && az >= ay)
-						{
-							axis = 2;
-						}
-						const float component = axis == 0 ? normal.x : (axis == 1 ? normal.y : normal.z);
-						if (std::abs(component) > 0.999f)
-						{
-							const int sign = component > 0.0f ? 1 : -1;
-							const float plane_coordinate = sign > 0 ? 1.0f : 0.0f;
-							bool on_boundary = true;
-							for (const Vector3 &p : face.positions)
-							{
-								const float coordinate = axis == 0 ? p.x : (axis == 1 ? p.y : p.z);
-								if (std::abs(coordinate - plane_coordinate) > 1.0e-3f)
-								{
-									on_boundary = false;
-									break;
-								}
-							}
-							face.on_boundary = on_boundary;
-							face.boundary_axis = axis;
-							face.boundary_sign = sign;
-						}
-						custom.faces.push_back(std::move(face));
-					}
-					return custom;
-				};
-				const std::vector<CsgPolygon> base = shape->csg_polygons();
-				std::array<ShapeMeshSpec, 8> variants;
-				for (int orientation = 0; orientation < 8; ++orientation)
-				{
-					variants[static_cast<std::size_t>(orientation)] = make_spec(orient_shape_polygons(base, orientation & 3, (orientation & 4) != 0));
-				}
-				spec.custom_shapes[definition->get_registry_id()] = std::move(variants);
-			}
 			for (int dir = 0; dir < 6; ++dir)
 			{
 				int sprite = 0;
@@ -1073,14 +1207,14 @@ namespace vx
 				if (shape.is_valid())
 				{
 					const int count = shape->polygon_count();
-					float bestDot = 0.9f;
-					for (int p = 0; p < count; ++p)
+					float best_dot = 0.9f;
+					for (int polygon = 0; polygon < count; ++polygon)
 					{
-						const float dot = shape->face_normal(p).dot(directions[dir]);
-						if (dot > bestDot)
+						const float dot = shape->face_normal(polygon).dot(directions[dir]);
+						if (dot > best_dot)
 						{
-							bestDot = dot;
-							slot = shape->polygon_slot(p);
+							best_dot = dot;
+							slot = shape->polygon_slot(polygon);
 						}
 					}
 				}
@@ -1091,8 +1225,61 @@ namespace vx
 				style.faces[static_cast<std::size_t>(dir)].sprite = sprite;
 				style.faces[static_cast<std::size_t>(dir)].color = fallback;
 			}
-			spec.styles[definition->get_registry_id()] = style;
+
+			ShapeDefinition definition_spec;
+			definition_spec.id = definition->get_registry_id();
+			if (shape.is_valid() && !shape->is_full_cube())
+			{
+				const std::vector<CsgPolygon> base = shape->csg_polygons();
+				for (int orientation = 0; orientation < 8; ++orientation)
+				{
+					const std::vector<CsgPolygon> oriented = orient_shape_polygons(base, orientation & 3, (orientation & 4) != 0);
+					OrientedShape oriented_shape;
+					for (const CsgPolygon &polygon : oriented)
+					{
+						if (polygon.vertices.size() < 3)
+						{
+							continue;
+						}
+						ShapePolygon baked_polygon;
+						baked_polygon.normal = polygon.plane.normal;
+						baked_polygon.boundary = boundary_direction_of(polygon.vertices);
+						const godot::String slot(polygon.slot.c_str());
+						const int sprite = sprites.has(slot) ? static_cast<int>(sprites[slot]) : 0;
+						baked_polygon.vertices.reserve(polygon.vertices.size());
+						for (const CsgVertex &vertex : polygon.vertices)
+						{
+							MeshVertex baked_vertex;
+							baked_vertex.position = vertex.position;
+							baked_vertex.normal = polygon.plane.normal;
+							const BakedVertexColors colors = bake_vertex_uv(vertex.uv, sprite, spec, fallback);
+							baked_vertex.uv = colors.uv;
+							baked_vertex.color = colors.color;
+							baked_polygon.vertices.push_back(baked_vertex);
+						}
+						if (baked_polygon.boundary >= 0)
+						{
+							oriented_shape.has_outer[static_cast<std::size_t>(baked_polygon.boundary)] = true;
+							oriented_shape.outer[static_cast<std::size_t>(baked_polygon.boundary)].push_back(std::move(baked_polygon));
+						}
+						else
+						{
+							oriented_shape.inner.push_back(std::move(baked_polygon));
+						}
+					}
+					oriented_shape.has_inner = !oriented_shape.inner.empty();
+					oriented_shape.is_full_cube = false;
+					definition_spec.orientations[static_cast<std::size_t>(orientation)] = std::move(oriented_shape);
+				}
+			}
+			else
+			{
+				const OrientedShape cube = make_cube_oriented_shape(style, spec);
+				definition_spec.orientations.fill(cube);
+			}
+			spec.shapes.push_back(std::move(definition_spec));
 		}
+		spec.finalize(make_fallback_cube_shape(spec));
 		return spec;
 	}
 
@@ -1115,16 +1302,75 @@ namespace vx
 		return material;
 	}
 
+	godot::Dictionary VoxelRegistry::debug_mesh_volume(const godot::Dictionary &volume_data, const godot::Dictionary &neighbour_volumes) const
+	{
+		godot::Dictionary result;
+		Volume volume;
+		if (!parse_volume_dict(volume_data, volume))
+		{
+			return result;
+		}
+		auto spec = std::make_shared<MeshSpec>(make_mesh_spec());
+		Mesher mesher(spec);
+		NeighbourVolumes neighbours;
+		std::array<std::shared_ptr<Volume>, kDirectionCount> storage;
+		static constexpr const char *keys[kDirectionCount] = {"px", "nx", "py", "ny", "pz", "nz"};
+		for (int direction = 0; direction < kDirectionCount; ++direction)
+		{
+			if (!neighbour_volumes.has(keys[direction]))
+			{
+				continue;
+			}
+			const godot::Variant value = neighbour_volumes[keys[direction]];
+			if (value.get_type() != godot::Variant::DICTIONARY)
+			{
+				continue;
+			}
+			auto neighbour = std::make_shared<Volume>();
+			if (parse_volume_dict(godot::Dictionary(value), *neighbour))
+			{
+				storage[static_cast<std::size_t>(direction)] = neighbour;
+				neighbours.volumes[static_cast<std::size_t>(direction)] = std::move(neighbour);
+			}
+		}
+		MeshStats stats;
+		const MeshArrays arrays = mesher.build(volume, neighbours, false, &stats);
+		const int64_t count = static_cast<int64_t>(arrays.vertices.size());
+		godot::PackedVector3Array vertices;
+		godot::PackedVector3Array normals;
+		godot::PackedVector2Array uvs;
+		godot::PackedColorArray colors;
+		vertices.resize(count);
+		normals.resize(count);
+		uvs.resize(count);
+		colors.resize(count);
+		for (int64_t i = 0; i < count; ++i)
+		{
+			const MeshVertex &vertex = arrays.vertices[static_cast<std::size_t>(i)];
+			vertices[i] = vertex.position;
+			normals[i] = vertex.normal;
+			uvs[i] = vertex.uv;
+			colors[i] = vertex.color;
+		}
+		result["vertices"] = vertices;
+		result["normals"] = normals;
+		result["uvs"] = uvs;
+		result["colors"] = colors;
+		result["triangles"] = arrays.triangle_count();
+		result["stats"] = mesh_stats_to_dict(stats);
+		return result;
+	}
+
 	godot::Ref<godot::ConcavePolygonShape3D> collision_from_arrays(const MeshArrays &arrays)
 	{
 		godot::Ref<godot::ConcavePolygonShape3D> shape;
 		shape.instantiate();
 		godot::PackedVector3Array faces;
-		faces.resize(static_cast<int64_t>(arrays.indices.size()));
-		int64_t cursor = 0;
-		for (const int32_t index : arrays.indices)
+		const int64_t count = static_cast<int64_t>(arrays.vertices.size());
+		faces.resize(count);
+		for (int64_t i = 0; i < count; ++i)
 		{
-			faces[cursor++] = arrays.vertices[static_cast<std::size_t>(index)];
+			faces[i] = arrays.vertices[static_cast<std::size_t>(i)].position;
 		}
 		shape->set_faces(faces);
 		return shape;
@@ -1151,7 +1397,7 @@ namespace vx
 		volume.allocate(Vector3i(1, 1, 1));
 		volume.set_oriented(0, 0, 0, definition->get_registry_id(), static_cast<std::uint8_t>(orientation & 7));
 		const MeshArrays arrays = build_volume_mesh(volume, spec, false);
-		if (arrays.indices.empty())
+		if (arrays.vertices.empty())
 		{
 			return empty;
 		}
@@ -1166,19 +1412,29 @@ namespace vx
 		{
 			return mesh;
 		}
+		const int64_t count = static_cast<int64_t>(arrays.vertices.size());
+		godot::PackedVector3Array vertices;
+		godot::PackedVector3Array normals;
+		godot::PackedVector2Array uvs;
+		godot::PackedColorArray colors;
+		vertices.resize(count);
+		normals.resize(count);
+		uvs.resize(count);
+		colors.resize(count);
+		for (int64_t i = 0; i < count; ++i)
+		{
+			const MeshVertex &vertex = arrays.vertices[static_cast<std::size_t>(i)];
+			vertices[i] = vertex.position;
+			normals[i] = vertex.normal;
+			uvs[i] = vertex.uv;
+			colors[i] = vertex.color;
+		}
 		godot::Array surface;
 		surface.resize(godot::Mesh::ARRAY_MAX);
-		surface[godot::Mesh::ARRAY_VERTEX] = to_packed(arrays.vertices);
-		surface[godot::Mesh::ARRAY_NORMAL] = to_packed(arrays.normals);
-		surface[godot::Mesh::ARRAY_TEX_UV] = to_packed2(arrays.uvs);
-		godot::PackedColorArray colors;
-		colors.resize(static_cast<int64_t>(arrays.colors.size()));
-		for (std::size_t i = 0; i < arrays.colors.size(); ++i)
-		{
-			colors[static_cast<int64_t>(i)] = arrays.colors[i];
-		}
+		surface[godot::Mesh::ARRAY_VERTEX] = vertices;
+		surface[godot::Mesh::ARRAY_NORMAL] = normals;
+		surface[godot::Mesh::ARRAY_TEX_UV] = uvs;
 		surface[godot::Mesh::ARRAY_COLOR] = colors;
-		surface[godot::Mesh::ARRAY_INDEX] = to_packed_i32(arrays.indices);
 		mesh->add_surface_from_arrays(godot::Mesh::PRIMITIVE_TRIANGLES, surface);
 		if (material.is_valid())
 		{
@@ -1196,5 +1452,12 @@ namespace vx
 		material->set_metallic(0.0f);
 		material->set_cull_mode(godot::BaseMaterial3D::CULL_BACK);
 		return material;
+	}
+
+	MeshSpec make_default_mesh_spec()
+	{
+		MeshSpec spec;
+		spec.finalize(make_fallback_cube_shape(spec));
+		return spec;
 	}
 }
