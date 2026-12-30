@@ -17,14 +17,14 @@ godot --path . -- --solo       # direct hidden-solo session
 | --- | --- | --- |
 | Data-only content pack | **Done** | `starter_pack/` seeded to `user://pack` (9 shapes, 25 voxels, 6 parts, 2 models, 2 animations). Studio edits shapes/voxels/parts/models/animations. |
 | Block world | **Done** | `VoxelWorld`: pure streaming/meshing/edits container (no built-in generation; chunks come from the attached `VoxelGenerator` via `chunk_requested` / `supply_chunk_volume`), 16³ chunks, C++ occlusion mesher, exact partial-face clipping, neighbour-aware remesh, collision, DDA raycast, oriented edits, meshing/remesh worker threads 1–4. |
-| Terrain & prefabs | **Done** | `MiniVoxelWorldGenerator extends VoxelGenerator` (generic framework engine); all concrete passes live in `examples/mini_minecraft/generation/` (game layer): `MiniDataTerrainPass` reading the data-only profile from `mods/mini_minecraft/generation/mini_meadow.json`, `MiniPrefabPlacementPass` for spawn room/course, `MiniPrefabScatterPass` for trees/rocks. Framework provides only pass/column interfaces, column cache, prefab buffer/markers and WorkerThreadPool threading. |
+| Terrain & prefabs | **Done** | `MiniVoxelWorldGenerator extends VoxelGenerator` (generic framework engine); all concrete passes live in `examples/mini_minecraft/generation/` (game layer): `MiniDataTerrainPass` reading the data-only profile from `mods/mini_minecraft/generation/mini_meadow.json` (height + climate fields), `MiniBiomePass` selecting pack `biome` definitions per column (surface voxel + tree density), `MiniPrefabPlacementPass` inserting the plain `spawn_room`/`physics_course` prefabs at world origin, `MiniPrefabScatterPass` scattering trees (chance scaled by biome `tree_density`) and rocks. Framework provides only pass/column interfaces, column cache, prefab buffer/markers and WorkerThreadPool threading. |
 | Player & camera | **Done** | `player.gd`: FPS/TPS toggle `V`, WASD/ZQSD, jump, sprint, step-up, slope limit, `SpringArm3D` TPS camera with wall pull-in. |
 | Break / place blocks | **Done (creative)** | Left click breaks, right click places the selected voxel, `R` rotates, `F` flips. Client sends edit intents; server validates/applies/journal/broadcasts. |
 | Creative hotbar | **Done (new)** | All pack voxels are paginated in the hotbar (10 per page, preferred blocks first); `1–0` selects, `Page↑/Page↓` cycles pages. A block added in Studio is placeable after pack reload without editing `main.gd`. |
 | Voxel Studio integration | **Done** | `F7` content pack document, `F8` new prefab document, pause menu link; pack save restarts the hidden local server (solo) or rebuilds host world. |
 | 3D models & animations | **Done** | `VoxelModelPart` CSG + slots + 512 PNG textures, `VoxelModel` hierarchy, rigid animations, `VoxelModelInstance` shared mesh/material cache. Showcase golem/statue use shared models and `VoxelVisualEntity` (pure visuals). |
 | Generic visual entities | **Done** | `VoxelVisualKit`: data-only `entity` content type + Studio **Entités** page with 3D preview; example seeds `golem_sentinel`/`statue_guardian`. No effect attachment. |
-| Custom content example | **Done** | `biome` data type + **Biomes** page (`mini_game_content.gd`). Not yet wired into the generator. |
+| Custom content example | **Done** | `biome` data type + **Biomes** page (`mini_game_content.gd`), consumed by `MiniBiomePass`: `temperature`/`humidity` select the biome, `surface_voxel` sets the generated surface, `tree_density` scales tree scatter. Editing and saving a biome changes the generated world. |
 | Multiplayer | **Done** | Solo = hidden `--voxel-server` subprocess + real ENet client; host/join; dedicated `--voxel-server --port`; pack SHA-256 handshake; per-player streaming; player proxies; events/messages. |
 | Save / load | **Done** | Authoritative JSON slots (`user://saves`), multi-world schema (`worlds` per world id with config/spawn/journal/revision/game-ready meta, active/default ids, world summaries/selection, legacy normalization), world/journal/player/structure meta, hidden `--load-save` server, menu + pause controls. Saves journal only player edits: spawn prefabs, trees and rocks are regenerated deterministically. CLI `--world <id>` joins a specific world id on a multi-world server. |
 | Visual effects | **Not included (deferred)** | Removed pending redesign (see [VISUAL_CONTENT.md](VISUAL_CONTENT.md#visual-effects--removed-for-now-future-design-notes)). |
@@ -35,14 +35,12 @@ godot --path . -- --solo       # direct hidden-solo session
 | --- | --- |
 | `examples/mini_minecraft/main.gd` | Main menu, session modes (solo/host/join/dedicated), HUD/hotbar, pause menu, save requests, remote proxies, Studio wiring, showcase entities. |
 | `examples/mini_minecraft/player.gd` | CharacterBody3D controller, step-up, FPS/TPS camera. |
-| `examples/mini_minecraft/mini_world_generator.gd` | `VoxelGenerator` pipeline registering game-layer passes from `generation/`. |
-| `examples/mini_minecraft/generation/` | Game-layer generation implementations (business logic): `MiniGenerationData`, `MiniDataTerrainPass`, `MiniNoiseTerrainPass`, `MiniCavesPass`, `MiniOreVeinsPass`, `MiniReplacePass`, `MiniEmptyChunkPass`, `MiniPrefabPlacementPass`, `MiniPrefabScatterPass`. Nothing here is in the addon. |
-| `examples/mini_minecraft/mini_game_content.gd` | Custom `biome` content type + Biomes page. |
+| `examples/mini_minecraft/mini_world_generator.gd` | `VoxelGenerator` pipeline registering game-layer passes from `generation/` (`height`, `biomes`, `spawn_prefabs`, `trees`, `rocks`). |
+| `examples/mini_minecraft/generation/` | Game-layer generation implementations (business logic): `MiniGenerationData`, `MiniDataTerrainPass`, `MiniBiomePass`, `MiniNoiseTerrainPass`, `MiniCavesPass`, `MiniOreVeinsPass`, `MiniReplacePass`, `MiniEmptyChunkPass`, `MiniPrefabPlacementPass`, `MiniPrefabScatterPass`. Nothing here is in the addon. |
+| `examples/mini_minecraft/mini_game_content.gd` | Custom `biome` content type + Biomes page, used by `MiniBiomePass` for generated surfaces and tree density. |
 | `examples/mini_minecraft/mini_game_visuals.gd` | Seeds pure visual entities for the pack. |
-| `mods/mini_minecraft/prefabs/` | Server-only data prefabs (never sent to clients): `spawn_room.json` (with `spawn` marker), `physics_course.json`, `tree_oak.json`, `rock.json`. |
-| `mods/mini_minecraft/generation/` | Server-only data-only generation profile `mini_meadow.json` (height noise/fields, layers, flat spawn plateau). |
-| `examples/mini_minecraft/predefined_room.gd` | Helper constants/bounds + direct-apply wrapper for the `spawn_room` prefab. |
-| `examples/mini_minecraft/physics_course.gd` | Helper constants/bounds + direct-apply wrapper for the `physics_course` prefab. |
+| `mods/mini_minecraft/prefabs/` | Server-only data prefabs (never sent to clients): `spawn_room.json` (with `spawn` marker), `physics_course.json`, `tree_oak.json`, `rock.json`. `spawn_room` and `physics_course` are plain prefabs inserted at world origin; the player spawn comes from the `spawn` marker. |
+| `mods/mini_minecraft/generation/` | Server-only data-only generation profile `mini_meadow.json` (height + temperature/humidity climate fields, layers, flat spawn plateau). |
 | `examples/mini_minecraft/main.tscn` | Root scene. |
 
 ## Boot flow
@@ -59,7 +57,7 @@ server (host/dedicated):
   VoxelContentPack.load_or_create() + game content installs (biomes, entities)
   snapshot = pack.build_snapshot() + pack hash (SHA-256 of pack directory)
   VoxelWorld + MiniVoxelWorldGenerator.attach(world) (external chunk source, worker_threads 2-4)
-    height (data profile in mods/) → spawn_prefabs (mods/ prefabs) → trees/rocks prefab scatter
+    height (data profile in mods/) → biomes (pack biome defs) → spawn_prefabs (plain prefabs at origin) → trees (biome density) / rocks prefab scatter
   local_observer_enabled=false, stream anchor at spawn (dedicated)
   VoxelServer.start(port, pack_hash) → stream per-player observers
   spawn prefab chunks resident → mark_game_ready(meta) (no structure edits/journal)
@@ -81,9 +79,10 @@ game-layer passes from `examples/mini_minecraft/generation/` (see
 
 | Pass | Game-layer class | Role in the mini game |
 | --- | --- | --- |
-| `height` | `MiniDataTerrainPass` | Loads `mods/mini_minecraft/generation/mini_meadow.json`: noise fields, grass/dirt/stone rule, flat spawn plateau (`flat_regions`, top 10), columns cached once by the framework column cache. |
-| `spawn_prefabs` | `MiniPrefabPlacementPass` | Places `spawn_room.json` + `physics_course.json` at world origin near spawn through the framework prefab buffer. |
-| `trees` | `MiniPrefabScatterPass` | Scatters `tree_oak.json` on the height surface (spacing 9, chance 0.55), excluding the spawn clearing. |
+| `height` | `MiniDataTerrainPass` | Loads `mods/mini_minecraft/generation/mini_meadow.json`: height noise, temperature/humidity climate noise fields, grass/dirt/stone rule, flat spawn plateau (`flat_regions`, top 10), columns cached once by the framework column cache. |
+| `biomes` | `MiniBiomePass` | Reads the pack's data-only `biome` definitions, picks the closest biome for each column from its temperature/humidity fields and writes `biome_id`, `surface_voxel` (used as the terrain surface) and `biome_tree_density`. Editing biomes in Studio changes generated surfaces and tree density after pack reload. |
+| `spawn_prefabs` | `MiniPrefabPlacementPass` | Inserts the plain data prefabs `spawn_room.json` + `physics_course.json` at world origin; the `spawn` marker of `spawn_room` defines the player spawn. No per-prefab wrapper/helper code. |
+| `trees` | `MiniPrefabScatterPass` | Scatters `tree_oak.json` on the height surface (spacing 9) with chance scaled by the column's biome `tree_density` (`chance = 0.9 * tree_density / 64`: dense forest, sparse meadow, none in desert), excluding the spawn clearing. |
 | `rocks` | `MiniPrefabScatterPass` | Scatters `rock.json` on the height surface (spacing 11, chance 0.32), same exclusion. |
 
 The framework only provides generic pass/column-pass interfaces, pipeline engine, column
@@ -137,10 +136,10 @@ Suggested order (nothing here is implemented yet unless marked):
    `VoxelVisualEntity` + gameplay subclass (wander/chase/attack), authoritative state via
    server events/custom messages and replicated proxies; use animation roles
    (idle/walk/run/attack).
-4. **World creation from content** — the pipeline is now generic Perlin heights + prefabs
-   (spawn pieces, trees, rocks); still to do: wire the `biome` custom content into generator
-   passes (surface blocks, tints, tree density), drive gameplay from prefab markers (spawn,
-   points of interest), and expose seed/world options in the menu.
+4. **World creation from content** — height/climate data + pack biomes + prefabs are wired
+   (biome `surface_voxel` and `tree_density` drive terrain and trees); still to do: use
+   `grass_tint`/`weather`/`hostile` for visuals or gameplay, drive more gameplay from prefab
+   markers (points of interest, NPCs), and expose seed/world options in the menu.
 5. **Gameplay data layer** — block definitions with hardness/drops, simple inventory/crafting,
    health, survival vs creative, sounds/UI prompts; these are game modules/content types, not
    framework code.
@@ -149,11 +148,12 @@ Suggested order (nothing here is implemented yet unless marked):
 
 ## Current validation
 
-`scripts/test.sh` runs the full suite — **786 assertions**:
+`scripts/test.sh` runs the full suite — **791 assertions**:
 207 contract + 32 occlusion + 58 streaming + 117 extensibility + 41 shared foundation +
-44 visual entities + 92 generator + 56 real ENet multiplayer + 57 save/load + 23 walkability +
+44 visual entities + 97 generator + 56 real ENet multiplayer + 57 save/load + 23 walkability +
 59 studio integration. Tests drive the real example scene for the menu, hidden-solo startup,
-Studio, pack-save server restart, creative hotbar paging and the data/column/prefab generator
-pipeline (server mods prefabs + generation profile, columns, scatter filters/variants/markers,
-negative-Y chunks, translucent voxels, prefab buffer spill and eviction, threaded generation,
-multi-world ENet switching/save catalogue/selection/restore).
+Studio, pack-save server restart, creative hotbar paging and the data/column/biome/prefab
+generator pipeline (server mods profile + prefabs, biome selection/surface/tree density,
+columns, scatter filters/variants/markers, negative-Y chunks, translucent voxels, prefab
+buffer spill and eviction, threaded generation, multi-world ENet switching/save
+catalogue/selection/restore).

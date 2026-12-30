@@ -507,7 +507,7 @@ func _run() -> void:
 	var data_col := data_gen.get_column(6, 7)
 	_check(data_col.biome_id() == "desert" and data_col.surface_id() == 6 and data_col.fields.has("temperature") and data_col.fields.has("humidity") and data_col.fields.has("height") and int(data_col.data.get("fill_id", 0)) == 1, "cached column exposes sampled fields, selected biome/rule id and resolved layer ids")
 	var mods_profile := MiniGenerationData.load_file(ProjectSettings.globalize_path("res://mods/mini_minecraft/generation/mini_meadow.json"))
-	_check(mods_profile.is_valid() and mods_profile.id == "mini_meadow" and mods_profile.fields.has("height") and mods_profile.rules.size() == 1, "generation data profiles load from data files in the server-only mods folder")
+	_check(mods_profile.is_valid() and mods_profile.id == "mini_meadow" and mods_profile.fields.has("height") and mods_profile.fields.has("temperature") and mods_profile.fields.has("humidity") and mods_profile.rules.size() == 1, "generation data profiles load height + climate fields from the server-only mods folder")
 	var profile_file_path := "user://test_generation_profile.json"
 	var profile_file := FileAccess.open(profile_file_path, FileAccess.WRITE)
 	profile_file.store_string(JSON.stringify(data_profile.raw))
@@ -518,6 +518,38 @@ func _run() -> void:
 	var invalid_profile := MiniGenerationData.new()
 	var invalid_profile_ok := invalid_profile.load_dict({"format": 1, "id": "broken", "name": "Broken", "fields": {}, "height_field": "missing", "rules": []})
 	_check(not invalid_profile_ok and invalid_profile.errors.size() >= 2, "generation data validation reports missing fields/height_field/default rule")
+
+	# 5d-bis. Game biome content drives terrain surface and generation data.
+	MiniVoxelContent.install(pack)
+	var biome_pass := MiniBiomePass.new("biomes")
+	biome_pass.pack = pack
+	biome_pass.biome_type = MiniVoxelContent.BIOME_TYPE
+	biome_pass.prepare_generation(42)
+	var biome_desert_col := VoxelGenerationColumn.new(0, 0, 42)
+	biome_desert_col.fields["temperature"] = 0.95
+	biome_desert_col.fields["humidity"] = 0.08
+	biome_pass.populate_column(biome_desert_col, 42)
+	var biome_forest_col := VoxelGenerationColumn.new(0, 0, 42)
+	biome_forest_col.fields["temperature"] = 0.2
+	biome_forest_col.fields["humidity"] = 0.82
+	biome_pass.populate_column(biome_forest_col, 42)
+	var biome_meadow_col := VoxelGenerationColumn.new(0, 0, 42)
+	biome_meadow_col.fields["temperature"] = 0.4
+	biome_meadow_col.fields["humidity"] = 0.55
+	biome_pass.populate_column(biome_meadow_col, 42)
+	_check(biome_desert_col.biome_id() == "desert" and biome_desert_col.surface_id() == 6 and int(biome_desert_col.data.get("biome_tree_density", -1)) == 0 and biome_forest_col.biome_id() == "forest" and biome_forest_col.surface_id() == 3 and int(biome_forest_col.data.get("biome_tree_density", -1)) == 48 and biome_meadow_col.biome_id() == "meadow" and int(biome_meadow_col.data.get("biome_tree_density", -1)) == 14, "MiniBiomePass selects pack biomes from climate fields and writes their surface voxel and tree density")
+	var desert_original := pack.get_content_def(MiniVoxelContent.BIOME_TYPE, "desert").duplicate(true)
+	var desert_edited := desert_original.duplicate(true)
+	desert_edited["surface_voxel"] = "bricks"
+	desert_edited["tree_density"] = 5
+	pack.set_content_def(MiniVoxelContent.BIOME_TYPE, "desert", desert_edited)
+	biome_pass.prepare_generation(42)
+	var biome_edited_col := VoxelGenerationColumn.new(0, 0, 42)
+	biome_edited_col.fields["temperature"] = 0.95
+	biome_edited_col.fields["humidity"] = 0.08
+	biome_pass.populate_column(biome_edited_col, 42)
+	_check(biome_edited_col.biome_id() == "desert" and biome_edited_col.surface_id() == 8 and int(biome_edited_col.data.get("biome_tree_density", -1)) == 5, "editing a pack biome changes its generated surface voxel and tree density")
+	pack.set_content_def(MiniVoxelContent.BIOME_TYPE, "desert", desert_original)
 
 	# ------------------------------------------------------------------
 	# 5e. Scatter filters/variants + generated prefab markers.
@@ -533,6 +565,10 @@ func _run() -> void:
 	filter_height.data = data_profile.raw
 	filter_height.pack = pack
 	filter_gen.add_pass(filter_height)
+	var filter_biome := MiniBiomePass.new("biomes")
+	filter_biome.pack = pack
+	filter_biome.biome_type = MiniVoxelContent.BIOME_TYPE
+	filter_gen.add_pass(filter_biome)
 	var filter_scatter := MiniPrefabScatterPass.new("scatter")
 	filter_scatter.prefab_variants = [{"prefab_data": variant_a, "weight": 1.0}, {"prefab_data": variant_b, "weight": 3.0}]
 	filter_scatter.spacing = 16
@@ -573,6 +609,31 @@ func _run() -> void:
 	_check(jitter_markers.size() == 1 and absf((jitter_markers[0].position as Vector3).x - 0.5) <= 1.01 and absf((jitter_markers[0].position as Vector3).z - 0.5) <= 1.01, "deterministic scatter jitter offsets anchors within +/-jitter cells")
 	filter_gen.clear_generated_markers()
 	_check(filter_gen.get_generated_markers().is_empty(), "clear_generated_markers drops the server-side marker registry")
+	# Biome tree_density scales scatter chance through the generic chance_column_key hook.
+	filter_scatter.jitter = 0
+	filter_scatter.chance_column_key = "biome_tree_density"
+	filter_scatter.chance_column_max = 64.0
+	var desert_no_trees := desert_original.duplicate(true)
+	desert_no_trees["tree_density"] = 0
+	pack.set_content_def(MiniVoxelContent.BIOME_TYPE, "desert", desert_no_trees)
+	filter_gen.clear_column_cache()
+	filter_gen.clear_prefab_buffer()
+	filter_gen.clear_generated_markers()
+	var no_trees_chunk := filter_gen.generate_chunk(Vector3i.ZERO)
+	var no_trees_ok := carried_id(no_trees_chunk, 0, 7, 0) == 0
+	var desert_dense := desert_original.duplicate(true)
+	desert_dense["tree_density"] = 64
+	pack.set_content_def(MiniVoxelContent.BIOME_TYPE, "desert", desert_dense)
+	filter_gen.clear_column_cache()
+	filter_gen.clear_prefab_buffer()
+	filter_gen.clear_generated_markers()
+	var dense_trees_chunk := filter_gen.generate_chunk(Vector3i.ZERO)
+	var dense_cell := carried_id(dense_trees_chunk, 0, 7, 0)
+	filter_scatter.chance_column_key = ""
+	filter_scatter.chance_column_max = 1.0
+	pack.set_content_def(MiniVoxelContent.BIOME_TYPE, "desert", desert_original)
+	filter_gen.clear_column_cache()
+	_check(no_trees_ok and (dense_cell == 7 or dense_cell == 8), "scatter chance scaled by biome tree_density suppresses empty biomes and allows dense ones")
 
 	# ------------------------------------------------------------------
 	# 5f. Negative-Y generation (prefabs and data terrain).
@@ -690,9 +751,9 @@ func _run() -> void:
 	# 7. MiniVoxelWorldGenerator pipeline (data-only Perlin profile + spawn prefabs + tree/rock prefabs).
 	# ------------------------------------------------------------------
 	var demo := MiniVoxelWorldGenerator.new(pack)
-	_check(demo is VoxelGenerator and demo.get_pass_names() == ["height", "spawn_prefabs", "trees", "rocks"], "demo generator registers its game-layer passes in pipeline order")
+	_check(demo is VoxelGenerator and demo.get_pass_names() == ["height", "biomes", "spawn_prefabs", "trees", "rocks"], "demo generator registers its game-layer passes in pipeline order")
 	var demo_height := demo.get_pass("height") as MiniDataTerrainPass
-	_check(demo_height != null and demo_height.generation_data != null and demo_height.generation_data.is_valid() and demo_height.generation_data.id == "mini_meadow" and demo.get_pass("spawn_prefabs") is MiniPrefabPlacementPass and demo.get_pass("trees") is MiniPrefabScatterPass and demo.get_pass("rocks") is MiniPrefabScatterPass, "demo pipeline uses game-layer data profile/prefab passes on the framework pass interface")
+	_check(demo_height != null and demo_height.generation_data != null and demo_height.generation_data.is_valid() and demo_height.generation_data.id == "mini_meadow" and demo.get_pass("biomes") is MiniBiomePass and demo.get_pass("spawn_prefabs") is MiniPrefabPlacementPass and demo.get_pass("trees") is MiniPrefabScatterPass and demo.get_pass("rocks") is MiniPrefabScatterPass, "demo pipeline uses game-layer data profile/biome/prefab passes on the framework pass interface")
 	var demo_world := VoxelWorld.new()
 	demo_world.set_seed(2026)
 	demo_world.set_chunk_size(16)
@@ -700,7 +761,7 @@ func _run() -> void:
 	demo.attach(demo_world)
 	var demo_packet := demo.generate_chunk(Vector3i(2, 0, 1))
 	var demo_packet2 := demo.generate_chunk(Vector3i(2, 0, 1))
-	_check(str(demo_packet.hash) == str(demo_packet2.hash) and demo_packet.pass_count == 4 and int(demo_packet.voxel_count) > 0, "demo pipeline generation is deterministic and reports 4 executed passes")
+	_check(str(demo_packet.hash) == str(demo_packet2.hash) and demo_packet.pass_count == 5 and int(demo_packet.voxel_count) > 0, "demo pipeline generation is deterministic and reports 5 executed passes")
 	var spawn_chunk := demo.generate_chunk(Vector3i(0, 0, 0))
 	var course_chunk := demo.generate_chunk(Vector3i(0, 0, 1))
 	_check(carried_id(spawn_chunk, 5, 10, 8) == 8 and carried_id(course_chunk, 12, 10, 9) == 1 and carried_id(course_chunk, 12, 11, 9) == 21, "spawn room and physics course prefabs are baked into generated chunks near spawn (no server edits/journal)")
@@ -723,9 +784,37 @@ func _run() -> void:
 				far_moss += 1
 	_check(far_wood > 0 and far_leaves > 0 and far_moss > 0, "trees and rocks are generated from data-only prefabs outside spawn (%d wood, %d leaves, %d moss stone)" % [far_wood, far_leaves, far_moss])
 	var demo_spawn_markers := demo.get_generated_markers("spawn")
-	_check(demo_spawn_markers.size() == 1 and (demo_spawn_markers[0].position as Vector3).distance_to(PredefinedRoom.SPAWN_POSITION) < 0.01, "spawn room prefab marker is published once in the generator marker registry near the plateau spawn")
+	var spawn_room_file := PrefabStore.load_file("res://mods/mini_minecraft/prefabs/spawn_room.json")
+	var expected_spawn := Vector3.ZERO
+	if bool(spawn_room_file.get("ok", false)):
+		var spawn_room_built := PrefabRuntime.build_prefab(spawn_room_file["data"], Vector3i.ZERO, 0)
+		expected_spawn = PrefabRuntime.find_marker(spawn_room_built["markers"], "spawn").get("position", Vector3.ZERO)
+	_check(demo_spawn_markers.size() == 1 and expected_spawn != Vector3.ZERO and (demo_spawn_markers[0].position as Vector3).distance_to(expected_spawn) < 0.01, "spawn room prefab marker is published once in the generator marker registry near the plateau spawn")
 	var demo_buffer: Dictionary = demo.prefab_buffer.stats()
 	_check(int(demo_buffer.placements) > 5 and int(demo_buffer.multi_chunk_placements) >= 1 and int(demo_buffer.spilled_placements) == 0 and int(demo_buffer.overflow_chunks) >= 1, "demo passes share the generator prefab buffer (multi-chunk room/course split into chunk buckets, none spilled)")
+	var demo_biome_samples := {}
+	for gz in range(-8, 9):
+		for gx in range(-8, 9):
+			var wx := gx * 32
+			var wz := gz * 32
+			if wx >= -10 and wx <= 16 and wz >= -15 and wz <= 31:
+				continue
+			var sample_col := demo.get_column(wx, wz)
+			if not demo_biome_samples.has(sample_col.biome_id()):
+				demo_biome_samples[sample_col.biome_id()] = Vector2i(wx, wz)
+	var biome_surface_ok := demo_biome_samples.has("meadow") and demo_biome_samples.has("forest") and demo_biome_samples.has("desert")
+	for biome_id in ["meadow", "forest", "desert"]:
+		if not demo_biome_samples.has(biome_id):
+			continue
+		var sample_cell: Vector2i = demo_biome_samples[biome_id]
+		var sample_coord := Vector3i(floori(float(sample_cell.x) / 16.0), 0, floori(float(sample_cell.y) / 16.0))
+		var sample_chunk := demo.generate_chunk(sample_coord)
+		var sample_column := demo.get_column(sample_cell.x, sample_cell.y)
+		if carried_id(sample_chunk, sample_cell.x - sample_coord.x * 16, sample_column.height, sample_cell.y - sample_coord.z * 16) != sample_column.surface_id():
+			biome_surface_ok = false
+	_check(biome_surface_ok, "demo world generates all pack biomes and chunk surfaces follow each biome surface_voxel (%s)" % str(demo_biome_samples.keys()))
+	var demo_trees := demo.get_pass("trees") as MiniPrefabScatterPass
+	_check(demo_trees != null and demo_trees.chance_column_key == "biome_tree_density" and is_equal_approx(demo_trees.chance_column_max, 64.0), "demo tree scatter scales its chance from each biome tree_density")
 	demo.detach()
 
 	print("[gen] RESULT passed=%d failed=%d" % [_passed, _failed])

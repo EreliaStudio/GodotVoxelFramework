@@ -2,6 +2,42 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.20.0] — 2026-12-30
+
+Plain prefabs at world origin and pack biomes wired into world generation.
+
+### Changed
+
+- Removed the per-prefab helper wrappers `examples/mini_minecraft/predefined_room.gd`
+  (`PredefinedRoom`) and `physics_course.gd` (`PhysicsCourse`). `spawn_room.json` and
+  `physics_course.json` are now used simply as data-only prefabs inserted at world origin by
+  `MiniPrefabPlacementPass`.
+- `main.gd` resolves the player spawn from the `spawn_room` prefab's `spawn` marker and
+  derives the streamed prefab chunks from the prefab data itself (no duplicated bounds or
+  direct-apply helpers). Showcase floor heights are local demo constants.
+- Added game-layer `MiniBiomePass`: it reads the pack's custom `biome` definitions (Studio
+  **Biomes** page), compares their target `temperature`/`humidity` with the column climate
+  fields sampled from `mods/mini_minecraft/generation/mini_meadow.json`, and writes
+  `biome_id`, `surface_id` (from `surface_voxel`) and `biome_tree_density` into the cached
+  column. `mini_meadow.json` now defines `temperature` and `humidity` noise fields.
+- `MiniPrefabScatterPass` gains optional `chance_column_key` / `chance_column_max` to scale
+  scatter `chance` from per-column data; the demo tree pass uses `biome_tree_density` and
+  `max 64` (dense forest, sparse meadow, none in desert).
+- `MiniVoxelWorldGenerator` now registers `height → biomes → spawn_prefabs → trees → rocks`,
+  installs/seeds the game biome content if missing, and the host clears the generator column
+  cache when the pack is saved so biome edits regenerate the world.
+
+### Tests / docs
+
+- `tests/generator_test.gd`: 92 → 97 checks (biome selection from climate fields, live biome
+  edits changing surface/tree density, scatter chance scaling by biome density, demo world
+  generating all three pack biomes with matching surfaces and biome-driven tree scatter).
+- Full suite 786 → 791 assertions (207 contract + 32 occlusion + 58 streaming + 117
+  extensibility + 41 shared foundation + 44 visual + 97 generator + 56 multiplayer + 57
+  save/load + 23 walkability + 59 studio).
+- Docs updated (README, MINI_MINECRAFT, ARCHITECTURE, GENERATION, COMMON_FOUNDATION,
+  PROJECT_SKELETON, EXTENDING_CONTENT); version 0.20.0.
+
 ## [0.19.0] — 2026-12-30
 
 Remove the legacy native terrain generator from `VoxelWorld`; streaming/meshing only.

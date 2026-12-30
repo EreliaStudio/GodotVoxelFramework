@@ -16,11 +16,11 @@ addons/voxel_framework/        THE FRAMEWORK (library, no game rules)
 
 examples/mini_minecraft/       EXAMPLE GAME (consumer of the framework)
     ├─ main.gd/menu/session     solo/host/join/dedicated, HUD, pause, saves
-    ├─ mini_world_generator.gd  game pass pipeline (Perlin heights + spawn/tree/rock prefabs)
+    ├─ mini_world_generator.gd  game pass pipeline (height + pack biomes + prefabs + density scatter)
     ├─ mini_game_visuals.gd     game's seeded visual entities (pure visuals)
-    ├─ mini_game_content.gd     game's custom `biome` type + Biomes page
-    ├─ (mods/ holds server-only prefabs + generation profiles; see mods/README.md)
-    └─ player/room/course       game mechanics and level helpers
+    ├─ mini_game_content.gd     game's custom `biome` type + Biomes page (used by MiniBiomePass)
+    ├─ (mods/ holds server-only plain prefabs at origin + generation profiles; see mods/README.md)
+    └─ player.gd                game player controller (prefabs are data-only mods/ JSON)
 
 starter_pack/                   seed data-only content shared by the example / template
 docs/ tests/ tools/ scripts/    documentation, validation suites, helpers

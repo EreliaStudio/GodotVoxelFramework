@@ -145,14 +145,16 @@ slots), environment, lights, `VoxelWorld` (seed 2026; pure external chunk source
 the demo game-layer pass generator on authoritative servers and by the network client on
 clients), a `CharacterBody3D` player
 (`player.gd`), HUD/hotbar (10 slots, keys `1`–`0`), pause menu and the reusable Voxel Studio.
-`MiniVoxelWorldGenerator` runs the generic pass pipeline: a Perlin height pass with a flat
-spawn plateau, a prefab placement pass for the spawn room + physics course, and prefab tree/rock
-scatter passes. The spawn room and physics course are data-only JSON prefabs in
-`mods/mini_minecraft/prefabs/` and the generation profile is
-`mods/mini_minecraft/generation/mini_meadow.json` (`predefined_room.gd` / `physics_course.gd` expose their
-bounds/constants and a direct-apply test helper); the authoritative server only waits for the
-spawn chunks to be resident, then marks the game ready — no structure edits are applied or
-journaled. The prefabs lay out:
+`MiniVoxelWorldGenerator` runs the generic pass pipeline: a Perlin height + climate pass with
+a flat spawn plateau, a `MiniBiomePass` that selects pack `biome` definitions per column
+(surface voxel + tree density), a prefab placement pass inserting the spawn room + physics
+course at world origin, and prefab tree/rock scatter passes (tree chance scaled by biome
+`tree_density`). The spawn room and physics course are plain data-only JSON prefabs in
+`mods/mini_minecraft/prefabs/` inserted at `Vector3i.ZERO`; the player spawn comes from the
+`spawn_room` `spawn` marker, and required streamed chunks are derived from the prefab data.
+The generation profile is `mods/mini_minecraft/generation/mini_meadow.json`. The authoritative
+server only waits for the spawn-prefab chunks to be resident, then marks the game ready — no
+structure edits are applied or journaled. The prefabs lay out:
 
 - **Spawn room prefab** (`mods/mini_minecraft/prefabs/spawn_room.json`, with `spawn` marker): large open-air hall with brick walls/windows,
   inverted-slab mezzanine with slab curbs and posts reached by a slope ramp, 4-wide
@@ -298,7 +300,7 @@ custom page registration and the demo "Biomes" page; `tests/shared_foundation_te
 checks) covers the Erelia/Vaylora shared base (two-game pack/model/animation sharing, model
 cache and snapshot spawning, prefab runtime transforms/placement/markers, game-layer
 data-driven terrain supplied through the external generator and removal of legacy VoxelWorld
-terrain APIs); `tests/visual_test.gd` (44 checks) covers the generic visual entity catalogue/pages/previews; `tests/generator_test.gd` (92 checks) covers the generic pass pipeline and example game passes (context, passes, column cache/eviction, example game-layer passes (`MiniDataTerrainPass` profiles/rules, `MiniPrefabPlacementPass`/`MiniPrefabScatterPass` filters/variants/jitter/markers, `MiniCavesPass`/`MiniOreVeinsPass`/`MiniReplacePass`), prefab buffer buckets/spill/eviction, negative-Y generation/streaming, attached streaming, demo pipeline); `tests/multiplayer_test.gd` (56
+terrain APIs); `tests/visual_test.gd` (44 checks) covers the generic visual entity catalogue/pages/previews; `tests/generator_test.gd` (97 checks) covers the generic pass pipeline and example game passes (context, passes, column cache/eviction, example game-layer passes (`MiniDataTerrainPass` profiles/rules, `MiniBiomePass` biome selection/surface/tree density, `MiniPrefabPlacementPass`/`MiniPrefabScatterPass` filters/variants/jitter/markers + biome density chance, `MiniCavesPass`/`MiniOreVeinsPass`/`MiniReplacePass`), prefab buffer buckets/spill/eviction, negative-Y generation/streaming, attached streaming, demo pipeline using all pack biomes); `tests/multiplayer_test.gd` (56
 checks) runs real ENet dedicated/listen-server integration with client subprocesses,
 including a multi-world dedicated server (parallel worlds, per-world journals/cells, client
 world switch with config/chunks/journal transfer);

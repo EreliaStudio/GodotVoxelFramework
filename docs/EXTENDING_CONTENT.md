@@ -316,4 +316,11 @@ MiniVoxelContent.install(pack, studio)
   humidity, weather, surface voxel reference, grass tint, tree density, hostility and
   description, plus a custom preview panel.
 
+These biomes are consumed by the example generator's `MiniBiomePass`: climate noise fields
+(`temperature`/`humidity` from `mods/mini_minecraft/generation/mini_meadow.json`) select the
+closest biome per column, the biome's `surface_voxel` replaces the generated surface, and its
+`tree_density` scales tree scatter probability (`chance_column_key = "biome_tree_density"`).
+Editing a biome and saving the pack changes the generated world (solo restarts the hidden
+server; host clears the generator column cache and reloads its chunks).
+
 Add your own game content the same way: one schema + one page registration, no addon changes.

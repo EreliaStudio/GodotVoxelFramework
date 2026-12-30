@@ -44,3 +44,18 @@ static func attach_flat(world: VoxelWorld, pack: VoxelContentPack, top: int = 10
 	generator.chunk_size = world.get_chunk_size()
 	generator.attach(world)
 	return generator
+
+
+## Returns the chunk coordinates intersecting a data-only prefab placed at world origin.
+static func prefab_chunk_coords(prefab_path: String, chunk_size: int) -> Array:
+	var loaded := PrefabStore.load_file(prefab_path)
+	if not bool(loaded.get("ok", false)):
+		return []
+	var built := PrefabRuntime.build_prefab(loaded.get("data", {}) as Dictionary, Vector3i.ZERO, 0)
+	var seen: Dictionary = {}
+	for edit_variant in built.get("edits", []):
+		if not (edit_variant is Dictionary):
+			continue
+		var cell: Vector3i = (edit_variant as Dictionary).get("cell", Vector3i.ZERO)
+		seen[Vector3i(floori(float(cell.x) / float(chunk_size)), floori(float(cell.y) / float(chunk_size)), floori(float(cell.z) / float(chunk_size)))] = true
+	return seen.keys()

@@ -83,7 +83,7 @@ echo "== Save/load tests (data-only slots, journal replay, solo save -> load -> 
 }
 grep -E "\[save\] (RESULT|PASS|FAIL)" "$LOG_DIR/vf_save_load.log"
 
-echo "== Walkability integration test (predefined room)"
+echo "== Walkability integration test (spawn room + physics course prefabs)"
 "$GODOT" --headless --path "$ROOT" -s tests/walk_test.gd > "$LOG_DIR/vf_walk.log" 2>&1 || {
   grep -nE "FAIL|SCRIPT ERROR|ERROR:" -A3 "$LOG_DIR/vf_walk.log" | head -40 >&2
   exit 1

@@ -21,7 +21,9 @@ extends VoxelGenerationPass
 ## Filters: `biome_ids` (column biome id), `surface_ids` (resolved column surface voxel id),
 ## `min_height` / `max_height`, `max_slope` (height variation per cell, <0 disables),
 ## `prefab_variants` (weighted pool: `{prefab_id|prefab_data, prefab_dir?, weight?}`) and
-## `jitter` (deterministic horizontal anchor offset in cells).
+## `jitter` (deterministic horizontal anchor offset in cells). `chance_column_key` /
+## `chance_column_max` optionally scale `chance` by a per-column numeric value from
+## `column.data` (for example `"biome_tree_density"` with max `64`).
 
 var prefab_id: String = ""
 var prefab_data: Dictionary = {}
@@ -42,6 +44,9 @@ var max_height: int = 2147483647
 var max_slope: float = -1.0
 var spacing: int = 10
 var chance: float = 0.5
+## Optional numeric key in `column.data` scaling `chance` (0..chance_column_max).
+var chance_column_key: String = ""
+var chance_column_max: float = 1.0
 var fixed_y: int = -1
 var surface_offset: int = 0
 var base_turns: int = 0
@@ -166,10 +171,10 @@ func _pick_variant(context: VoxelGenerationContext, gx: int, gz: int, variants: 
 
 
 func _decision_key() -> String:
-	return "scatter:%s:%d:%.5f:%d:%d,%d:%.4f:%d:%d:%d:%s:%s:%d" % [
+	return "scatter:%s:%d:%.5f:%d:%d,%d:%.4f:%d:%d:%d:%s:%s:%s:%.4f:%d" % [
 		pass_name, seed_salt, chance, spacing, min_height, max_height, max_slope,
 		jitter, base_turns, 1 if random_turns else 0, str(biome_ids), str(surface_ids),
-		hash(_variants_signature),
+		chance_column_key, chance_column_max, hash(_variants_signature),
 	]
 
 
@@ -197,7 +202,13 @@ func _column_decision(context: VoxelGenerationContext, gx: int, gz: int, column:
 		var slope := maxf(absf(float(h_px - h_nx)) * 0.5, absf(float(h_pz - h_nz)) * 0.5)
 		if slope > max_slope:
 			valid = false
-	if valid and chance < 1.0 and context.unit2(gx, gz, seed_salt) > chance:
+	var effective_chance := chance
+	if chance_column_key != "":
+		var density := float(column.data.get(chance_column_key, 0.0))
+		effective_chance = clampf(chance * density / maxf(0.0001, chance_column_max), 0.0, 1.0)
+	if valid and effective_chance <= 0.0:
+		valid = false
+	elif valid and effective_chance < 1.0 and context.unit2(gx, gz, seed_salt) > effective_chance:
 		valid = false
 	var decision: Dictionary = {"valid": false}
 	if valid:
@@ -266,4 +277,6 @@ func describe() -> Dictionary:
 	info["surface_ids"] = surface_ids
 	info["jitter"] = jitter
 	info["max_slope"] = max_slope
+	info["chance_column_key"] = chance_column_key
+	info["chance_column_max"] = chance_column_max
 	return info

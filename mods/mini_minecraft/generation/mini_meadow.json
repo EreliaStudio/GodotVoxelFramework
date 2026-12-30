@@ -13,6 +13,28 @@
       "seed_salt": 101,
       "base": 8.0,
       "amplitude": 6.0
+    },
+    "temperature": {
+      "type": "noise2d",
+      "noise": "simplex",
+      "frequency": 0.0042,
+      "octaves": 2,
+      "gain": 0.5,
+      "lacunarity": 2.0,
+      "seed_salt": 211,
+      "base": 0.5,
+      "amplitude": 0.5
+    },
+    "humidity": {
+      "type": "noise2d",
+      "noise": "simplex",
+      "frequency": 0.0072,
+      "octaves": 2,
+      "gain": 0.5,
+      "lacunarity": 2.0,
+      "seed_salt": 503,
+      "base": 0.5,
+      "amplitude": 0.5
     }
   },
   "height_field": "height",
@@ -20,7 +42,14 @@
   "max_height": 22,
   "min_y": 0,
   "flat_regions": [
-    {"min_x": -18, "max_x": 20, "min_z": -22, "max_z": 36, "top": 10, "blend": 8}
+    {
+      "min_x": -18,
+      "max_x": 20,
+      "min_z": -22,
+      "max_z": 36,
+      "top": 10,
+      "blend": 8
+    }
   ],
   "rules": [
     {

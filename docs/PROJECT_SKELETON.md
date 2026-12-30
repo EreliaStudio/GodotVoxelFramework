@@ -18,11 +18,11 @@ build next.
 | --- | --- |
 | `addons/voxel_framework/` | Generic native voxel framework (C++ GDExtension + GDScript runtime): content packs, shapes/voxels/models/animations, generic visual entity catalogue (`runtime/visual/`: entity type, Studio page, `VoxelVisualEntity`, preview), occlusion mesher, streaming `VoxelWorld`, pass generator, ENet server/client/launcher, save store, prefab runtime/editor, Voxel Studio, creator pages. Nothing here imports example files. Visual effects are not included for now (design notes in [VISUAL_CONTENT.md](VISUAL_CONTENT.md)). |
 | `examples/mini_minecraft/main.gd`, `examples/mini_minecraft/main.tscn` | Example game entry scene: main menu, session modes, player, HUD, proxies, pause menu, save requests, Studio wiring. Copy/replace it for your game. |
-| `examples/mini_minecraft/mini_world_generator.gd` | Example pass pipeline: data-only noise height profile + spawn prefab placement + tree/rock prefab scatter. Replace with your own `VoxelGenerator` pipeline and attach it to the authoritative `VoxelWorld` as its external chunk source. |
+| `examples/mini_minecraft/mini_world_generator.gd` | Example pass pipeline: data-only height/climate profile + pack-biome pass (`MiniBiomePass`) + plain spawn prefabs inserted at origin + biome-density tree/rock scatter. Replace with your own `VoxelGenerator` pipeline and attach it to the authoritative `VoxelWorld` as its external chunk source. |
 | `mods/` | **Server-only** data/resources (never distributed to players, not in pack hash): `mods/mini_minecraft/prefabs/` (`spawn_room.json` with `spawn` marker, `physics_course.json`, `tree_oak.json`, `rock.json`) and `mods/mini_minecraft/generation/mini_meadow.json` generation profile. |
-| `examples/mini_minecraft/mini_game_content.gd` | Example custom content type (`biome`) and custom creator page (`Biomes`) installed in Studio. |
+| `examples/mini_minecraft/mini_game_content.gd` | Example custom content type (`biome`) and custom creator page (`Biomes`) installed in Studio; biomes drive generated surfaces and tree density through `MiniBiomePass`. |
 | `examples/mini_minecraft/mini_game_visuals.gd` | Example visual seeds using the framework entity catalogue: pure entities `golem_sentinel` and `statue_guardian` (shared models + animation roles, no effects). |
-| `examples/mini_minecraft/player.gd`, `predefined_room.gd`, `physics_course.gd` | Demo FPS/TPS controller and prefab constants/direct-apply helpers. |
+| `examples/mini_minecraft/player.gd` | Demo FPS/TPS controller. Spawn room and physics course are plain data prefabs in `mods/mini_minecraft/prefabs/`, inserted at world origin by `MiniPrefabPlacementPass` (spawn comes from the `spawn` marker). |
 | `starter_pack/` | Seed data-only content pack (JSON + PNG). Copied into `user://pack` on first launch. |
 | `tests/`, `tools/`, `scripts/` | Headless test suites, validators, screenshot capture helper and build/test scripts. |
 | `docs/` | Architecture, generation, multiplayer, Studio, content pack, extension and save references. |
@@ -43,7 +43,7 @@ Everything visual lives in the data-only pack and is edited in Voxel Studio:
 - **Effets visuels** : retirés du framework pour l'instant. Les notes de conception pour plus
   tard (effets statiques/mobiles, effets enfants, textures flipbook, shaders paramétrés) sont
   dans [VISUAL_CONTENT.md](VISUAL_CONTENT.md#visual-effects--removed-for-now-future-design-notes).
-- **Game content types/pages**: `biome` in the example; future `monster`, `feat`, `equipment`,
+- **Game content types/pages**: `biome` in the example (consumed by `MiniBiomePass`); future `monster`, `feat`, `equipment`,
   `recipe`... registered by your game scripts with `VoxelContentPack.register_content_type`
   and `VoxelStudio.register_content_page`.
 

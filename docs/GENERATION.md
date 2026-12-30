@@ -225,23 +225,29 @@ These are **game-layer** implementations, not part of the addon:
 | Class | Role |
 | --- | --- |
 | `MiniGenerationData` | Data-only JSON generation profile loader/validator used by the example (fields, height, flat regions, rules; game-specific). |
-| `MiniDataTerrainPass` | Column + terrain pass driven by `MiniGenerationData` (the mini game `height` pass). |
+| `MiniDataTerrainPass` | Column + terrain pass driven by `MiniGenerationData` (the mini game `height` pass: height + climate fields, rules, flat regions). |
+| `MiniBiomePass` | Column pass reading the pack's data-only `biome` definitions: selects the closest biome from sampled temperature/humidity fields and writes `biome_id`, `surface_id` (biome `surface_voxel`) and `biome_tree_density`. |
 | `MiniNoiseTerrainPass` | Simple code-configured noise height pass example. |
 | `MiniEmptyChunkPass` | Air-reset pass example for generators built from scratch. |
 | `MiniCavesPass`, `MiniOreVeinsPass`, `MiniReplacePass` | Example cave/ore/replace pass implementations. |
 | `MiniPrefabPlacementPass` | Explicit prefab placement pass (uses `context.place_prefab`, snap-to-surface). |
-| `MiniPrefabScatterPass` | Grid scatter pass with filters (biome/surface/height/slope), weighted variants, jitter, exclusions and per-column decisions. |
+| `MiniPrefabScatterPass` | Grid scatter pass with filters (biome/surface/height/slope), weighted variants, jitter, exclusions, per-column decisions and optional `chance_column_key`/`chance_column_max` scaling (used for biome `tree_density`). |
 
 `MiniVoxelWorldGenerator` (`examples/mini_minecraft/mini_world_generator.gd`) extends the
 generic `VoxelGenerator` and only registers those game passes with data from server-only
 `mods/`:
 
 1. `height` — `MiniDataTerrainPass` reading `mods/mini_minecraft/generation/mini_meadow.json`
-   (data-only profile; flat spawn plateau `x[-18..20], z[-22..36], top 10, blend 8`).
-2. `spawn_prefabs` — `MiniPrefabPlacementPass` placing `spawn_room.json` (with `spawn` marker)
-   and `physics_course.json`.
-3. `trees` — `MiniPrefabScatterPass` scattering `tree_oak.json` (spacing 9, chance 0.55).
-4. `rocks` — `MiniPrefabScatterPass` scattering `rock.json` (spacing 11, chance 0.32).
+   (data-only profile: height + temperature/humidity noise fields, flat spawn plateau
+   `x[-18..20], z[-22..36], top 10, blend 8`).
+2. `biomes` — `MiniBiomePass` reading pack `biome` definitions (Studio **Biomes** page) and
+   selecting each column's closest biome from climate fields; its `surface_voxel` replaces
+   the terrain surface and `tree_density` is exposed to scatter passes.
+3. `spawn_prefabs` — `MiniPrefabPlacementPass` inserting the plain prefabs `spawn_room.json`
+   (whose `spawn` marker defines player spawn) and `physics_course.json` at world origin.
+4. `trees` — `MiniPrefabScatterPass` scattering `tree_oak.json` (spacing 9, chance scaled by
+   `biome_tree_density`: `0.9 * tree_density / 64`).
+5. `rocks` — `MiniPrefabScatterPass` scattering `rock.json` (spacing 11, chance 0.32).
 
 ## Negative-Y chunks and translucent voxels
 
@@ -259,13 +265,14 @@ translucent cells cull shared faces. See
 
 ## Tests and limitations
 
-`tests/generator_test.gd` (92 checks) covers the generic script pass interface and engine
+`tests/generator_test.gd` (97 checks) covers the generic script pass interface and engine
 (context buffers/hashes/noise, pass ordering/callables/alias, column cache hits/eviction,
 prefab buffer buckets/spill/eviction, generated markers, negative-Y, `WorkerThreadPool`
 threaded generation) and exercises the example game passes (`MiniGenerationData`,
-`MiniDataTerrainPass`, `MiniNoiseTerrainPass`, `MiniCavesPass`, `MiniOreVeinsPass`,
-`MiniReplacePass`, `MiniPrefabPlacementPass`, `MiniPrefabScatterPass`) through the same
-generic engine and demo pipeline.
+`MiniDataTerrainPass`, `MiniBiomePass`, `MiniNoiseTerrainPass`, `MiniCavesPass`,
+`MiniOreVeinsPass`, `MiniReplacePass`, `MiniPrefabPlacementPass`, `MiniPrefabScatterPass`)
+through the same generic engine and demo pipeline (pack biomes select surfaces and tree
+density; editing a biome changes generated output).
 
 The native C++ contract is header-only (`voxel_generation_pass.hpp`); there is no built-in
 native pass implementation in the addon. A public native plugin ABI/loader for third-party C++

@@ -1,5 +1,5 @@
 extends SceneTree
-## Physics integration test: predefined room walkability (slope ramp, staircase, corridor,
+## Physics integration test: spawn-room prefab walkability (slope ramp, staircase, corridor,
 ## small room), physics course collisions (walls, murets, stairs, ramp, jump, fall) and
 ## FPS / TPS camera toggle with SpringArm3D wall collision.
 
@@ -55,26 +55,35 @@ func _run() -> void:
 	world.set_vertical_radius(2)
 	world.set_stream_center(Vector3(0.5, 12.0, 20.5))
 	world.set_registry(snap["registry"])
-	var terrain_gen: VoxelGenerator = TestTerrain.attach_flat(world, pack, PredefinedRoom.PLATEAU_TOP_CELL)
+	var terrain_gen: VoxelGenerator = TestTerrain.flat_generator(pack, 10)
+	terrain_gen.add_pass(MiniVoxelWorldGenerator.create_spawn_prefabs_pass())
+	terrain_gen.chunk_size = 16
+	terrain_gen.attach(world)
 	root.add_child(world)
+	var spawn_prefab_path := MiniVoxelWorldGenerator.PREFAB_DIR.path_join(MiniVoxelWorldGenerator.SPAWN_PREFAB_ID + ".json")
+	var course_prefab_path := MiniVoxelWorldGenerator.PREFAB_DIR.path_join(MiniVoxelWorldGenerator.COURSE_PREFAB_ID + ".json")
+	var required_chunks := {}
+	for coord in TestTerrain.prefab_chunk_coords(spawn_prefab_path, 16):
+		required_chunks[coord] = true
+	for coord in TestTerrain.prefab_chunk_coords(course_prefab_path, 16):
+		required_chunks[coord] = true
 	var frames := 0
 	while frames < 600:
 		await process_frame
 		frames += 1
 		var ready := true
-		for coord in PredefinedRoom.required_chunks():
+		for coord in required_chunks.keys():
 			if not world.is_chunk_loaded(coord):
 				ready = false
 				break
 		if ready:
 			break
-	var name_to_id: Dictionary = {}
-	for id in pack.voxel_defs:
-		name_to_id[str(id)] = int(pack.voxel_defs[id].get("registry_id", 0))
-	var applied := PredefinedRoom.build(world, name_to_id)
-	_check(applied > 1500, "predefined room built (%d voxel edits, %d stream frames)" % [applied, frames])
-	var course_edits := PhysicsCourse.build(world, name_to_id)
-	_check(course_edits > 300, "physics course built (%d voxel edits)" % course_edits)
+	var room_prefab := PrefabStore.load_file(spawn_prefab_path)
+	var room_blocks := ((room_prefab.get("data", {}) as Dictionary).get("blocks", []) as Array).size() if bool(room_prefab.get("ok", false)) else 0
+	_check(room_blocks > 1500 and world.get_voxel(Vector3i(-8, 11, 10)) == 8, "spawn_room prefab baked at world origin (%d blocks, %d stream frames)" % [room_blocks, frames])
+	var course_prefab := PrefabStore.load_file(course_prefab_path)
+	var course_blocks := ((course_prefab.get("data", {}) as Dictionary).get("blocks", []) as Array).size() if bool(course_prefab.get("ok", false)) else 0
+	_check(course_blocks > 300 and world.get_voxel(Vector3i(11, 11, 25)) == 21, "physics_course prefab baked at world origin (%d blocks)" % course_blocks)
 
 	var player: CharacterBody3D = CharacterBody3D.new()
 	player.set_script(load("res://examples/mini_minecraft/player.gd"))

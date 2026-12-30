@@ -188,24 +188,37 @@ func _run() -> void:
 	world.set_vertical_radius(2)
 	world.set_stream_center(Vector3(0.5, 12.0, 20.5))
 	world.set_registry(snap["registry"])
-	var terrain_gen: VoxelGenerator = TestTerrain.attach_flat(world, _pack, PredefinedRoom.PLATEAU_TOP_CELL)
+	var terrain_gen: VoxelGenerator = TestTerrain.flat_generator(_pack, 10)
+	terrain_gen.add_pass(MiniVoxelWorldGenerator.create_spawn_prefabs_pass())
+	terrain_gen.chunk_size = 16
+	terrain_gen.attach(world)
 	root.add_child(world)
+	var spawn_prefab_path := MiniVoxelWorldGenerator.PREFAB_DIR.path_join(MiniVoxelWorldGenerator.SPAWN_PREFAB_ID + ".json")
+	var course_prefab_path := MiniVoxelWorldGenerator.PREFAB_DIR.path_join(MiniVoxelWorldGenerator.COURSE_PREFAB_ID + ".json")
+	var room_chunks := TestTerrain.prefab_chunk_coords(spawn_prefab_path, 16)
+	var course_chunks := TestTerrain.prefab_chunk_coords(course_prefab_path, 16)
+	var required_chunks := {}
+	for coord in room_chunks:
+		required_chunks[coord] = true
+	for coord in course_chunks:
+		required_chunks[coord] = true
 	var frames := 0
 	var room_ready := false
 	while frames < 500:
 		await process_frame
 		frames += 1
 		room_ready = true
-		for coord in PredefinedRoom.required_chunks():
+		for coord in required_chunks.keys():
 			if not world.is_chunk_loaded(coord):
 				room_ready = false
 				break
 		if room_ready:
 			break
-	_check(room_ready, "world streams all chunks required by the predefined room (%d loaded, %d frames)" % [int(world.get_stats().get("loaded_chunks", 0)), frames])
-	_check(terrain_gen.sample_height(0, 0) == PredefinedRoom.PLATEAU_TOP_CELL and world.get_voxel(Vector3i(0, PredefinedRoom.PLATEAU_TOP_CELL, 0)) != 0 and world.get_voxel(Vector3i(0, PredefinedRoom.PLATEAU_TOP_CELL + 1, 0)) == 0, "spawn plateau is flattened by the game-layer terrain pass attached to the world")
-	var applied_room := PredefinedRoom.build(world, {})
-	_check(applied_room > 1500, "predefined room applies its voxel edits in one batch (%d edits)" % applied_room)
+	_check(room_ready, "world streams all chunks required by the spawn prefabs (%d loaded, %d frames)" % [int(world.get_stats().get("loaded_chunks", 0)), frames])
+	_check(terrain_gen.sample_height(0, -16) == 10 and world.get_voxel(Vector3i(0, 10, -16)) != 0 and world.get_voxel(Vector3i(0, 11, -16)) == 0, "spawn plateau is flattened by the game-layer terrain pass attached to the world")
+	var room_prefab := PrefabStore.load_file(spawn_prefab_path)
+	var room_blocks := ((room_prefab.get("data", {}) as Dictionary).get("blocks", []) as Array).size() if bool(room_prefab.get("ok", false)) else 0
+	_check(room_blocks > 1500 and world.get_voxel(Vector3i(-8, 11, 10)) == 8, "spawn_room prefab inserted at world origin is baked into streamed chunks (%d blocks)" % room_blocks)
 	_check(world.get_voxel(Vector3i(-8, 11, 10)) == 8, "great hall wall built from bricks")
 	_check(world.get_voxel(Vector3i(0, 18, 3)) == 0, "north doorway opening is air")
 	_check(world.get_voxel(Vector3i(-7, 14, 8)) == 12 and world.get_voxel_orientation(Vector3i(-7, 14, 8)) == 4, "mezzanine uses upside-down slab_planks")
@@ -214,14 +227,17 @@ func _run() -> void:
 	_check(world.get_voxel(Vector3i(-3, 18, 0)) == 14 and world.get_voxel_orientation(Vector3i(-3, 18, 0)) == 1, "corridor side window oriented through X")
 	_check(world.get_voxel(Vector3i(0, 22, -10)) != 0 and world.get_voxel(Vector3i(0, 23, -10)) == 0, "small room has a roof")
 	_check(world.get_voxel(Vector3i(0, 10, 23)) == 8, "paved path cell at spawn")
-	var room_chunks := PredefinedRoom.required_chunks()
-	var course_covered := true
-	for coord in PhysicsCourse.required_chunks():
-		if not room_chunks.has(coord):
+	var course_covered := not room_chunks.is_empty() and not course_chunks.is_empty()
+	for coord in room_chunks:
+		if not world.is_chunk_loaded(coord):
 			course_covered = false
-	_check(course_covered, "physics course fits inside the chunks streamed for the room")
-	var applied_course := PhysicsCourse.build(world, {})
-	_check(applied_course > 300, "physics course applies its voxel edits in one batch (%d edits)" % applied_course)
+	for coord in course_chunks:
+		if not world.is_chunk_loaded(coord):
+			course_covered = false
+	_check(course_covered, "physics_course prefab chunks stream alongside the spawn room")
+	var course_prefab := PrefabStore.load_file(course_prefab_path)
+	var course_blocks := ((course_prefab.get("data", {}) as Dictionary).get("blocks", []) as Array).size() if bool(course_prefab.get("ok", false)) else 0
+	_check(course_blocks > 300 and world.get_voxel(Vector3i(11, 11, 25)) == 21, "physics_course prefab inserted at world origin is baked into streamed chunks (%d blocks)" % course_blocks)
 	_check(world.get_voxel(Vector3i(10, 11, 27)) == 12 and world.get_voxel_orientation(Vector3i(10, 11, 27)) == 0 and world.get_voxel(Vector3i(14, 11, 27)) == 12, "course obstacle rows start with a 5-wide slab curb")
 	_check(world.get_voxel(Vector3i(11, 11, 25)) == 21 and world.get_voxel_orientation(Vector3i(11, 11, 25)) == 0 and world.get_voxel(Vector3i(14, 11, 25)) == 21, "course has a 5-wide stone muret row along X")
 	_check(world.get_voxel(Vector3i(12, 11, 23)) == 7 and world.get_voxel(Vector3i(10, 11, 23)) == 7 and world.get_voxel(Vector3i(12, 12, 23)) == 0, "course has a 5-wide 1-block-high planks step row")

@@ -10,6 +10,9 @@ const HOTBAR_REGISTRY_IDS := [8, 20, 21, 22, 23, 24, 15, 18, 17, 11]
 const HOTBAR_SHORT_NAMES := {8: "Brique", 20: "Mur pierre", 21: "Muret pierre", 22: "Mur bois", 23: "Muret bois", 24: "Escalier pierre", 15: "Escalier bois", 18: "Pente pierre", 17: "Pente bois", 11: "Dalle pierre"}
 const HOTBAR_PAGE_SIZE := 10
 const INTERACTION_DISTANCE := 6.5
+# Visual showcase props anchored to the spawn-room prefab layout (demo visuals only).
+const SHOWCASE_HALL_FLOOR_Y := 11.02
+const SHOWCASE_SMALL_FLOOR_Y := 17.02
 
 var pack: VoxelContentPack
 var snapshot: Dictionary = {}
@@ -58,7 +61,9 @@ var _net_server: VoxelServer
 var _server_launcher: VoxelServerLauncher
 var _world_generator: MiniVoxelWorldGenerator
 var _server_ready := false
-var _client_spawn: Vector3 = PredefinedRoom.SPAWN_POSITION
+var _spawn_position: Vector3 = Vector3.ZERO
+var _spawn_chunks_cache: Array = []
+var _client_spawn: Vector3 = Vector3.ZERO
 var _teleported_once := false
 var _join_host := "127.0.0.1"
 var _join_port := 7777
@@ -94,6 +99,7 @@ func _ready() -> void:
 	snapshot = pack.build_snapshot(true)
 	_pack_hash = VoxelContentPack.hash_directory(pack.pack_dir)
 	_player_name = "Joueur %d" % (randi() % 900 + 100)
+	_spawn_position = _resolve_spawn_position()
 
 	world = VoxelWorld.new()
 	world.name = "VoxelWorld"
@@ -108,7 +114,7 @@ func _ready() -> void:
 	player = CharacterBody3D.new()
 	player.name = "Player"
 	player.set_script(PlayerScript)
-	player.position = PredefinedRoom.SPAWN_POSITION
+	player.position = _spawn_position
 	add_child(player)
 	world.set_stream_target(player.get_path())
 
@@ -430,6 +436,8 @@ func _on_pack_saved(p_pack: VoxelContentPack) -> void:
 	if _is_dedicated:
 		return
 	if _session_mode == "host":
+		if _world_generator != null:
+			_world_generator.clear_column_cache()
 		world.set_registry(snapshot["registry"])
 		if _net_server != null:
 			_net_server.reset_journal()
@@ -481,7 +489,7 @@ func _spawn_showcase() -> void:
 		var sentinel := VoxelVisualEntity.new()
 		showcase_root.add_child(sentinel)
 		if sentinel.setup_from_snapshot(snapshot, MiniVoxelVisuals.ENTITY_GOLEM, showcase_mesh_cache):
-			sentinel.position = Vector3(3.6, PredefinedRoom.HALL_FLOOR_TOP + 0.02, 6.8)
+			sentinel.position = Vector3(3.6, SHOWCASE_HALL_FLOOR_Y, 6.8)
 			sentinel.rotation_degrees = Vector3(0.0, -28.0, 0.0)
 			if not sentinel.play_role("walk"):
 				sentinel.play_role("idle")
@@ -490,7 +498,7 @@ func _spawn_showcase() -> void:
 		var idle_sentinel := VoxelVisualEntity.new()
 		showcase_root.add_child(idle_sentinel)
 		if idle_sentinel.setup_from_snapshot(snapshot, MiniVoxelVisuals.ENTITY_GOLEM, showcase_mesh_cache):
-			idle_sentinel.position = Vector3(2.0, PredefinedRoom.SMALL_FLOOR_TOP + 0.02, -8.8)
+			idle_sentinel.position = Vector3(2.0, SHOWCASE_SMALL_FLOOR_Y, -8.8)
 			idle_sentinel.rotation_degrees = Vector3(0.0, 24.0, 0.0)
 			idle_sentinel.play_role("idle")
 		else:
@@ -498,7 +506,7 @@ func _spawn_showcase() -> void:
 		var guardian := VoxelVisualEntity.new()
 		showcase_root.add_child(guardian)
 		if guardian.setup_from_snapshot(snapshot, MiniVoxelVisuals.ENTITY_STATUE, showcase_mesh_cache):
-			guardian.position = Vector3(6.4, PredefinedRoom.HALL_FLOOR_TOP + 0.02, 13.6)
+			guardian.position = Vector3(6.4, SHOWCASE_HALL_FLOOR_Y, 13.6)
 			guardian.rotation_degrees = Vector3(0.0, 205.0, 0.0)
 		else:
 			guardian.queue_free()
@@ -506,8 +514,8 @@ func _spawn_showcase() -> void:
 	# Fallback when the game-layer visual definitions are absent (e.g. stripped pack).
 	var model: VoxelModel = models["golem"]
 	var entries := [
-		{"pos": Vector3(4.8, PredefinedRoom.HALL_FLOOR_TOP + 0.02, 6.8), "yaw": -28.0, "scale": 0.55, "anim": "walk"},
-		{"pos": Vector3(2.0, PredefinedRoom.SMALL_FLOOR_TOP + 0.02, -8.8), "yaw": 24.0, "scale": 0.5, "anim": "idle"},
+		{"pos": Vector3(4.8, SHOWCASE_HALL_FLOOR_Y, 6.8), "yaw": -28.0, "scale": 0.55, "anim": "walk"},
+		{"pos": Vector3(2.0, SHOWCASE_SMALL_FLOOR_Y, -8.8), "yaw": 24.0, "scale": 0.5, "anim": "idle"},
 	]
 	for entry in entries:
 		var pos: Vector3 = entry["pos"]
@@ -523,7 +531,7 @@ func _spawn_showcase() -> void:
 	if models.has("statue") and parts.has("anvil"):
 		var statue := VoxelModelInstance.new()
 		statue.setup(models["statue"], parts, animations, showcase_mesh_cache)
-		statue.position = Vector3(6.4, PredefinedRoom.HALL_FLOOR_TOP + 0.02, 13.6)
+		statue.position = Vector3(6.4, SHOWCASE_HALL_FLOOR_Y, 13.6)
 		statue.rotation_degrees = Vector3(0.0, 205.0, 0.0)
 		statue.scale = Vector3.ONE * 0.55
 		showcase_root.add_child(statue)
@@ -625,8 +633,39 @@ func _selected_voxel_id() -> int:
 	return 1
 
 
-func _room_chunks_loaded() -> bool:
-	for coord in PredefinedRoom.required_chunks():
+## Resolves the spawn marker of the spawn-room prefab placed at world origin.
+func _resolve_spawn_position() -> Vector3:
+	var loaded := PrefabRuntime.load_prefab(MiniVoxelWorldGenerator.SPAWN_PREFAB_ID, MiniVoxelWorldGenerator.PREFAB_DIR)
+	if not bool(loaded.get("ok", false)):
+		push_warning("spawn prefab introuvable : %s" % str(loaded.get("error", "")))
+		return Vector3.ZERO
+	var built := PrefabRuntime.build_prefab(loaded.get("data", {}) as Dictionary, Vector3i.ZERO, 0)
+	var marker := PrefabRuntime.find_marker(built.get("markers", []) as Array, MiniVoxelWorldGenerator.SPAWN_MARKER_TAG)
+	var pos = marker.get("position", Vector3.ZERO)
+	return pos if pos is Vector3 else Vector3.ZERO
+
+
+## Waits for every chunk intersecting the spawn prefabs inserted at world origin.
+func _spawn_chunks_loaded() -> bool:
+	if world == null:
+		return false
+	if _spawn_chunks_cache.is_empty():
+		var chunk_size := world.get_chunk_size()
+		var seen: Dictionary = {}
+		for prefab_id in MiniVoxelWorldGenerator.SPAWNED_PREFABS:
+			var loaded := PrefabRuntime.load_prefab(str(prefab_id), MiniVoxelWorldGenerator.PREFAB_DIR)
+			if not bool(loaded.get("ok", false)):
+				continue
+			var built := PrefabRuntime.build_prefab(loaded.get("data", {}) as Dictionary, Vector3i.ZERO, 0)
+			for edit_variant in built.get("edits", []):
+				if not (edit_variant is Dictionary):
+					continue
+				var cell: Vector3i = (edit_variant as Dictionary).get("cell", Vector3i.ZERO)
+				seen[Vector3i(floori(float(cell.x) / float(chunk_size)), floori(float(cell.y) / float(chunk_size)), floori(float(cell.z) / float(chunk_size)))] = true
+		_spawn_chunks_cache = seen.keys()
+	if _spawn_chunks_cache.is_empty():
+		return false
+	for coord in _spawn_chunks_cache:
 		if not world.is_chunk_loaded(coord):
 			return false
 	return true
@@ -653,9 +692,9 @@ func _process(delta: float) -> void:
 		if _session_mode == "host":
 			if _host_refresh_delay > 0:
 				_host_refresh_delay -= 1
-			elif not _structure_built and _room_chunks_loaded():
+			elif not _structure_built and _spawn_chunks_loaded():
 				_server_build_structure()
-		elif not _structure_built and _server_ready and _room_chunks_loaded():
+		elif not _structure_built and _server_ready and _spawn_chunks_loaded():
 			_structure_built = true
 			if not _teleported_once:
 				player.teleport(_client_spawn)
@@ -860,9 +899,10 @@ func _run_dedicated() -> void:
 	MiniVoxelVisuals.install(pack)
 	snapshot = pack.build_snapshot(true)
 	_pack_hash = VoxelContentPack.hash_directory(pack.pack_dir)
+	_spawn_position = _resolve_spawn_position()
 	var load_slot := VoxelServerLauncher.get_arg(_cli_args, "--load-save", "")
 	var save_data: Dictionary = {}
-	var spawn := PredefinedRoom.SPAWN_POSITION
+	var spawn := _spawn_position
 	if load_slot != "":
 		save_data = VoxelSaveStore.read_slot(load_slot)
 		if not VoxelSaveStore.is_compatible(save_data, _pack_hash):
@@ -870,7 +910,7 @@ func _run_dedicated() -> void:
 			get_tree().quit(3)
 			return
 		var saved_player: Dictionary = VoxelSaveStore.decode_player(save_data.get("player", {}))
-		var saved_pos = saved_player.get("position", PredefinedRoom.SPAWN_POSITION)
+		var saved_pos = saved_player.get("position", _spawn_position)
 		if saved_pos is Vector3:
 			spawn = saved_pos
 	world = VoxelWorld.new()
@@ -939,7 +979,7 @@ func _process_dedicated() -> void:
 			_net_server.stop()
 		get_tree().quit(0)
 		return
-	if not _structure_built and world != null and _room_chunks_loaded():
+	if not _structure_built and world != null and _spawn_chunks_loaded():
 		_server_build_structure()
 	if _structure_built and not _ready_file_written:
 		_ready_file_written = true
@@ -955,7 +995,7 @@ func _on_server_client_message(peer_id: int, kind: String, data: Variant) -> voi
 			slot = VoxelSaveStore.sanitize_slot(str(data["slot"]))
 		var primary := _net_server.get_player(peer_id)
 		if primary.is_empty():
-			primary = VoxelSaveStore.decode_player(VoxelSaveStore.read_slot(_load_slot).get("player", {})) if _load_slot != "" else {"name": "Joueur", "position": PredefinedRoom.SPAWN_POSITION}
+			primary = VoxelSaveStore.decode_player(VoxelSaveStore.read_slot(_load_slot).get("player", {})) if _load_slot != "" else {"name": "Joueur", "position": _spawn_position}
 		# The save request carries the requester's current state snapshot (position can be
 		# fresher than the last unreliable movement packet); merge it into the server record.
 		if data is Dictionary and data.get("player") is Dictionary:
@@ -964,7 +1004,7 @@ func _on_server_client_message(peer_id: int, kind: String, data: Variant) -> voi
 				if snapshot.has(key):
 					primary[key] = snapshot[key]
 			if not (primary.get("position") is Vector3):
-				primary["position"] = PredefinedRoom.SPAWN_POSITION
+				primary["position"] = _spawn_position
 		var result := _write_authoritative_save(slot, primary, {"structure_built": _structure_built})
 		print("[voxel-server] save '%s' requested by peer %d: %s edits, player %s at %s" % [slot, peer_id, str(result.get("edits", 0)), str(primary.get("name", "?")), str(primary.get("position", "?"))])
 		_net_server.broadcast_event("save_result", {"ok": bool(result.get("ok", false)), "slot": slot, "error": str(result.get("error", "")), "edits": int(result.get("edits", 0))}, 0)
@@ -989,9 +1029,9 @@ func _server_build_structure() -> bool:
 	_server_ready = true
 	print("[spawn] generator prefab chunks ready near spawn (room + physics course + trees/rocks)")
 	if _net_server != null:
-		_net_server.mark_game_ready({"room": true, "course": true, "pack_hash": _pack_hash, "spawn": PredefinedRoom.SPAWN_POSITION})
+		_net_server.mark_game_ready({"room": true, "course": true, "pack_hash": _pack_hash, "spawn": _spawn_position})
 	if not _is_dedicated and player != null:
-		player.teleport(PredefinedRoom.SPAWN_POSITION)
+		player.teleport(_spawn_position)
 		player.velocity = Vector3.ZERO
 		_spawn_ready = true
 		_teleported_once = true
@@ -1017,7 +1057,8 @@ func _reset_session_state() -> void:
 	_server_ready = false
 	_teleported_once = false
 	_host_refresh_delay = 0
-	_client_spawn = PredefinedRoom.SPAWN_POSITION
+	_spawn_chunks_cache.clear()
+	_client_spawn = _spawn_position
 	_player_state_timer = 0.0
 	_clear_remote_proxies()
 	if player != null:
@@ -1059,7 +1100,7 @@ func _start_solo(slot: String = "") -> void:
 	world.clear_stream_observers()
 	world.reload_content()
 	world.set_stream_target(player.get_path())
-	player.teleport(PredefinedRoom.SPAWN_POSITION)
+	player.teleport(_spawn_position)
 	_reset_session_state()
 	_show_toast("Chargement de la sauvegarde « %s »…" % slot if slot != "" else "Démarrage du serveur local (multijoueur caché)…")
 	if _server_launcher == null:
@@ -1104,7 +1145,7 @@ func _connect_client(host: String, port: int) -> void:
 	world.set_registry(snapshot["registry"])
 	world.reload_content()
 	world.set_stream_target(player.get_path())
-	player.teleport(PredefinedRoom.SPAWN_POSITION)
+	player.teleport(_spawn_position)
 	_reset_session_state()
 	_net_client.world = world
 	_net_client.pack_hash = _pack_hash
@@ -1114,7 +1155,7 @@ func _connect_client(host: String, port: int) -> void:
 	var started: bool = _net_client.start(host, port, {
 		"pack_hash": _pack_hash,
 		"name": _player_name,
-		"join_data": {"position": PredefinedRoom.SPAWN_POSITION, "yaw": 0.0, "world_id": _join_world_id},
+		"join_data": {"position": _spawn_position, "yaw": 0.0, "world_id": _join_world_id},
 	})
 	if not started:
 		_show_session_error("connexion impossible à %s:%d" % [host, port])
@@ -1132,7 +1173,7 @@ func _start_host(port: int) -> void:
 	_world_generator.attach(world)
 	world.reload_content()
 	world.set_stream_target(player.get_path())
-	player.teleport(PredefinedRoom.SPAWN_POSITION)
+	player.teleport(_spawn_position)
 	_reset_session_state()
 	# World reload happens on its next _process; wait two frames so the generator/streaming
 	# starts on the freshly loaded registry before checking spawn prefab chunks.
@@ -1148,13 +1189,13 @@ func _start_host(port: int) -> void:
 		_net_server.message_received.connect(_on_server_client_message)
 	_net_server.world = world
 	_net_server.pack_hash = _pack_hash
-	_net_server.default_spawn = PredefinedRoom.SPAWN_POSITION
+	_net_server.default_spawn = _spawn_position
 	_net_server.server_name = "%s — partie hébergée" % _player_name
 	var started: bool = _net_server.start(port, {"pack_hash": _pack_hash, "chunks_per_tick": 4, "allow_remote_interest": true})
 	if not started:
 		_show_session_error("port UDP %d indisponible pour l'hébergement" % port)
 		return
-	_net_server.register_host(_player_name, {"name": _player_name, "position": PredefinedRoom.SPAWN_POSITION, "yaw": 0.0, "third_person": false})
+	_net_server.register_host(_player_name, {"name": _player_name, "position": _spawn_position, "yaw": 0.0, "third_person": false})
 	_show_toast("Serveur hébergé sur le port %d · en attente de joueurs" % port)
 
 
