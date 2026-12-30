@@ -1,0 +1,89 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include <godot_cpp/variant/vector2.hpp>
+#include <godot_cpp/variant/vector3.hpp>
+
+namespace vx
+{
+	using godot::Vector2;
+	using godot::Vector3;
+
+	struct CsgPlane
+	{
+		Vector3 normal{0.0f, 1.0f, 0.0f};
+		float w = 0.0f;
+
+		[[nodiscard]] float distance(const Vector3 &point) const noexcept
+		{
+			return normal.dot(point) - w;
+		}
+		void flip() noexcept
+		{
+			normal = -normal;
+			w = -w;
+		}
+	};
+
+	struct CsgVertex
+	{
+		Vector3 position{};
+		Vector2 uv{};
+	};
+
+	struct CsgPolygon
+	{
+		std::vector<CsgVertex> vertices;
+		CsgPlane plane;
+		std::string slot;
+	};
+
+	[[nodiscard]] Vector3 csg_polygon_normal(const std::vector<CsgVertex> &vertices);
+	[[nodiscard]] float csg_polygon_area(const std::vector<CsgVertex> &vertices);
+	[[nodiscard]] std::vector<CsgPolygon> csg_make_box(
+		const Vector3 &minimum,
+		const Vector3 &maximum,
+		const std::string &side_slot = "side",
+		const std::string &top_slot = "top",
+		const std::string &bottom_slot = "bottom");
+	// Closed prism starting on the profile plane. depth > 0 extrudes along the
+	// face normal, depth < 0 extrudes against it (pocket / hole cutter).
+	[[nodiscard]] std::vector<CsgPolygon> csg_make_prism(
+		const std::vector<Vector3> &profile,
+		const Vector3 &plane_normal,
+		float depth,
+		const std::string &slot);
+	[[nodiscard]] std::vector<CsgPolygon> csg_union(
+		const std::vector<CsgPolygon> &a,
+		const std::vector<CsgPolygon> &b);
+	[[nodiscard]] std::vector<CsgPolygon> csg_subtract(
+		const std::vector<CsgPolygon> &a,
+		const std::vector<CsgPolygon> &b);
+	[[nodiscard]] std::vector<CsgPolygon> csg_cleanup(const std::vector<CsgPolygon> &polygons);
+	[[nodiscard]] bool csg_is_full_unit_cube(const std::vector<CsgPolygon> &polygons, float epsilon = 1.0e-3f);
+
+	struct CsgShell
+	{
+		bool outer = true;
+		double signed_volume = 0.0;
+		double area = 0.0;
+		int polygon_count = 0;
+	};
+
+	struct CsgShapeAnalysis
+	{
+		std::vector<CsgShell> shells;
+		double material_volume = 0.0;
+		int polygon_count = 0;
+		int triangle_count = 0;
+		bool closed = true;
+		int outer_shells = 0;
+		int inner_shells = 0;
+	};
+
+	[[nodiscard]] CsgShapeAnalysis csg_analyze_shape(const std::vector<CsgPolygon> &polygons);
+	[[nodiscard]] bool csg_point_inside(const std::vector<CsgPolygon> &polygons, const Vector3 &point);
+}

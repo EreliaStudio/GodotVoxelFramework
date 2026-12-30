@@ -1,0 +1,18 @@
+{
+  "fallback_color": [
+    0.479999989271164,
+    0.349999994039536,
+    0.219999998807907,
+    1.0
+  ],
+  "id": "post_wood",
+  "name": "Poteau en bois",
+  "registry_id": 13.0,
+  "shape": "post",
+  "slot_sprites": {
+    "bottom": 5.0,
+    "cut": 4.0,
+    "side": 4.0,
+    "top": 5.0
+  }
+}

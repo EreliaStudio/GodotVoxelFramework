@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Full headless validation: build, import, contract tests, starter pack validation.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+GODOT="${GODOT:-godot}"
+LOG_DIR="${LOG_DIR:-/tmp/opencode}"
+mkdir -p "$LOG_DIR"
+
+if [[ ! -x "$GODOT" ]] && ! command -v "$GODOT" >/dev/null 2>&1; then
+  echo "Godot binary not found. Set GODOT=/path/to/godot." >&2
+  exit 2
+fi
+
+"$ROOT/scripts/build.sh"
+
+echo "== Import project resources (first run may abort once: known Godot 4.8 headless quirk)"
+if ! "$GODOT" --headless --path "$ROOT" --import > "$LOG_DIR/vf_import.log" 2>&1; then
+  timeout 90 "$GODOT" --headless --path "$ROOT" --import > "$LOG_DIR/vf_import.log" 2>&1 || true
+fi
+grep -nE "SCRIPT ERROR|Parse Error" "$LOG_DIR/vf_import.log" && { echo "Import reported script errors." >&2; exit 1; } || true
+
+echo "== Headless contract tests"
+"$GODOT" --headless --path "$ROOT" -s tests/tests.gd > "$LOG_DIR/vf_tests.log" 2>&1 || {
+  grep -nE "FAIL|SCRIPT ERROR|ERROR:" -A3 "$LOG_DIR/vf_tests.log" | head -60 >&2
+  exit 1
+}
+grep -E "\[test\] (RESULT|PASS|FAIL)" "$LOG_DIR/vf_tests.log"
+
+echo "== Starter pack validation"
+"$GODOT" --headless --path "$ROOT" -s tools/validate.gd > "$LOG_DIR/vf_validate.log" 2>&1 || {
+  cat "$LOG_DIR/vf_validate.log" >&2
+  exit 1
+}
+sed -n '/^{/,$p' "$LOG_DIR/vf_validate.log"
+
+echo "All checks passed."
