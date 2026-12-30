@@ -21,6 +21,9 @@ var prefer_generate_alias: bool = false
 var generated_chunks: int = 0
 var last_stats: Dictionary = {}
 var total_generation_ms: float = 0.0
+## Shared prefab placement cache: passes call `context.place_prefab()`; placements larger
+## than a chunk are split into chunk buckets and very large ones are spilled/lazy-cached.
+var prefab_buffer: VoxelPrefabBuffer = VoxelPrefabBuffer.new()
 
 var _attached: bool = false
 
@@ -85,8 +88,39 @@ func clear_passes() -> void:
 	passes_changed.emit()
 
 
+func clear_prefab_buffer() -> void:
+	prefab_buffer.clear()
+
+
 func count_passes() -> int:
 	return passes.size()
+
+
+## Highest terrain surface from the last enabled pass that provides height, falling back to
+## the attached world's native terrain profile. Used by `VoxelGenerationContext.height_at()`.
+func sample_height(world_x: int, world_z: int) -> int:
+	var effective_seed := _effective_seed()
+	for i in range(passes.size() - 1, -1, -1):
+		var generation_pass := passes[i]
+		if generation_pass != null and generation_pass.enabled and generation_pass.provides_height:
+			return generation_pass.sample_height(world_x, world_z, effective_seed)
+	if world != null:
+		return world.get_terrain_height_at(world_x, world_z)
+	return 0
+
+
+## Registers a prefab placement in the shared buffer and applies its bucket for `context`'s
+## chunk. Passes normally call `context.place_prefab(...)` instead.
+func stamp_prefab(context: VoxelGenerationContext, prefab: Dictionary, origin: Vector3i = Vector3i.ZERO, turns: int = 0, options: Dictionary = {}) -> int:
+	if context == null or prefab.is_empty():
+		return 0
+	if prefab_buffer.chunk_size != context.size:
+		prefab_buffer.clear()
+		prefab_buffer.chunk_size = context.size
+	var key := prefab_buffer.place(prefab, origin, turns, options)
+	if key == "":
+		return 0
+	return prefab_buffer.apply_chunk(context, key, context.coord, options)
 
 
 func get_pass_names() -> Array:
@@ -121,6 +155,9 @@ func _effective_seed() -> int:
 ## voxel_count, pass_timings, pass_count}`. Does not require an attached world.
 func generate_chunk(coord: Vector3i) -> Dictionary:
 	var size := maxi(8, _effective_chunk_size())
+	if prefab_buffer.chunk_size != size:
+		prefab_buffer.clear()
+		prefab_buffer.chunk_size = size
 	var context := VoxelGenerationContext.new(coord, size, _effective_seed(), world, self)
 	var started := Time.get_ticks_usec()
 	var timings: Array = []
@@ -137,7 +174,7 @@ func generate_chunk(coord: Vector3i) -> Dictionary:
 		executed += 1
 	var elapsed_ms := float(Time.get_ticks_usec() - started) / 1000.0
 	total_generation_ms += elapsed_ms
-	last_stats = {"coord": coord, "size": size, "seed": context.seed, "pass_count": executed, "pass_timings": timings, "generation_ms": elapsed_ms}
+	last_stats = {"coord": coord, "size": size, "seed": context.seed, "pass_count": executed, "pass_timings": timings, "generation_ms": elapsed_ms, "prefab_stats": prefab_buffer.stats()}
 	var result := {
 		"coord": coord,
 		"size": Vector3i(size, size, size),
@@ -175,6 +212,7 @@ func attach(p_world: VoxelWorld) -> void:
 		world.chunk_requested.disconnect(_on_chunk_requested)
 	world = p_world
 	world.set_remote_source(true)
+	prefab_buffer.clear()
 	if not world.chunk_requested.is_connected(_on_chunk_requested):
 		world.chunk_requested.connect(_on_chunk_requested)
 	_attached = true
@@ -206,4 +244,4 @@ func describe() -> Dictionary:
 	for generation_pass in passes:
 		if generation_pass != null:
 			pass_descriptions.append(generation_pass.describe())
-	return {"passes": pass_descriptions, "attached": is_attached(), "generated_chunks": generated_chunks, "last_stats": last_stats}
+	return {"passes": pass_descriptions, "attached": is_attached(), "generated_chunks": generated_chunks, "last_stats": last_stats, "prefab_buffer": prefab_buffer.stats()}

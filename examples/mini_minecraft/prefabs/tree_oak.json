@@ -1,0 +1,598 @@
+{
+  "format": 1,
+  "id": "tree_oak",
+  "name": "Tree Oak",
+  "blocks": [
+    {
+      "pos": [
+        -2,
+        3,
+        -1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        -2,
+        3,
+        0
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        -2,
+        3,
+        1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        -2,
+        4,
+        -1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        -2,
+        4,
+        0
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        -2,
+        4,
+        1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        -1,
+        3,
+        -2
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        -1,
+        3,
+        -1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        -1,
+        3,
+        0
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        -1,
+        3,
+        1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        -1,
+        3,
+        2
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        -1,
+        4,
+        -2
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        -1,
+        4,
+        -1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        -1,
+        4,
+        0
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        -1,
+        4,
+        1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        -1,
+        4,
+        2
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        -1,
+        5,
+        -1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        -1,
+        5,
+        0
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        -1,
+        5,
+        1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        -1,
+        6,
+        0
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "id": 4,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        0,
+        1,
+        0
+      ],
+      "id": 4,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        0,
+        2,
+        0
+      ],
+      "id": 4,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        0,
+        3,
+        -2
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        0,
+        3,
+        -1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        0,
+        3,
+        0
+      ],
+      "id": 4,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        0,
+        3,
+        1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        0,
+        3,
+        2
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        0,
+        4,
+        -2
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        0,
+        4,
+        -1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        0,
+        4,
+        0
+      ],
+      "id": 4,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        0,
+        4,
+        1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        0,
+        4,
+        2
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        0,
+        5,
+        -1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        0,
+        5,
+        0
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        0,
+        5,
+        1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        0,
+        6,
+        -1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        0,
+        6,
+        0
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        0,
+        6,
+        1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        1,
+        3,
+        -2
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        1,
+        3,
+        -1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        1,
+        3,
+        0
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        1,
+        3,
+        1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        1,
+        3,
+        2
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        1,
+        4,
+        -2
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        1,
+        4,
+        -1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        1,
+        4,
+        0
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        1,
+        4,
+        1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        1,
+        4,
+        2
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        1,
+        5,
+        -1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        1,
+        5,
+        0
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        1,
+        5,
+        1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        1,
+        6,
+        0
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        2,
+        3,
+        -1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        2,
+        3,
+        0
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        2,
+        3,
+        1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        2,
+        4,
+        -1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        2,
+        4,
+        0
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    },
+    {
+      "pos": [
+        2,
+        4,
+        1
+      ],
+      "id": 5,
+      "turns": 0,
+      "flip": false
+    }
+  ],
+  "markers": []
+}

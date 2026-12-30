@@ -1,9 +1,10 @@
 # Architecture
 
 The framework is one Godot addon (`addons/voxel_framework`) made of a C++23 GDExtension and a
-runtime GDScript layer. The demo game (`game/`) depends on the addon only through its public
-classes and the data-only content pack. Game-specific demo content (predefined room, physics
-course, player) lives in `game/` and uses the same core classes and pack data; reusable tools
+runtime GDScript layer. The example game (`examples/mini_minecraft/`) depends on the addon
+only through its public classes and the data-only content pack. Game-specific demo content
+(spawn room/course prefab JSON, generator pipeline, player) lives in
+`examples/mini_minecraft/` and uses the same core classes and pack data; reusable tools
 (Voxel Studio, content creator, prefab editor) ship with the addon runtime.
 
 ## Layers
@@ -36,7 +37,7 @@ VoxelStudio (runtime/studio) ──► VoxelCreator (content document)
 | `VoxelModel` | Editable model description: array of node dictionaries `{name, part_id, parent, slot, position, rotation, scale}` with validation. |
 | `VoxelAnimation` | Reusable clip: duration, loop, tracks `{target: rotation|translation|scale, node, slot, keys}` with keyframe validation. |
 | `VoxelWorld` | 3D chunk grid (`16³` default, 8–32), worker pool (`worker_threads`, 1–4) for terrain generation (`seed`, configurable `terrain_profile`: height octaves, layer ids/depth, trees, plateau) and occlusion meshing from immutable snapshots, multi-observer streaming (local target — can be disabled with `local_observer_enabled` for dedicated servers — + extra networked-player observers with radii/priority/hysteresis), `MeshInstance3D` + `StaticBody3D` per chunk, DDA voxel raycast, `set_voxel` / `set_voxel_oriented` / `apply_voxel_edits` with neighbour-aware synchronous remesh plus normalised `edits_applied(edits)` signal, remote chunk source (`chunk_requested` / `export_chunk_volume` / `supply_chunk_volume`), native `generate_chunk_volume(coord)` helper, stats and `get_chunk_info`. |
-| `VoxelGenerator` + passes (`runtime/generator/`) | Ordered pass pipeline on a shared `VoxelGenerationContext` (ids/orientations, deterministic hash/noise, box/world helpers, per-pass timings): `VoxelBaseTerrainPass`, `VoxelEmptyChunkPass`, `VoxelCavesPass`, `VoxelOreVeinsPass`, `VoxelReplacePass`, `VoxelPrefabScatterPass`, callable/custom passes. `attach(world)` feeds the world's remote-source sink synchronously; clients never run it. Demo pipeline in `examples/mini_minecraft/mini_world_generator.gd`. See [GENERATION.md](GENERATION.md). |
+| `VoxelGenerator` + passes (`runtime/generator/`) | Ordered pass pipeline on a shared `VoxelGenerationContext` (ids/orientations, deterministic hash/noise, box/world helpers, `height_at`, `place_prefab`, per-pass timings): `VoxelNoiseTerrainPass` (Perlin etc. height field + layers + flat regions, `provides_height`/`sample_height`), `VoxelPrefabPlacementPass`, `VoxelPrefabScatterPass`, `VoxelBaseTerrainPass`, `VoxelEmptyChunkPass`, `VoxelCavesPass`, `VoxelOreVeinsPass`, `VoxelReplacePass`, callable/custom passes, plus `VoxelPrefabBuffer` (prefabs larger than a chunk split into per-chunk buckets; spilled/lazy buckets and bounded caches). `attach(world)` feeds the world's remote-source sink synchronously; clients never run it. Demo pipeline in `examples/mini_minecraft/mini_world_generator.gd`. See [GENERATION.md](GENERATION.md). |
 | Multiplayer (`runtime/net/`) | `VoxelNetworkChannel` at `/root/VoxelNetworkChannel` (reliable + unreliable-ordered RPC relays), `VoxelServer` (pack hash handshake, peer table, per-player observers, throttled chunk requests, edit intent validation + journal + revision broadcasts, player states, events, game-ready, save journal export/import), `VoxelClient` (remote-source world, chunk requests/supply, buffered edit replay, remote player observers), `VoxelServerLauncher` (hidden local dedicated process + ready-file), `VoxelRemotePlayerProxy`. Solo = hidden `--voxel-server` child on loopback; listen host keeps local observer 0 + host player id 1; dedicated sets `local_observer_enabled=false` + anchor/peer observers. See [MULTIPLAYER.md](MULTIPLAYER.md). |
 | Visual entities (`runtime/visual/`) | `VoxelVisualKit` registers the generic data-only `entity` content type + Studio page **Entités** with a 3D preview. `VoxelVisualEntity` builds pure visual entities from shared models, maps roles (idle/walk/run/attack/hurt/death) to animations, picks movement roles via velocity thresholds and exposes `_on_definition_applied` for gameplay subclasses. No gameplay rules and no attached effects. Visual effects are not part of the framework right now; future design notes (static/mobile, child effects, textures/shaders) live in [VISUAL_CONTENT.md](VISUAL_CONTENT.md). |
 | Saves (`runtime/save/voxel_save_store.gd`) | JSON slots in `user://saves`: world config/terrain profile, encoded primary player, authoritative edit journal, metadata, compatibility by format + pack hash; capture/read/list/delete; paired with `VoxelServer.export/import_journal_edits`. Dedicated/host `save_game` messages and `--load-save` hidden server. See [PROJECT_SKELETON.md](PROJECT_SKELETON.md). |
@@ -142,17 +143,21 @@ Sparkle shapes.
 slots), environment, lights, `VoxelWorld` (seed 2026, remote source for clients, demo pass
 generator for authoritative servers), a `CharacterBody3D` player
 (`player.gd`), HUD/hotbar (10 slots, keys `1`–`0`), pause menu and the reusable Voxel Studio.
-The generator flattens a spawn plateau (`world.cpp` constants, kept in sync
-with `examples/mini_minecraft/predefined_room.gd`). Once the chunks covering the structures are streamed, `main.gd`
-builds the predefined room and the physics course in batches (`apply_voxel_edits`):
+`MiniVoxelWorldGenerator` runs the generic pass pipeline: a Perlin height pass with a flat
+spawn plateau, a prefab placement pass for the spawn room + physics course, and prefab tree/rock
+scatter passes. The spawn room and physics course are data-only JSON prefabs in
+`examples/mini_minecraft/prefabs/` (`predefined_room.gd` / `physics_course.gd` expose their
+bounds/constants and a direct-apply test helper); the authoritative server only waits for the
+spawn chunks to be resident, then marks the game ready — no structure edits are applied or
+journaled. The prefabs lay out:
 
-- **Predefined room** (`predefined_room.gd`): large open-air hall with brick walls/windows,
+- **Spawn room prefab** (`prefabs/spawn_room.json`, with `spawn` marker): large open-air hall with brick walls/windows,
   inverted-slab mezzanine with slab curbs and posts reached by a slope ramp, 4-wide
   `stairs_planks` grand staircase to a landing and upper door, covered corridor with windows,
   and a smaller raised covered room. Showcase `VoxelModelInstance`s (walking/idle golems,
   statue) stand inside the rooms.
-- **Physics course** (`physics_course.gd`, cells `x[10..14]`, `z[4..28]`, entirely inside the
-  room chunk range): obstacle rows crossed from the `z=28` connector — `slab_planks` curb
+- **Physics course prefab** (`prefabs/physics_course.json`, cells `x[10..14]`, `z[4..28]`,
+  entirely inside the room chunk range): obstacle rows crossed from the `z=28` connector — `slab_planks` curb
   (0.5, stepped over), `muret_stone` (0.75, blocks walking, jumpable), `planks` block step (1.0,
   jump required), 2-high `wall_stone` row with a 2-wide doorway — then a 4-block platform
   (`top y=15`, cells `z[12..15]`) reached by 2-wide `stairs_stone` (`x[11..12]`) or a 2-wide
@@ -176,9 +181,9 @@ builds the predefined room and the physics course in batches (`apply_voxel_edits
   state; on `closed` it restores the HUD/player/camera. There is no console: prefabs are edited
   and saved through the studio UI only.
 
-Saving from the content document reloads the registry, restarts chunk streaming, rebuilds the
-room, the physics course and showcase models, refreshes the hotbar and updates every open prefab
-document's registry/inventory/hotbar; the pack save emits `pack_saved` to the host and updates
+Saving from the content document reloads the registry, restarts chunk streaming (the generator
+regenerates the prefab world deterministically), refreshes the showcase models/hotbar and updates
+every open prefab document's registry/inventory/hotbar; the pack save emits `pack_saved` to the host and updates
 the open-files tab titles. `R` / `F` adjust the playful placement orientation; placing uses
 `world.set_voxel_oriented`.
 
@@ -255,9 +260,13 @@ workers, frees chunk nodes, clears snapshots/cache and restarts with the new reg
 Prefab editors remain on the main thread (interactive edits rebuild MultiMeshes
 synchronously). `VoxelGenerator.attach(world)` switches the world to remote-source streaming:
 wanted chunks are generated synchronously on the server's main thread by the pass pipeline
-(native C++ base pass + GDScript passes) and supplied through `supply_chunk_volume`; clients
-only mesh received volumes. Remesh/boundary jobs still use the worker pool. Saves replay
-authoritative journal edits on top of freshly generated chunks via `chunk_loaded`.
+(Perlin height pass + prefab placement/scatter passes, or native C++ base pass + GDScript
+passes) and supplied through `supply_chunk_volume`; clients only mesh received volumes.
+Prefabs larger than a chunk are expanded once in `VoxelPrefabBuffer` and split into per-chunk
+buckets (very large ones are spilled and lazily cached, evicted deterministically when the
+cache is full). Remesh/boundary jobs still use the worker pool. Saves replay authoritative
+journal edits (player edits) on top of freshly generated chunks via `chunk_loaded`; generated
+prefabs are regenerated deterministically instead of being journaled.
 
 ## Testing
 
@@ -266,7 +275,7 @@ wall/muret shapes, CSG part bakes/textures, animation sampling, pack hash/zip an
 version upgrade, a live `VoxelWorld` streaming test with room/course geometry,
 edit/raycast/orientation/determinism, scripted interactions with every creator page, and the
 prefab store/stage/creator (grid, raycast, markers, R/T orientation, inventory, save/load).
-`tests/walk_test.gd` runs 23 physics integration checks: room ramp/stairs/corridor, course
+`tests/walk_test.gd` runs 23 physics integration checks on the prefab layout: room ramp/stairs/corridor, course
 walls, doorways, slab step-up, muret blocking and jump, planks step jump, 2-high wall, stone
 stairs, slope ramp, platform drop/landing, and FPS/TPS camera arm length, wall pull-in and body
 visibility. `tests/studio_test.gd` drives the real game scene (59 checks: main menu skeleton,
@@ -283,8 +292,7 @@ and `VoxelCreatorPage` lifecycle, `VoxelCreatorSchemaPage` field types/CRUD/sign
 custom page registration and the demo "Biomes" page; `tests/shared_foundation_test.gd` (46
 checks) covers the Erelia/Vaylora shared base (two-game pack/model/animation sharing, model
 cache and snapshot spawning, prefab runtime transforms/placement/markers, configurable terrain
-profile); `tests/visual_test.gd` (44 checks) covers the generic visual entity catalogue/pages/previews; `tests/generator_test.gd` (49 checks) covers the pass pipeline (context, passes,
-cross-chunk prefab scatter, attached streaming, demo pipeline); `tests/multiplayer_test.gd` (44
+profile); `tests/visual_test.gd` (44 checks) covers the generic visual entity catalogue/pages/previews; `tests/generator_test.gd` (69 checks) covers the pass pipeline (context, passes, prefab buffer buckets/spill/eviction, prefab placement, Perlin height pass/height provider, cross-chunk prefab scatter, attached streaming, demo pipeline); `tests/multiplayer_test.gd` (44
 checks) runs real ENet dedicated/listen-server integration with two client subprocesses;
 `tests/save_load_test.gd` (45 checks) covers save slots, journal replay, the full demo solo
 save→load→menu flow and a player-hosted main + client subprocess (replication, proxies, host

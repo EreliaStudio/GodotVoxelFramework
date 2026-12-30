@@ -2,6 +2,50 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.13.0] — 2026-12-30
+
+Generic world generation: prefab buffer for prefabs larger than a chunk, Perlin height pass,
+prefab placement, and a data-only prefab mini-game pipeline.
+
+### Added
+
+- `VoxelPrefabBuffer` (`runtime/generator/voxel_prefab_buffer.gd`): shared per-generator
+  prefab placement cache. A prefab is expanded once with `PrefabRuntime.build_prefab` and split
+  into per-chunk buckets; `apply_chunk()` writes only the cells overlapping the requested chunk,
+  so prefabs larger than a chunk stay seam-free. Very large prefabs (`spill_chunk_threshold` /
+  `spill_block_threshold`) are marked spilled and build buckets lazily; bucket and placement
+  FIFO caches are bounded (`max_cached_buckets`, `max_placements`) and evicted buckets are
+  recomputed deterministically. `stats()` exposes placements/buckets/overflow/spill/evictions.
+- `VoxelGenerationPass.provides_height` + `sample_height()`, `VoxelGenerator.sample_height()`,
+  `VoxelGenerationContext.height_at(wx, wz)` and `context.place_prefab(...)`: generic height
+  provider and prefab placement hooks for passes (world fallback supported).
+- `VoxelNoiseTerrainPass`: generic 2D `FastNoiseLite` terrain pass (Perlin by default) with
+  surface/subsurface/fill layers, height bounds and `flat_regions` (rectangles with smooth
+  `blend`) exposing its height field to later passes.
+- `VoxelPrefabPlacementPass`: explicit ordered prefab placements (inline data or prefab files,
+  origin/turns, optional `snap_to_surface`, `skip_existing`), using the shared prefab buffer.
+- `VoxelPrefabScatterPass`: unbounded default scatter region, `exclusion_regions`, placement on
+  `context.height_at()` from height-providing passes, shared prefab buffer caching.
+- Example data-only prefabs `examples/mini_minecraft/prefabs/`: `spawn_room.json` (with `spawn`
+  marker), `physics_course.json`, `tree_oak.json`, `rock.json`.
+- `tests/generator_test.gd`: +20 assertions (69 total) covering prefab buffer buckets/cache/
+  skip_existing/spill/eviction, placement pass, Perlin height pass/flat regions/seams/height
+  provider, scatter height + exclusion and the new demo pipeline.
+
+### Changed
+
+- `MiniVoxelWorldGenerator` is now only configuration + data: `height` (Perlin + flat spawn
+  plateau) → `spawn_prefabs` (spawn room + physics course prefabs) → `trees` / `rocks` prefab
+  scatter passes. Caves/ores/base terrain passes remain available as generic built-ins.
+- `PredefinedRoom` / `PhysicsCourse` are thin helpers around the data-only prefab JSON files;
+  `main.gd` no longer applies/journals room/course edits server-side. Spawn prefab chunks just
+  trigger `mark_game_ready`; saves now journal only player edits (generated prefabs are
+  regenerated deterministically). Save tests updated accordingly.
+- Docs: `docs/GENERATION.md` rewritten for the generic streaming/view/pass interface/prefab
+  buffer model; MINI_MINECRAFT, ARCHITECTURE, COMMON_FOUNDATION, MULTIPLAYER, PROJECT_SKELETON,
+  VISUAL_CONTENT and README updated; versions 0.13.0.
+- Full suite: 739 assertions (208+26+58+117+46+44+69+44+45+23+59).
+
 ## [0.12.1] — 2026-12-30
 
 Back to the base: voxel/model documentation, mini Minecraft roadmap and dynamic creative hotbar.

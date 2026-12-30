@@ -299,6 +299,155 @@ func _run() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_dir))
 
 	# ------------------------------------------------------------------
+	# 5b. Generic prefab buffer: prefabs larger than a chunk, spill/eviction, placement pass.
+	# ------------------------------------------------------------------
+	var buffer_prefab := {
+		"blocks": [
+			{"pos": [0, 0, 0], "id": 7, "turns": 0, "flip": false},
+			{"pos": [7, 1, 7], "id": 8, "turns": 1, "flip": false},
+			{"pos": [8, 2, 8], "id": 9, "turns": 2, "flip": true},
+			{"pos": [-1, 3, 0], "id": 10, "turns": 3, "flip": false},
+			{"pos": [15, 0, 7], "id": 11, "turns": 0, "flip": true},
+		],
+	}
+	var expected_buffer := _edit_cell_map(PrefabRuntime.build_prefab(buffer_prefab, Vector3i.ZERO, 0).edits)
+	var buffer := VoxelPrefabBuffer.new()
+	buffer.chunk_size = 8
+	var buffer_key := buffer.place(buffer_prefab, Vector3i.ZERO, 0, {"key": "multi"})
+	var buffer_stats := buffer.stats()
+	_check(buffer_key == "multi" and int(buffer_stats.multi_chunk_placements) == 1 and int(buffer_stats.spilled_placements) == 0 and int(buffer_stats.overflow_chunks) >= 3, "prefab buffer splits a prefab larger than a chunk into per-chunk buckets (overflow chunks tracked)")
+	var buffer_chunks := [Vector3i(0, 0, 0), Vector3i(1, 0, 1), Vector3i(-1, 0, 0), Vector3i(1, 0, 0)]
+	var buffer_gathered: Dictionary = {}
+	for coord_variant in buffer_chunks:
+		var bcoord: Vector3i = coord_variant
+		var bctx := VoxelGenerationContext.new(bcoord, 8, 1)
+		buffer.apply_chunk(bctx, buffer_key, bcoord)
+		buffer_gathered.merge(_chunk_cells({"ids": bctx.ids, "orientations": bctx.orientations}, bcoord, 8), true)
+	_check(buffer_gathered == expected_buffer and buffer_gathered.size() == 5, "prefab buffer buckets across four chunks reassemble the exact prefab built by PrefabRuntime")
+	var hits_before := int(buffer.stats().bucket_hits)
+	var bctx_hit := VoxelGenerationContext.new(Vector3i(0, 0, 0), 8, 1)
+	var hit_applied := buffer.apply_chunk(bctx_hit, buffer_key, Vector3i(0, 0, 0))
+	_check(hit_applied == 2 and int(buffer.stats().bucket_hits) == hits_before + 1, "prefab buffer serves an already built chunk bucket from cache")
+	var skip_buf := VoxelPrefabBuffer.new()
+	skip_buf.chunk_size = 8
+	var skip_key := skip_buf.place({"blocks": [
+		{"pos": [0, 0, 0], "id": 7, "turns": 0, "flip": false},
+		{"pos": [1, 0, 0], "id": 8, "turns": 0, "flip": false},
+	]}, Vector3i.ZERO, 0, {"key": "skip"})
+	var skip_ctx := VoxelGenerationContext.new(Vector3i.ZERO, 8, 1)
+	skip_ctx.set_voxel(0, 0, 0, 12)
+	skip_buf.apply_chunk(skip_ctx, skip_key, Vector3i.ZERO, {"skip_existing": true})
+	_check(skip_ctx.get_voxel(0, 0, 0) == 12 and skip_ctx.get_voxel(1, 0, 0) == 8, "prefab buffer skip_existing preserves cells already present in the chunk")
+	var spilled_buf := VoxelPrefabBuffer.new()
+	spilled_buf.chunk_size = 8
+	spilled_buf.spill_chunk_threshold = 1
+	spilled_buf.max_cached_buckets = 2
+	var spilled_key := spilled_buf.place(buffer_prefab, Vector3i.ZERO, 0, {"key": "big"})
+	var spilled_initial := spilled_buf.stats()
+	_check(int(spilled_initial.spilled_placements) == 1 and int(spilled_initial.cached_buckets) == 0, "prefab buffer marks a too-large/multi-chunk prefab as spilled instead of prebuilding all buckets")
+	var spilled_gathered: Dictionary = {}
+	for coord_variant in buffer_chunks:
+		var scoord: Vector3i = coord_variant
+		var sctx := VoxelGenerationContext.new(scoord, 8, 1)
+		spilled_buf.apply_chunk(sctx, spilled_key, scoord)
+		spilled_gathered.merge(_chunk_cells({"ids": sctx.ids, "orientations": sctx.orientations}, scoord, 8), true)
+	var spilled_after := spilled_buf.stats()
+	_check(spilled_gathered == expected_buffer and int(spilled_after.lazy_bucket_builds) >= 4 and int(spilled_after.cache_evictions) >= 2 and int(spilled_after.cached_buckets) <= 2, "spilled prefab buckets are built lazily, bounded by the bucket cache and still deterministic (%d lazy builds, %d evictions)" % [int(spilled_after.lazy_bucket_builds), int(spilled_after.cache_evictions)])
+	var builds_before := int(spilled_after.lazy_bucket_builds)
+	var evicted_ctx := VoxelGenerationContext.new(Vector3i(0, 0, 0), 8, 1)
+	spilled_buf.apply_chunk(evicted_ctx, spilled_key, Vector3i(0, 0, 0))
+	_check(int(spilled_buf.stats().lazy_bucket_builds) == builds_before + 1 and evicted_ctx.get_voxel(0, 0, 0) == 7 and evicted_ctx.get_voxel(7, 1, 7) == 8, "evicted large-prefab buckets are recomputed on demand without losing blocks")
+	var eviction_buf := VoxelPrefabBuffer.new()
+	eviction_buf.chunk_size = 8
+	eviction_buf.max_placements = 1
+	eviction_buf.place({"blocks": [{"pos": [0, 0, 0], "id": 7, "turns": 0, "flip": false}]}, Vector3i.ZERO, 0, {"key": "one"})
+	eviction_buf.place({"blocks": [{"pos": [0, 0, 0], "id": 8, "turns": 0, "flip": false}]}, Vector3i.ZERO, 0, {"key": "two"})
+	_check(not eviction_buf.has_placement("one") and eviction_buf.has_placement("two") and int(eviction_buf.stats().placement_evictions) == 1, "prefab buffer bounds resident placements (oldest placement evicted)")
+	var placement_prefab := {"blocks": [
+		{"pos": [0, 0, 0], "id": 7, "turns": 0, "flip": false},
+		{"pos": [8, 1, 0], "id": 8, "turns": 1, "flip": true},
+	]}
+	var placement_pass := VoxelPrefabPlacementPass.new()
+	placement_pass.placements = [{"prefab_data": placement_prefab, "origin": Vector3i.ZERO, "turns": 0}]
+	var placement_gen := VoxelGenerator.new()
+	placement_gen.chunk_size = 8
+	placement_gen.add_pass(VoxelEmptyChunkPass.new())
+	placement_gen.add_pass(placement_pass)
+	var placement_gathered: Dictionary = {}
+	for coord_variant in [Vector3i(0, 0, 0), Vector3i(1, 0, 0)]:
+		var pcoord: Vector3i = coord_variant
+		placement_gathered.merge(_chunk_cells(placement_gen.generate_chunk(pcoord), pcoord, 8), true)
+	var placement_expected := _edit_cell_map(PrefabRuntime.build_prefab(placement_prefab, Vector3i.ZERO, 0).edits)
+	var placement_stats := placement_gen.prefab_buffer.stats()
+	_check(placement_gathered == placement_expected and int(placement_stats.placements) == 1 and int(placement_stats.multi_chunk_placements) == 1, "VoxelPrefabPlacementPass writes explicit prefabs across chunks through the shared buffer (registered once)")
+
+	# ------------------------------------------------------------------
+	# 5c. Generic noise/Perlin height pass + height-at integration.
+	# ------------------------------------------------------------------
+	var noise_pass := VoxelNoiseTerrainPass.new()
+	noise_pass.noise_type = FastNoiseLite.TYPE_PERLIN
+	noise_pass.seed_salt = 5
+	noise_pass.frequency = 0.05
+	noise_pass.base_height = 9.0
+	noise_pass.amplitude = 4.0
+	noise_pass.min_height = 3
+	noise_pass.max_height = 14
+	noise_pass.surface_id = 3
+	noise_pass.subsurface_id = 2
+	noise_pass.fill_id = 1
+	noise_pass.subsurface_depth = 2
+	noise_pass.flat_regions = [{"min_x": -4, "max_x": 4, "min_z": -4, "max_z": 4, "top": 6, "blend": 4}]
+	var noise_gen := VoxelGenerator.new()
+	noise_gen.chunk_size = 16
+	noise_gen.seed = 42
+	noise_gen.add_pass(noise_pass)
+	var noise_a := noise_gen.generate_chunk(Vector3i.ZERO)
+	var noise_b := noise_gen.generate_chunk(Vector3i.ZERO)
+	_check(noise_a.ids == noise_b.ids and str(noise_a.hash) == str(noise_b.hash) and noise_pass.provides_height and noise_pass.noise_type == FastNoiseLite.TYPE_PERLIN, "Perlin terrain pass is deterministic and exposes itself as a height provider")
+	var flat_ok := true
+	for z in range(0, 5):
+		for x in range(0, 5):
+			if carried_id(noise_a, x, 6, z) != 3 or carried_id(noise_a, x, 7, z) != 0 or carried_id(noise_a, x, 5, z) != 2 or carried_id(noise_a, x, 4, z) != 2 or carried_id(noise_a, x, 3, z) != 1:
+				flat_ok = false
+	_check(flat_ok, "Perlin terrain pass fills surface/subsurface/fill layers and flattens configured regions to the exact top")
+	var heights_ok := true
+	var height_values: Dictionary = {}
+	for z in [1, 7, 13]:
+		for x in [1, 6, 11, 15]:
+			var h := noise_gen.sample_height(x, z)
+			height_values[h] = true
+			if carried_id(noise_a, x, h, z) == 0 or carried_id(noise_a, x, h + 1, z) != 0:
+				heights_ok = false
+	_check(heights_ok and height_values.size() >= 2, "height provider matches the generated column surface and Perlin heights vary outside the flat region (%d distinct heights)" % height_values.size())
+	var neighbor_chunk := noise_gen.generate_chunk(Vector3i(1, 0, 0))
+	var seam_ok := true
+	for z in [0, 5, 11, 15]:
+		var h_seam := noise_gen.sample_height(16, z)
+		if carried_id(neighbor_chunk, 0, h_seam, z) != 3 or carried_id(neighbor_chunk, 0, h_seam + 1, z) != 0:
+			seam_ok = false
+	_check(seam_ok, "adjacent chunks agree on the Perlin height field at the seam")
+	var height_scatter := VoxelPrefabScatterPass.new()
+	height_scatter.prefab_data = {"blocks": [{"pos": [0, 1, 0], "id": 7, "turns": 0, "flip": false}]}
+	height_scatter.spacing = 16
+	height_scatter.chance = 1.0
+	height_scatter.region_min = Vector2i(0, 0)
+	height_scatter.region_max = Vector2i(0, 0)
+	height_scatter.fixed_y = -1
+	height_scatter.random_turns = false
+	height_scatter.seed_salt = 77
+	var hs_gen := VoxelGenerator.new()
+	hs_gen.chunk_size = 16
+	hs_gen.seed = 42
+	hs_gen.add_pass(noise_pass)
+	hs_gen.add_pass(height_scatter)
+	var hs_packet := hs_gen.generate_chunk(Vector3i.ZERO)
+	_check(hs_gen.sample_height(0, 0) == 6 and carried_id(hs_packet, 0, 6, 0) == 3 and carried_id(hs_packet, 0, 7, 0) == 0 and carried_id(hs_packet, 0, 8, 0) == 7, "scatter pass places prefabs on the height provider surface through context.height_at (no world needed)")
+	height_scatter.exclusion_regions = [{"min_x": 0, "max_x": 0, "min_z": 0, "max_z": 0}]
+	hs_gen.clear_prefab_buffer()
+	var hs_excluded := hs_gen.generate_chunk(Vector3i.ZERO)
+	_check(carried_id(hs_excluded, 0, 8, 0) == 0, "scatter exclusion regions skip prefab anchors inside the configured zone")
+
+	# ------------------------------------------------------------------
 	# 6. Attached generator feeds VoxelWorld remote-source streaming.
 	# ------------------------------------------------------------------
 	var stream_world := VoxelWorld.new()
@@ -327,10 +476,11 @@ func _run() -> void:
 	await process_frame
 
 	# ------------------------------------------------------------------
-	# 7. MiniVoxelWorldGenerator pipeline (base + caves + ores + rubble/waystone prefabs).
+	# 7. MiniVoxelWorldGenerator pipeline (Perlin heights + spawn prefabs + tree/rock prefabs).
 	# ------------------------------------------------------------------
 	var demo := MiniVoxelWorldGenerator.new()
-	_check(demo.get_pass_names() == ["base_terrain", "caves", "ore_veins", "prefab_scatter"], "demo world generator registers its passes in pipeline order")
+	_check(demo.get_pass_names() == ["height", "spawn_prefabs", "trees", "rocks"], "demo world generator registers its passes in pipeline order")
+	_check(demo.get_pass("height") is VoxelNoiseTerrainPass and (demo.get_pass("height") as VoxelNoiseTerrainPass).noise_type == FastNoiseLite.TYPE_PERLIN and demo.get_pass("spawn_prefabs") is VoxelPrefabPlacementPass and demo.get_pass("trees") is VoxelPrefabScatterPass and demo.get_pass("rocks") is VoxelPrefabScatterPass, "demo pipeline is Perlin height + fixed prefab placement + prefab tree/rock scatter passes")
 	var demo_world := VoxelWorld.new()
 	demo_world.set_seed(2026)
 	demo_world.set_chunk_size(16)
@@ -340,7 +490,30 @@ func _run() -> void:
 	var demo_packet2 := demo.generate_chunk(Vector3i(2, 0, 1))
 	var demo_native: Dictionary = demo_world.generate_chunk_volume(Vector3i(2, 0, 1))
 	_check(str(demo_packet.hash) == str(demo_packet2.hash) and demo_packet.pass_count == 4 and int(demo_packet.voxel_count) > 0, "demo pipeline generation is deterministic and reports 4 executed passes")
-	_check(str(demo_packet.hash) != str(demo_native.hash), "demo passes add content on top of the native base terrain (caves/ores/ruins change the chunk)")
+	_check(str(demo_packet.hash) != str(demo_native.hash), "demo pipeline replaces the native terrain profile (Perlin heights + prefabs change the chunk)")
+	var spawn_chunk := demo.generate_chunk(Vector3i(0, 0, 0))
+	var course_chunk := demo.generate_chunk(Vector3i(0, 0, 1))
+	_check(carried_id(spawn_chunk, 5, 10, 8) == 8 and carried_id(course_chunk, 12, 10, 9) == 1 and carried_id(course_chunk, 12, 11, 9) == 21, "spawn room and physics course prefabs are baked into generated chunks near spawn (no server edits/journal)")
+	var spawn_leaves := 0
+	for v in spawn_chunk.ids:
+		if v == 5:
+			spawn_leaves += 1
+	_check(spawn_leaves == 0, "tree/rock scatter excludes the spawn clearing (no leaf blocks in the spawn chunk)")
+	var far_wood := 0
+	var far_leaves := 0
+	var far_moss := 0
+	for coord_variant in [Vector3i(2, 0, 0), Vector3i(2, 0, 2), Vector3i(-2, 0, -2), Vector3i(3, 0, -1)]:
+		var far_packet := demo.generate_chunk(coord_variant)
+		for v in far_packet.ids:
+			if v == 4:
+				far_wood += 1
+			elif v == 5:
+				far_leaves += 1
+			elif v == 9:
+				far_moss += 1
+	_check(far_wood > 0 and far_leaves > 0 and far_moss > 0, "trees and rocks are generated from data-only prefabs outside spawn (%d wood, %d leaves, %d moss stone)" % [far_wood, far_leaves, far_moss])
+	var demo_buffer := demo.prefab_buffer.stats()
+	_check(int(demo_buffer.placements) > 5 and int(demo_buffer.multi_chunk_placements) >= 1 and int(demo_buffer.spilled_placements) == 0 and int(demo_buffer.overflow_chunks) >= 1, "demo passes share the generator prefab buffer (multi-chunk room/course split into chunk buckets, none spilled)")
 	demo.detach()
 
 	print("[gen] RESULT passed=%d failed=%d" % [_passed, _failed])

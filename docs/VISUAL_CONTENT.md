@@ -16,10 +16,11 @@ addons/voxel_framework/        THE FRAMEWORK (library, no game rules)
 
 examples/mini_minecraft/       EXAMPLE GAME (consumer of the framework)
     ├─ main.gd/menu/session     solo/host/join/dedicated, HUD, pause, saves
-    ├─ mini_world_generator.gd  game pass pipeline (base + caves + ores + ruins)
+    ├─ mini_world_generator.gd  game pass pipeline (Perlin heights + spawn/tree/rock prefabs)
     ├─ mini_game_visuals.gd     game's seeded visual entities (pure visuals)
     ├─ mini_game_content.gd     game's custom `biome` type + Biomes page
-    └─ player/room/course       game mechanics and level content
+    ├─ prefabs/                 data-only spawn_room, physics_course, tree_oak, rock
+    └─ player/room/course       game mechanics and level helpers
 
 starter_pack/                   seed data-only content shared by the example / template
 docs/ tests/ tools/ scripts/    documentation, validation suites, helpers
@@ -196,8 +197,8 @@ to entities.
 `examples/mini_minecraft/` is the small Minecraft-like game built **from** the framework:
 solo via hidden local dedicated server, host/join multiplayer, data-only saves, pure visual
 entities (stone sentinel using the shared golem model, statue guardian), the pass generator
-(caves, ores, waystone ruins), the Biomes example page, the predefined room/course and the
-FPS/TPS controller. It is intentionally a demo: copy it as a template, strip what you do not
+(Perlin heights, prefab spawn room/course, prefab trees/rocks), the Biomes example page, the
+prefab spawn room/course and the FPS/TPS controller. It is intentionally a demo: copy it as a template, strip what you do not
 need, and keep `addons/voxel_framework/` untouched.
 
 See [PROJECT_SKELETON.md](PROJECT_SKELETON.md), [GENERATION.md](GENERATION.md),

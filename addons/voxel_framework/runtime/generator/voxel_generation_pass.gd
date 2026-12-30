@@ -8,10 +8,19 @@ extends RefCounted
 
 var pass_name: String = "pass"
 var enabled: bool = true
+## Set to true by passes that define the terrain surface height (for example
+## `VoxelNoiseTerrainPass`). Later passes can then query `context.height_at(wx, wz)`.
+var provides_height: bool = false
 
 
 func apply(_context: VoxelGenerationContext) -> void:
 	pass
+
+
+## Surface-height provider hook. Only called when `provides_height` is true; returns the
+## highest solid cell Y at `(world_x, world_z)` for a given world seed.
+func sample_height(_world_x: int, _world_z: int, _p_seed: int) -> int:
+	return 0
 
 
 ## Optional alias so passes can implement either `apply` or `generate`.

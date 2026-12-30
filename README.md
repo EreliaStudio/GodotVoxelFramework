@@ -1,15 +1,16 @@
 # Godot Voxel Framework
 
-**v0.12.1 — generic voxel framework (addon) + separate example game layer: generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page), pass-based world generator, authoritative ENet multiplayer (hosted by player or dedicated program, solo = hidden local server), per-player streaming, data-only saves, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
+**v0.13.0 — generic voxel framework (addon) + separate example game layer: generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page), generic pass-based world generator (Perlin height pass, prefab placement/scatter passes, prefab buffer for prefabs larger than a chunk), authoritative ENet multiplayer (hosted by player or dedicated program, solo = hidden local server), per-player streaming, data-only saves, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
 This repository separates **the framework from the game**:
 
 - **`addons/voxel_framework/`** — the reusable framework: data-only content packs, visual
   catalogue, mesher/world/streaming, pass generator, authoritative multiplayer, saves, Voxel
   Studio and open base classes for game modules. It imports nothing from the example game.
 - **`examples/mini_minecraft/`** — a small Minecraft-like **example game built from the
-  framework** (menu, solo/host/join, saves, FPS/TPS player, room/course, example pure visual
-  entities, generator pipeline). Copy it as a template; Erelia/Vaylora will be separate
-  projects using the same addon and shared data-only packs.
+  framework** (menu, solo/host/join, saves, FPS/TPS player, prefab spawn room/course, prefab
+  trees/rocks via a Perlin + prefab generator pipeline, example pure visual entities). Copy it
+  as a template; Erelia/Vaylora will be separate projects using the same addon and shared
+  data-only packs.
 
 A Godot 4.8 addon built on a C++23 GDExtension (`godot-cpp` 10.0.1-stable) plus runtime GDScript.
 Visual content is declared **before gameplay**, as data-only JSON + PNG in the pack: shapes,
@@ -95,8 +96,8 @@ replace/extend `examples/mini_minecraft/`, `starter_pack/` and your content. See
 - **F8** — open the **Voxel Studio** directly on a new prefab document (also in the pause menu).
 - **Esc** — pause menu (Resume, Studio, host/join, save/load slot, main menu, quit).
 
-A flat spawn plateau is carved into the generator: the predefined room stands in the middle,
-and a **physics test course** sits east of the hall (paved connector at `z=28`): successive rows
+A flat spawn plateau is sculpted by the Perlin height pass (`flat_regions`): the spawn room prefab stands in the middle,
+and the **physics test course** prefab sits east of the hall (paved connector at `z=28`): successive rows
 of a 0.5 slab curb (stepped over), a 0.75 stone muret (blocks walking, jumpable), a 1-block
 planks step (jump required), a 2-high stone wall with a 2-wide doorway, then a 4-block platform
 reached by 2-wide stone stairs or a 2-wide stone slope ramp, guarded by murets (and an open drop
@@ -119,7 +120,7 @@ with priorities and a remote chunk source for clients). See
 
 The bundled starter pack (v1.1.0) is copied to `user://pack` on first launch. The content
 document edits that copy; saving reloads the content **and restarts the authoritative server**
-(fresh hidden local server for Solo, or rebuilds the room/course in a player-hosted session)
+(fresh hidden local server for Solo, or rebuilds the generated world in a player-hosted session)
 before the client reconnects. When the bundled starter pack version is newer than the working
 copy, it replaces `user://pack` so new default shapes reach existing players. Delete
 `user://pack` (and incompatible saves) to restore the bundled starter content.
@@ -134,16 +135,17 @@ addons/voxel_framework/        THE FRAMEWORK (library, zero game rules, no impor
   runtime/studio/              VoxelStudio open-files HUD: content document + prefab tabs
   runtime/prefab/              PrefabStore/Editor/Stage/FlyCamera + PrefabRuntime (blocks + markers)
   runtime/visual/              generic visual entity catalogue: entity content type/page, VoxelVisualEntity, VoxelVisualPreview
-  runtime/generator/           VoxelGenerator + VoxelGenerationPass + built-in passes (base, caves, ores, replace, prefab scatter)
+  runtime/generator/           VoxelGenerator + pass interface + VoxelPrefabBuffer + built-in passes (Perlin height, prefab placement/scatter, base, caves, ores, replace)
   runtime/net/                 VoxelNetworkChannel, VoxelServer, VoxelClient, VoxelServerLauncher, VoxelRemotePlayerProxy
   runtime/save/                VoxelSaveStore JSON slots + journal capture/restore
 
 examples/mini_minecraft/       EXAMPLE GAME LAYER (consumer, template to copy)
   main.gd / main.tscn          menu, solo/host/join/dedicated session boot, HUD, pause, saves, proxies
-  mini_world_generator.gd      game pass pipeline (base + caves + ores + waystone ruins)
+  mini_world_generator.gd      game pass pipeline (Perlin heights + spawn room/course prefabs + tree/rock prefab scatter)
   mini_game_visuals.gd         game-seeded pure visual entities (golem sentinel, statue guardian)
   mini_game_content.gd         game custom content type + page example (`biome` / Biomes)
-  player.gd, predefined_room.gd, physics_course.gd   demo gameplay/content
+  prefabs/                     data-only example prefabs (spawn_room, physics_course, tree_oak, rock)
+  player.gd, predefined_room.gd, physics_course.gd   demo gameplay/content helpers
 ```
 
 ### Generic visual entity catalogue (declared once, reused by every game)
@@ -189,9 +191,11 @@ Full guide with Erelia (equipment) and Vaylora (monsters + feat board) integrati
 - **Pass-based generator** (`VoxelGenerator`, `VoxelGenerationPass`, `VoxelGenerationContext`):
   ordered passes on a shared chunk buffer, deterministic world-space hashes/noise, native
   `VoxelBaseTerrainPass`, `VoxelEmptyChunkPass`, `VoxelCavesPass`, `VoxelOreVeinsPass`,
-  `VoxelReplacePass`, `VoxelPrefabScatterPass` (seam-free across chunk borders), callable passes,
-  `VoxelGenerator.attach(world)` feeding `VoxelWorld` remote-source streaming. Demo pipeline:
-  base terrain + caves + ore veins + waystone ruin prefabs. Guide:
+  `VoxelReplacePass`, `VoxelNoiseTerrainPass` (Perlin height fields + flat regions),
+  `VoxelPrefabPlacementPass`, `VoxelPrefabScatterPass`, callable passes, shared
+  `VoxelPrefabBuffer` for prefabs larger than a chunk (chunk buckets, spill/lazy buckets,
+  bounded cache), `VoxelGenerator.attach(world)` feeding `VoxelWorld` remote-source streaming.
+  Demo pipeline: Perlin heights + spawn prefabs + prefab tree/rock scatter. Guide:
   [docs/GENERATION.md](docs/GENERATION.md).
 - **Authoritative ENet multiplayer** (`runtime/net/`): `VoxelNetworkChannel` fixed-path RPC
   relay, `VoxelServer`, `VoxelClient`, `VoxelServerLauncher`, `VoxelRemotePlayerProxy`.
@@ -327,7 +331,7 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   persistent per-worker templates and a thread-safe occlusion cache — shared render/collision
   triangles, `StaticBody3D` + concave collision, DDA voxel raycast, oriented voxel placement
   (`set_voxel_oriented`), batch edits (`apply_voxel_edits`) remeshing only touched/affected
-  neighbour chunks, content reload. A flat spawn plateau is carved into the generator.
+  neighbour chunks, content reload. A flat spawn plateau is sculpted by the Perlin height pass (`flat_regions`).
 - **Per-player streaming + real multiplayer**: local observer (can be disabled on dedicated
   servers with `local_observer_enabled`) + extra observers around every networked player
   (`set_stream_observer`, node targets, per-observer radius/priority, hysteresis,
@@ -337,20 +341,23 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   helper; ENet server/client/launcher and save journal — see
   [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
 - **Pass-based generator** (`runtime/generator/`): `VoxelGenerator`, `VoxelGenerationContext`,
-  `VoxelGenerationPass`, `VoxelCallablePass`, built-in base/empty/caves/ore/replace/prefab
-  scatter passes, attached to the server world's remote-source sink. Demo:
-  `examples/mini_minecraft/mini_world_generator.gd`. See [docs/GENERATION.md](docs/GENERATION.md).
+  `VoxelGenerationPass` (with `provides_height`/`sample_height`), `VoxelCallablePass`,
+  built-in Perlin/noise height, prefab placement/scatter, base/empty/caves/ore/replace passes,
+  and `VoxelPrefabBuffer` (prefabs larger than a chunk split into chunk buckets; spilled/lazy
+  buckets + bounded caches for very large prefabs), attached to the server world's remote-source
+  sink. Demo: `examples/mini_minecraft/mini_world_generator.gd` (Perlin heights + prefab spawn
+  room/course + prefab trees/rocks). See [docs/GENERATION.md](docs/GENERATION.md).
 - **Save slots** (`runtime/save/voxel_save_store.gd`): JSON capture/read/list/delete of
   authoritative worlds (config, player, journal, metadata), compatible with `VoxelServer`
   journal export/import and hidden-server `--load-save`.
-- **Predefined spawn room** (`examples/mini_minecraft/predefined_room.gd`): built at spawn on the plateau — a
+- **Predefined spawn room** (`examples/mini_minecraft/prefabs/spawn_room.json`, placed by the generator's `spawn_prefabs` pass): laid out near spawn on the plateau — a
   large open-air hall (no ceiling, brick walls with windows: 6 high on the sides, tall north
   wall for the upper door), a west mezzanine made of upside-down `slab_planks` with low slab
   curbs and support posts, reached by a 2-wide `slope_planks` ramp; a 4-wide grand staircase of
   `stairs_planks` climbing to a landing and door at the top; a covered brick corridor (with side
   windows) leading to a smaller raised, covered room.
-- **Physics course** (`examples/mini_minecraft/physics_course.gd`): east of the hall, built in one batch alongside
-  the room; showcases collisions on thin walls, 2-high walls with doorway, 0.5 slab step-up,
+- **Physics course** (`examples/mini_minecraft/prefabs/physics_course.json`, placed by the same
+  prefab placement pass): east of the hall; showcases collisions on thin walls, 2-high walls with doorway, 0.5 slab step-up,
   0.75 muret blocking/jumping, 1-block step jump, stone stairs and slope ramp to a guarded
   platform and a 4-block drop.
 - **Player** (`examples/mini_minecraft/player.gd`): first-person or third-person (`V`) — capsule controller with
@@ -398,10 +405,14 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   data-only save/reload/hash, pure `VoxelVisualEntity` (roles, velocity mapping/fallbacks,
   shared cache, subclass hook, no attached effect nodes/fields), 3D preview, Studio page CRUD
   and the example entities.
-- `tests/generator_test.gd` — **49 assertions** on the pass generator: context buffers/hashes/
+- `tests/generator_test.gd` — **69 assertions** on the pass generator: context buffers/hashes/
   noise, pass ordering/insert/remove/move/enable/alias, native base fidelity, caves/ores/
   replace passes, cross-chunk prefab scatter (four chunks compared with `PrefabRuntime`),
-  attached world streaming, demo pipeline.
+  `VoxelPrefabBuffer` (multi-chunk buckets, cache hits, `skip_existing`, spill/lazy buckets,
+  bucket + placement eviction), `VoxelPrefabPlacementPass`, Perlin `VoxelNoiseTerrainPass`
+  (layers, flat regions, seam consistency, height provider), scatter on the height provider
+  with exclusion zones, attached world streaming and the demo pipeline (prefab spawn
+  room/course baked into chunks, prefab trees/rocks outside spawn, buffer stats).
 - `tests/multiplayer_test.gd` — **44 real ENet assertions**: dedicated server subprocess +
   two client subprocesses at different areas (handshake/game_ready, 30-chunk per-player
   streaming union + remote-player auto observers, bidirectional edits, events, player table,
@@ -411,9 +422,9 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
 - `tests/save_load_test.gd` — **45 assertions**: save store capture/JSON/list/delete/corrupt
   handling/compatibility, journal export/import into loaded chunks and replay-on-load, full
   demo solo flow (edit + move → client-requested server save → `--load-save` fresh hidden
-  server → restored room/edits/player → return to main menu with listed slot), and real
-  player-hosted main + client subprocess (remote edit/geometry replication, proxies, host local
-  save with full journal).
+  server → restored edits/player + regenerated spawn-room prefab blocks → return to main menu
+  with listed slot), and real player-hosted main + client subprocess (remote edit/geometry
+  replication, proxies, host local save with player/client edit journal).
 - `tests/studio_test.gd` — **59 integration assertions** on the real game scene: main menu
   skeleton, Solo hidden local server + real ENet client startup, creative hotbar pagination
   over every pack voxel (Page↑/Page↓), F7/F8 and pause menu open calls, HUD/player pause/light
@@ -432,8 +443,8 @@ scripts/build.sh
 GODOT=/path/to/godot scripts/test.sh
 ```
 
-The full suite currently runs **719 headless assertions** (208 contract + 26 occlusion + 58
-streaming + 117 extensibility + 46 shared foundation + 44 visual entities + 49 generator + 44
+The full suite currently runs **739 headless assertions** (208 contract + 26 occlusion + 58
+streaming + 117 extensibility + 46 shared foundation + 44 visual entities + 69 generator + 44
 real ENet multiplayer + 45 save/load + 23 walkability + 59 studio integration).
 
 ## Repository layout
@@ -453,17 +464,18 @@ addons/voxel_framework/
   runtime/creator/                VoxelCreator shell, page registry, VoxelCreatorPage base, VoxelCreatorSchemaPage, 5 built-in pages
   runtime/studio/voxel_studio.gd  VoxelStudio: open-files HUD, tabs, embedded documents, open API
   runtime/prefab/                 PrefabEditor, PrefabStage, PrefabFlyCamera, PrefabStore, PrefabRuntime
-  runtime/generator/              VoxelGenerator, context, pass base/callable + built-in passes
+  runtime/generator/              VoxelGenerator, context, pass base/callable, VoxelPrefabBuffer + built-in passes
   runtime/net/                    VoxelNetworkChannel, VoxelServer, VoxelClient, VoxelServerLauncher, VoxelRemotePlayerProxy
   runtime/save/voxel_save_store.gd JSON save slots + journal capture/restore helpers
   runtime/visual/                 VoxelVisualKit, VoxelVisualEntity, VoxelVisualPreview (pure visual entities catalogue)
 examples/mini_minecraft/          separate example game layer built from the framework
   main.gd, main.tscn, player.gd   main menu, solo/host/join/dedicated sessions, saves, FPS/TPS player, studio wiring
-  mini_world_generator.gd         example generator pipeline (base + caves + ores + waystone ruins)
+  mini_world_generator.gd         example generator pipeline (Perlin heights + spawn prefabs + tree/rock prefab scatter)
+  prefabs/                        data-only example prefabs (spawn_room, physics_course, tree_oak, rock)
   mini_game_visuals.gd            example seeded pure visual entities
   mini_game_content.gd            example custom content type (Biome) + custom Biomes page
-  predefined_room.gd              spawn room built on the plateau
-  physics_course.gd               collision/physics test course (walls, murets, stairs, ramp)
+  predefined_room.gd              spawn-room prefab constants/bounds + direct-apply helper
+  physics_course.gd               physics-course prefab constants/bounds + direct-apply helper
 starter_pack/                     bundled data-only content pack (v1.1.0)
 tools/                            starter pack generator, Sparkle shape fixtures, validate, capture
 tests/                            tests.gd, occlusion_test.gd, world_streaming_test.gd, extensibility_test.gd, shared_foundation_test.gd, visual_test.gd, generator_test.gd, multiplayer_test.gd, save_load_test.gd, walk_test.gd, studio_test.gd, fixtures/

@@ -979,19 +979,15 @@ func _write_authoritative_save(slot: String, primary_player: Dictionary, extra: 
 	return VoxelSaveStore.write_slot(slot, data)
 
 
-## Builds the authoritative room + physics course once its chunks are resident (host or
-## dedicated server) and marks the session game-ready for connected/late clients.
+## Spawn prefabs (room + physics course) are baked into chunks by MiniVoxelWorldGenerator
+## (`height` → `spawn_prefabs`), so there are no structure edits to journal. Once the spawn
+## chunks are resident, mark the session game-ready for connected/late clients.
 func _server_build_structure() -> bool:
 	if _structure_built or world == null:
 		return false
-	var name_to_id: Dictionary = {}
-	for voxel_key in pack.voxel_defs:
-		name_to_id[str(voxel_key)] = int(pack.voxel_defs[voxel_key].get("registry_id", 0))
-	var applied := PredefinedRoom.build(world, name_to_id)
-	var course_edits := PhysicsCourse.build(world, name_to_id)
 	_structure_built = true
 	_server_ready = true
-	print("[room] built predefined room: %d voxel edits applied · physics course: %d edits" % [applied, course_edits])
+	print("[spawn] generator prefab chunks ready near spawn (room + physics course + trees/rocks)")
 	if _net_server != null:
 		_net_server.mark_game_ready({"room": true, "course": true, "pack_hash": _pack_hash, "spawn": PredefinedRoom.SPAWN_POSITION})
 	if not _is_dedicated and player != null:
@@ -1140,8 +1136,8 @@ func _start_host(port: int) -> void:
 	world.set_stream_target(player.get_path())
 	player.teleport(PredefinedRoom.SPAWN_POSITION)
 	_reset_session_state()
-	# World reload happens on its next _process; wait two frames before building structures so
-	# the room/course edits are applied+journaled on freshly generated chunks, never stale ones.
+	# World reload happens on its next _process; wait two frames so the generator/streaming
+	# starts on the freshly loaded registry before checking spawn prefab chunks.
 	_host_refresh_delay = 2
 	if _net_server == null:
 		_net_server = VoxelServer.new()

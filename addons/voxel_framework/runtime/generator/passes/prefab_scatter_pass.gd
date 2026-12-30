@@ -4,17 +4,24 @@ extends VoxelGenerationPass
 ## inline through `prefab_data`) on a deterministic world-aligned grid. Anchors, turn and
 ## chance only depend on world coordinates + seed, and every chunk evaluates all anchors whose
 ## rotated prefab bounds can intersect it, so blocks that cross chunk borders are generated
-## identically by neighbouring chunks (no missing half-structures).
+## identically by neighbouring chunks (no missing half-structures). Placements go through the
+## generator's `VoxelPrefabBuffer`, so large prefabs are split into per-chunk buckets once.
 ##
-## `region_min` / `region_max` (world X/Z cells, inclusive) restrict scatter. With
-## `fixed_y < 0` the prefab origin is placed on the terrain surface
-## (`world.get_terrain_height_at(ax, az) + 1 + surface_offset`), otherwise at `fixed_y`.
+## `region_min` / `region_max` (world X/Z cells, inclusive) restrict scatter; by default the
+## scatter is unbounded. `exclusion_regions` removes rectangular X/Z zones (Rect2i or
+## `{min_x, max_x, min_z, max_z}` dictionaries, inclusive). With `fixed_y < 0` the prefab
+## origin is placed on the surface from earlier height-providing passes
+## (`context.height_at(ax, az) + 1 + surface_offset`, falling back to the world native
+## terrain profile), otherwise at `fixed_y`.
 
 var prefab_id: String = ""
 var prefab_data: Dictionary = {}
 var prefab_dir: String = PrefabStore.DEFAULT_DIR
-var region_min: Vector2i = Vector2i(24, -24)
-var region_max: Vector2i = Vector2i(56, 40)
+var region_min: Vector2i = Vector2i(-1000000, -1000000)
+var region_max: Vector2i = Vector2i(1000000, 1000000)
+## Rectangular X/Z zones where nothing is scattered: Rect2i (end exclusive) or
+## `{min_x, max_x, min_z, max_z}` dictionaries (inclusive).
+var exclusion_regions: Array = []
 var spacing: int = 10
 var chance: float = 0.5
 var fixed_y: int = -1
@@ -69,6 +76,23 @@ static func _compute_reach(data: Dictionary) -> int:
 	return reach
 
 
+func _is_excluded(ax: int, az: int) -> bool:
+	for region_variant in exclusion_regions:
+		if region_variant is Rect2i:
+			var rect: Rect2i = region_variant
+			if ax >= rect.position.x and ax < rect.position.x + rect.size.x and az >= rect.position.y and az < rect.position.y + rect.size.y:
+				return true
+		elif region_variant is Dictionary:
+			var region: Dictionary = region_variant
+			var min_x := mini(int(region.get("min_x", 0)), int(region.get("max_x", 0)))
+			var max_x := maxi(int(region.get("min_x", 0)), int(region.get("max_x", 0)))
+			var min_z := mini(int(region.get("min_z", 0)), int(region.get("max_z", 0)))
+			var max_z := maxi(int(region.get("min_z", 0)), int(region.get("max_z", 0)))
+			if ax >= min_x and ax <= max_x and az >= min_z and az <= max_z:
+				return true
+	return false
+
+
 func apply(context: VoxelGenerationContext) -> void:
 	var data := _load_data()
 	if data.is_empty() or _reach <= 0:
@@ -89,6 +113,8 @@ func apply(context: VoxelGenerationContext) -> void:
 			var ax := gx * spacing
 			if ax < region_min.x or ax > region_max.x:
 				continue
+			if _is_excluded(ax, az):
+				continue
 			if chance < 1.0 and context.unit2(gx, gz, seed_salt) > chance:
 				continue
 			var turns := base_turns
@@ -96,19 +122,9 @@ func apply(context: VoxelGenerationContext) -> void:
 				turns = posmod(base_turns + (VoxelGenerationContext.hash_cell(gx, 0, gz, seed_salt + 17, context.seed) % 4), 4)
 			var ay := fixed_y
 			if ay < 0:
-				var height := 0
-				if context.world != null:
-					height = context.world.get_terrain_height_at(ax, az)
-				ay = height + 1 + surface_offset
-			var built := PrefabRuntime.build_prefab(data, Vector3i(ax, ay, az), turns)
-			for edit_variant in built.get("edits", []):
-				var edit: Dictionary = edit_variant
-				var cell: Vector3i = edit.get("cell", Vector3i.ZERO)
-				var lx := cell.x - origin.x
-				var ly := cell.y - origin.y
-				var lz := cell.z - origin.z
-				if not context.is_inside(lx, ly, lz):
-					continue
-				if skip_existing and context.get_voxel(lx, ly, lz) != 0:
-					continue
-				context.set_voxel(lx, ly, lz, int(edit.get("id", 0)), int(edit.get("turns", 0)), bool(edit.get("flip", false)))
+				ay = context.height_at(ax, az) + 1 + surface_offset
+			var prefab_key := "scatter:%s:%d:%d:%d:%d" % [pass_name, seed_salt, gx, gz, int(context.unit2(gx, gz, seed_salt + 53) * 1000003.0)]
+			context.place_prefab(data, Vector3i(ax, ay, az), turns, {
+				"key": prefab_key,
+				"skip_existing": skip_existing,
+			})

@@ -17,11 +17,12 @@ build next.
 | Path | Role |
 | --- | --- |
 | `addons/voxel_framework/` | Generic native voxel framework (C++ GDExtension + GDScript runtime): content packs, shapes/voxels/models/animations, generic visual entity catalogue (`runtime/visual/`: entity type, Studio page, `VoxelVisualEntity`, preview), occlusion mesher, streaming `VoxelWorld`, pass generator, ENet server/client/launcher, save store, prefab runtime/editor, Voxel Studio, creator pages. Nothing here imports example files. Visual effects are not included for now (design notes in [VISUAL_CONTENT.md](VISUAL_CONTENT.md)). |
-| `examples/mini_minecraft/main.gd`, `examples/mini_minecraft/main.tscn` | Example game entry scene: main menu, session modes, room/course build, player, HUD, proxies, pause menu, save requests, Studio wiring. Copy/replace it for your game. |
-| `examples/mini_minecraft/mini_world_generator.gd` | Example pass pipeline (native terrain + caves + ores + prefab ruins). Replace with your own `VoxelGenerator` subclass or use `terrain_profile`. |
+| `examples/mini_minecraft/main.gd`, `examples/mini_minecraft/main.tscn` | Example game entry scene: main menu, session modes, player, HUD, proxies, pause menu, save requests, Studio wiring. Copy/replace it for your game. |
+| `examples/mini_minecraft/mini_world_generator.gd` | Example pass pipeline: Perlin/noise height pass + spawn prefab placement + tree/rock prefab scatter. Replace with your own `VoxelGenerator` subclass/configuration or use `terrain_profile`. |
+| `examples/mini_minecraft/prefabs/` | Data-only example prefabs: `spawn_room.json` (with `spawn` marker), `physics_course.json`, `tree_oak.json`, `rock.json`; loaded by the generator passes. |
 | `examples/mini_minecraft/mini_game_content.gd` | Example custom content type (`biome`) and custom creator page (`Biomes`) installed in Studio. |
 | `examples/mini_minecraft/mini_game_visuals.gd` | Example visual seeds using the framework entity catalogue: pure entities `golem_sentinel` and `statue_guardian` (shared models + animation roles, no effects). |
-| `examples/mini_minecraft/player.gd`, `predefined_room.gd`, `physics_course.gd` | Demo FPS/TPS controller and demo structures. |
+| `examples/mini_minecraft/player.gd`, `predefined_room.gd`, `physics_course.gd` | Demo FPS/TPS controller and prefab constants/direct-apply helpers. |
 | `starter_pack/` | Seed data-only content pack (JSON + PNG). Copied into `user://pack` on first launch. |
 | `tests/`, `tools/`, `scripts/` | Headless test suites, validators, screenshot capture helper and build/test scripts. |
 | `docs/` | Architecture, generation, multiplayer, Studio, content pack, extension and save references. |
@@ -87,14 +88,14 @@ Inside the game, **Échap** opens the pause menu: Studio, host/join controls, sa
 ## Save/load
 
 - Saves are data-only JSON: world settings + terrain profile, primary player state, the
-  authoritative edit journal (room/course + player edits) and game metadata (`format`,
-  `pack_hash`, `saved_at`, `structure_built`, custom meta).
+  authoritative edit journal (player edits only; generated prefabs are deterministic) and game
+  metadata (`format`, `pack_hash`, `saved_at`, `structure_built`, custom meta).
 - Saving is authoritative: host writes locally; a client sends the `save_game` message and the
   server writes the slot on its filesystem and broadcasts `save_result`.
 - Loading validates the save `format` and `pack_hash`, starts a fresh hidden server with
-  `--load-save`, restores the edit journal silently and replays it whenever chunks load. If
-  `structure_built` is true the demo does not rebuild room/course; the saved journal restores
-  them. The saved player position becomes the welcome spawn.
+  `--load-save`, restores the edit journal silently and replays player edits whenever chunks
+  load. The generator regenerates the same spawn-room/course prefabs, trees and rocks; the
+  saved player position becomes the welcome spawn.
 - API: `VoxelSaveStore.capture(server, player, extra)`, `write_slot`, `read_slot`,
   `list_slots`, `delete_slot`, `is_compatible`, `encode_player/decode_player`;
   `VoxelServer.export_journal_edits()` / `import_journal_edits(edits, revision)`.
@@ -145,13 +146,14 @@ stay identical on both sides.
 
 ## What is generic vs game layer
 
-- **Generic addon**: packs/hash, generation passes/base terrain, streaming per observer,
-  authoritative server/client transport, edit journal, save store, prefab runtime/editor,
+- **Generic addon**: packs/hash, generation passes + `VoxelPrefabBuffer` (prefabs larger than a
+  chunk), base terrain, streaming per observer, authoritative server/client transport, edit
+  journal, save store, prefab runtime/editor,
   generic visual entity catalogue (`VoxelVisualKit`, `VoxelVisualEntity`, `VoxelVisualPreview`),
   occlusion mesher, shared model/material cache, Studio and custom creator pages.
-- **Game layer**: main menu layout, room/course content, player controller, which prefabs are
-  scattered, which visual entities are seeded, gameplay events, save metadata (e.g.
-  `structure_built`), proxies' look. Visual effects will return later as an explicit,
+- **Game layer**: main menu layout, prefab JSON content (spawn room, course, trees, rocks),
+  which passes/prefabs are configured, player controller, which visual entities are seeded,
+  gameplay events, save metadata (e.g. `structure_built`), proxies' look. Visual effects will return later as an explicit,
   non-pre-attached system (see design notes).
 - **Still planned platform pieces**: HTTP pack distribution/auto-update (handshake already
   rejects hash mismatches and reports `server_hash`), server-side GDScript mod loading/sandbox,

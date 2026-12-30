@@ -139,6 +139,26 @@ func count_id(id: int) -> int:
 	return count
 
 
+## Highest solid cell Y at a world column, using the generator's height-providing pass
+## (e.g. `VoxelNoiseTerrainPass`) and falling back to the world's native terrain profile.
+func height_at(world_x: int, world_z: int) -> int:
+	if generator != null:
+		return generator.sample_height(world_x, world_z)
+	if world != null:
+		return world.get_terrain_height_at(world_x, world_z)
+	return 0
+
+
+## Places a prefab through the generator's `VoxelPrefabBuffer` and writes only the cells
+## belonging to this chunk. Prefabs larger than a chunk are split into chunk buckets, so a
+## pass can call this for every anchor/chunk without manually clipping blocks. Options:
+## `key` (stable cache key), `skip_existing`. Returns the number of cells written here.
+func place_prefab(prefab: Dictionary, origin: Vector3i = Vector3i.ZERO, turns: int = 0, options: Dictionary = {}) -> int:
+	if generator == null:
+		return 0
+	return generator.stamp_prefab(self, prefab, origin, turns, options)
+
+
 # ---------------------------------------------------------------------------
 # Deterministic hashing and value noise (no engine RNG state involved)
 # ---------------------------------------------------------------------------

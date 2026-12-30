@@ -217,7 +217,7 @@ func _run() -> void:
 	var saved := VoxelSaveStore.read_slot(DEMO_SLOT)
 	var saved_pack_hash := str(main.get("_pack_hash"))
 	_check(VoxelSaveStore.is_compatible(saved, saved_pack_hash) and int(saved.get("format", 0)) == 1, "server save uses the current pack hash and save format")
-	_check((saved.get("edits", []) as Array).size() >= 2000 and bool(saved.get("meta", {}).get("structure_built", false)), "save contains the authoritative room/course + player edit journal and structure flag")
+	_check((saved.get("edits", []) as Array).size() == 1 and bool(saved.get("meta", {}).get("structure_built", false)), "save journals only authoritative player edits (spawn prefabs are generated, not journaled) and keeps the structure flag")
 	var saved_player := VoxelSaveStore.decode_player(saved.get("player", {}))
 	var saved_pos: Vector3 = saved_player.get("position", Vector3.ZERO)
 	_check(saved_pos.distance_to(Vector3(4.5, 11.1, 25.5)) < 0.8 and is_equal_approx(float(saved_player.get("yaw", 0.0)), 1.15), "save stores the replicated player position and yaw from the dedicated server (%s)" % str(saved_pos))
@@ -231,7 +231,7 @@ func _run() -> void:
 	_check(launcher.pid > 0 and launcher.pid != first_pid, "loading starts a new dedicated server process with --load-save")
 	_check(client2.get_spawn().distance_to(saved_pos) < 0.8, "welcome spawn comes from the saved player position")
 	_check(world2.get_voxel(edit_cell) == 8, "saved player edit is restored in the loaded authoritative world")
-	_check(world2.get_voxel(Vector3i(-5, 10, 10)) == 7 and world2.get_voxel(Vector3i(-8, 12, 10)) == 8, "room blocks from the save journal are restored (floor planks + brick wall)")
+	_check(world2.get_voxel(Vector3i(-5, 10, 10)) == 7 and world2.get_voxel(Vector3i(-8, 12, 10)) == 8, "generated spawn-room prefab blocks are present after save load (floor planks + brick wall)")
 	await create_timer(0.4).timeout
 	_check(game_player.global_position.distance_to(saved_pos) < 1.0 and is_equal_approx(float(game_player.get("yaw")), 1.15), "player respawns at the saved position and yaw after load (%s)" % str(game_player.global_position))
 
@@ -289,7 +289,7 @@ func _run() -> void:
 	var host_saved_player := VoxelSaveStore.decode_player(host_saved.get("player", {}))
 	var host_saved_pos: Vector3 = host_saved_player.get("position", Vector3.ZERO)
 	_check(host_save_ok and not host_saved.is_empty() and host_saved_pos.distance_to(Vector3(4.5, 11.1, 25.5)) < 0.8 and is_equal_approx(float(host_saved_player.get("yaw", 0.0)), 0.75), "player-hosted save writes locally with host world/config/player/journal (%s)" % str(host_saved_pos))
-	_check(int(host_saved.get("format", 0)) == 1 and bool(host_saved.get("meta", {}).get("structure_built", false)) and (host_saved.get("edits", []) as Array).size() >= 2350 and host_saved.get("meta", {}).get("host_name", "") != "", "host save contains room/course + client edit journal and host metadata")
+	_check(int(host_saved.get("format", 0)) == 1 and bool(host_saved.get("meta", {}).get("structure_built", false)) and (host_saved.get("edits", []) as Array).size() == 2 and host_saved.get("meta", {}).get("host_name", "") != "", "host save contains the host + client edit journal and host metadata (spawn prefabs stay generated)")
 	await create_timer(0.2).timeout
 	if carol_pid > 0 and OS.is_process_running(carol_pid):
 		OS.kill(carol_pid)
