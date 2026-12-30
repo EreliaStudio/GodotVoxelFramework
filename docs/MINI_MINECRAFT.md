@@ -57,7 +57,7 @@ main menu / CLI
 server (host/dedicated):
   VoxelContentPack.load_or_create() + game content installs (biomes, entities)
   snapshot = pack.build_snapshot() + pack hash (SHA-256 of pack directory)
-  VoxelWorld + MiniVoxelWorldGenerator.attach(world) (remote-source sink)
+  VoxelWorld + MiniVoxelWorldGenerator.attach(world) (remote-source sink, worker_threads 2-4)
     height (data profile in mods/) → spawn_prefabs (mods/ prefabs) → trees/rocks prefab scatter
   local_observer_enabled=false, stream anchor at spawn (dedicated)
   VoxelServer.start(port, pack_hash) → stream per-player observers
@@ -149,10 +149,11 @@ Suggested order (nothing here is implemented yet unless marked):
 
 ## Current validation
 
-`scripts/test.sh` runs the full suite — **767 assertions**:
+`scripts/test.sh` runs the full suite — **781 assertions**:
 208 contract + 32 occlusion + 58 streaming + 117 extensibility + 46 shared foundation +
-44 visual entities + 91 generator + 44 real ENet multiplayer + 45 save/load + 23 walkability +
+44 visual entities + 94 generator + 55 real ENet multiplayer + 45 save/load + 23 walkability +
 59 studio integration. Tests drive the real example scene for the menu, hidden-solo startup,
 Studio, pack-save server restart, creative hotbar paging and the data/column/prefab generator
 pipeline (server mods prefabs + generation profile, columns, scatter filters/variants/markers,
-negative-Y chunks, translucent voxels, prefab buffer spill and eviction).
+negative-Y chunks, translucent voxels, prefab buffer spill and eviction, native threaded
+generation and multi-world ENet switching).

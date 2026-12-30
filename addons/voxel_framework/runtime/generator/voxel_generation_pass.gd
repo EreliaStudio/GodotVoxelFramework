@@ -33,6 +33,14 @@ func populate_column(_column: VoxelGenerationColumn, _p_seed: int) -> void:
 	pass
 
 
+## Called on the main thread before generation (and before dispatching threaded worker
+## jobs) to preload data/configure noise so the pass is read-only during parallel chunk
+## generation. Custom passes used with `VoxelGenerator.worker_threads > 1` must be
+## thread-safe in `apply()`/`populate_column()`/`sample_height()`.
+func prepare_generation(_p_seed: int) -> void:
+	pass
+
+
 ## Optional alias so passes can implement either `apply` or `generate`.
 func generate(context: VoxelGenerationContext) -> void:
 	apply(context)

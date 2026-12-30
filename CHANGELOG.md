@@ -2,6 +2,52 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.15.0] — 2026-12-30
+
+Native multithreaded chunk generation and multi-world hosting/switching.
+
+### Added
+
+- **Threaded chunk generation** (`VoxelGenerator.worker_threads`): `worker_threads > 1`
+  dispatches `chunk_requested` jobs to Godot's native `WorkerThreadPool`, runs passes in
+  parallel (up to `worker_threads` in flight, queued requests), and supplies finished volumes
+  / emits `chunk_generated` and `prefab_markers_generated` on the main thread via a
+  `SceneTree.process_frame` poll. `worker_threads = 1` keeps synchronous main-thread behavior.
+- Thread-safety for shared generation state: `VoxelPrefabBuffer` mutex + `prepare_chunk_size()`,
+  `VoxelGenerator` column/state/prefab mutexes, lazy double-checked column cache, prefab marker
+  queue flushed on the main thread. New pass hook `prepare_generation(seed)` called on the main
+  thread before generation (wired for noise/data terrain, prefab placement/scatter) so workers
+  only read prewarmed noise/data/variant caches. `context.column()` passes the chunk seed to
+  `get_column()` so workers never query the `VoxelWorld` node. `MiniVoxelWorldGenerator` enables
+  `worker_threads = clamp(cpu_count, 2, 4)` by default.
+- **Multi-world `VoxelServer`**: world registry (`register_world`, `unregister_world`,
+  `get_world`, `get_world_ids`, `has_world`, `set_world_spawn`, `default_world_id`,
+  `default_spawns`); per-world state (journal, revision, replaying, game_ready/meta, edit
+  broadcasts) with optional trailing `world_id` on journal/revision/game-ready/apply helpers;
+  peers have an active world (`world_id` in hello/player state/players/welcome, default world
+  when absent, `unknown_world` rejection); chunk/edits/game_ready messages are world-scoped;
+  `world_switch` handling with `world_switch_validator`, `switch_peer_world(peer, world_id,
+  position)`, `peer_world_changed`, `get_peer_world_id`, `get_host_world_id`.
+- **Multi-world `VoxelClient`**: `world_changed(info)` / `world_switch_rejected(reason, data)`
+  signals, `request_world_switch(world_id, position)`, `get_active_world_id()`,
+  `get_known_worlds()`; world_changed reconfigures and reloads its `VoxelWorld`, imports the
+  target world journal into the edit buffer, updates players/observers, and resumes streaming;
+  remote observers are filtered to the active world; chunk/chunk_edits handlers ignore stale
+  worlds; `welcome` carries `world_id`/`worlds`.
+- Tests: `generator_test` 91 → 94 (threaded generation deterministic output/streaming,
+  main-thread marker signals); `multiplayer_test` 44 → 55 (multi-world dedicated server with
+  default + dungeon worlds in parallel, per-world journals/cells isolation, Bob in dungeon,
+  Alice in default, Bob switches to default: config/chunks/journal/edits transfer). Full suite:
+  781 assertions.
+
+### Changed
+
+- `docs/GENERATION.md` (threaded generation, `prepare_generation`, worker limits),
+  `docs/MULTIPLAYER.md` (multi-world hosting/switching protocol and API), `ARCHITECTURE.md`,
+  `COMMON_FOUNDATION.md`, `MINI_MINECRAFT.md`, README updated; versions 0.15.0.
+- Next framework steps: dedicated C++ pass ABI, multi-world save descriptors/selection,
+  gameplay data layer.
+
 ## [0.14.0] — 2026-12-30
 
 Data-only world generation profiles, generation columns, server-only mods, negative-Y chunks

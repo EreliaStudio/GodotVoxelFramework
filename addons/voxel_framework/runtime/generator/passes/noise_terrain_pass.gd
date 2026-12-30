@@ -94,6 +94,10 @@ func _flatten(height: int, world_x: int, world_z: int) -> int:
 	return clampi(height, min_height, max_height)
 
 
+func prepare_generation(p_seed: int) -> void:
+	_configure_noise(p_seed)
+
+
 ## Highest solid cell Y at a world column for the given world seed.
 func sample_height(world_x: int, world_z: int, p_seed: int) -> int:
 	return _flatten(_raw_height(world_x, world_z, p_seed), world_x, world_z)

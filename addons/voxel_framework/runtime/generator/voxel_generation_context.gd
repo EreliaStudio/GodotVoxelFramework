@@ -144,7 +144,7 @@ func count_id(id: int) -> int:
 ## every pass/chunk. Without a generator, returns a fresh column with the world height.
 func column(world_x: int, world_z: int) -> VoxelGenerationColumn:
 	if generator != null:
-		return generator.get_column(world_x, world_z)
+		return generator.get_column(world_x, world_z, seed)
 	var fallback := VoxelGenerationColumn.new(world_x, world_z, seed)
 	fallback.height = world.get_terrain_height_at(world_x, world_z) if world != null else 0
 	fallback.has_height = true
@@ -155,7 +155,7 @@ func column(world_x: int, world_z: int) -> VoxelGenerationColumn:
 ## passes, falling back to the last legacy `sample_height` pass or the world native profile).
 func height_at(world_x: int, world_z: int) -> int:
 	if generator != null:
-		return generator.sample_height(world_x, world_z)
+		return column(world_x, world_z).height
 	if world != null:
 		return world.get_terrain_height_at(world_x, world_z)
 	return 0

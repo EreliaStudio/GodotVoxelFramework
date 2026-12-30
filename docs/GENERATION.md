@@ -16,8 +16,12 @@ generation profiles) and configures a short pass pipeline. The framework owns:
 - **Data-only generation profiles** — `VoxelGenerationData` JSON (fields, height derivation,
   flat regions, biome/surface rules) loaded from the pack or server-only `mods/`, consumed by
   `VoxelDataTerrainPass`; reusable across generations without code changes.
+- **Native multithreading** — `VoxelGenerator.worker_threads > 1` dispatches chunk jobs to
+  Godot's native `WorkerThreadPool`; passes run in parallel, finished volumes are supplied on
+  the main thread, and the column cache / prefab buffer / marker registry are mutex-protected.
 - **Generic pass interface** — `VoxelGenerationPass` (`apply`/`generate`, `provides_height` +
-  `sample_height`, `provides_columns` + `populate_column`, `describe`, `enabled`, `pass_name`),
+  `sample_height`, `provides_columns` + `populate_column`, `prepare_generation`, `describe`,
+  `enabled`, `pass_name`),
   `VoxelGenerationContext` buffers, world/local helpers, hashes/noise, `column()`,
   `height_at()` and `place_prefab()`.
 - **Prefab buffer** — `VoxelPrefabBuffer`: expanded prefab placements are split into
@@ -52,6 +56,7 @@ trees.biome_ids = ["meadow", "forest"]
 trees.max_slope = 1.25
 trees.exclusion_regions = [{"min_x": -20, "max_x": 22, "min_z": -24, "max_z": 38}]
 generator.add_pass(trees)
+generator.worker_threads = 4   # >1: parallel chunk generation on the native WorkerThreadPool
 
 generator.attach(world)     # world becomes a remote-source sink fed by the generator
 add_child(world)            # streaming -> chunk_requested -> passes -> supply_chunk_volume
@@ -80,9 +85,17 @@ add_child(world)            # streaming -> chunk_requested -> passes -> supply_c
 6. Prefab placements register their **markers** once in the generator's marker registry for
    the server/game layer (spawns, POIs, entities, loot, ...).
 
-Chunk remesh workers (1–4 threads) remain active for boundary remeshes. GDScript passes run
-on the main thread so they can use the full engine API safely; `VoxelBaseTerrainPass`
-delegates the native legacy terrain to C++ if a game prefers `world.terrain_profile`.
+Chunk remesh workers (1–4 threads) remain active for boundary remeshes. With
+`worker_threads = 1` (default) GDScript passes run synchronously on the main thread;
+`worker_threads > 1` runs chunk generation jobs on Godot's native `WorkerThreadPool` (up to
+`worker_threads` jobs in flight), queues requests when all workers are busy and supplies
+finished volumes on the main thread (`chunk_generated` / `prefab_markers_generated` are emitted
+on the main thread). Before a threaded batch starts, passes are prepared on the main thread via
+`prepare_generation(seed)` (data/noise profiles prewarmed, prefab variants/placements loaded).
+Built-in passes and shared caches are thread-safe; custom passes used with `worker_threads >
+1` must be thread-safe and must use `context.column()` / `context.height_at()` /
+`context.place_prefab()` rather than mutating shared state. `VoxelBaseTerrainPass` delegates
+the native legacy terrain to C++ if a game prefers `world.terrain_profile`.
 
 ## Columns and generation data
 
@@ -196,6 +209,8 @@ world coordinates with `unit2/unit3/value_noise/fbm`, or iterate anchors on a wo
 `provides_columns`. Override `apply(context)` (or `generate(context)` with
 `generator.prefer_generate_alias = true`).
 
+- **Preparation**: `prepare_generation(seed)` is called on the main thread before generation;
+  built-in passes prewarm noise/data/prefab caches there so worker calls are read-only.
 - **Height provider**: `provides_height = true` + `sample_height(world_x, world_z, seed)`.
 - **Column provider**: `provides_columns = true` + `populate_column(column, seed)`; the
   generator calls it once when creating a cached column (in pipeline order). Typical uses:
@@ -209,7 +224,9 @@ world coordinates with `unit2/unit3/value_noise/fbm`, or iterate anchors on a wo
   `remove_pass(pass_or_name)`, `move_pass(from, to)`, `clear_passes()`, `get_pass(name)`,
   `get_pass_index(pass_or_name)`, `has_pass`, `count_passes`, `get_pass_names`,
   `set_pass_enabled(name, enabled)`.
-- **Columns**: `get_column(world_x, world_z)`, `sample_height(world_x, world_z)`,
+- **Threading**: `worker_threads` (1 = synchronous main thread, >1 = native
+  `WorkerThreadPool` parallel chunk generation with main-thread delivery).
+- **Columns**: `get_column(world_x, world_z, seed = NO_SEED)`, `sample_height(world_x, world_z)`,
   `column_cache_limit`, `clear_column_cache()`, `column_stats()`.
 - **Prefabs**: `prefab_buffer`, `clear_prefab_buffer()`, `stamp_prefab(context, ...)`,
   `get_generated_markers(tag = "")`, `clear_generated_markers()`; signal
@@ -367,7 +384,7 @@ See [VOXELS_AND_MODELS.md](VOXELS_AND_MODELS.md#2b-translucent-voxels-water-glas
 
 ## Tests and limitations
 
-`tests/generator_test.gd` (91 checks) covers context buffers/hashes/noise, pass ordering and
+`tests/generator_test.gd` (94 checks) covers context buffers/hashes/noise, pass ordering and
 management, callable/alias passes, native base fidelity, caves/ores/replace passes, cross-chunk
 prefab scatter, the prefab buffer (multi-chunk buckets, cache hits, `skip_existing`, spill/lazy
 buckets, eviction boundaries, placement eviction), `VoxelPrefabPlacementPass`, Perlin

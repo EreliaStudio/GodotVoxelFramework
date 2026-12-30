@@ -304,6 +304,78 @@ func _run() -> void:
 	for path in [state_file, alice_file, bob_file, reject_file, host_file]:
 		_remove(path)
 
+	# ==================================================================
+	# C. Multi-world dedicated server: two worlds in parallel + world switch.
+	# ==================================================================
+	var multi_stats := TMP_DIR.path_join("mp_multi_stats_%s.json" % stamp)
+	var alice_mw_file := TMP_DIR.path_join("mp_alice_mw_%s.json" % stamp)
+	var bob_mw_file := TMP_DIR.path_join("mp_bob_mw_%s.json" % stamp)
+	for path in [multi_stats, alice_mw_file, bob_mw_file]:
+		_remove(path)
+	var launcher_mw := VoxelServerLauncher.new()
+	launcher_mw.name = "DedicatedLauncherMW"
+	root.add_child(launcher_mw)
+	var launched_mw: Dictionary = await launcher_mw.launch_and_wait(0, {
+		"scene_path": FIXTURE_SCENE,
+		"extra_server_args": ["--multi-world", "--stats-file", multi_stats],
+	})
+	_check(bool(launched_mw.get("ok", false)), "dedicated server hosting multiple worlds starts (%s)" % str(launched_mw.get("error", "")))
+	var mw_port := int(launched_mw.get("port", 0))
+	var mw_server_pid := int(launched_mw.get("pid", 0))
+	var alice_mw_pid := _spawn_fixture([
+		"--role", "client", "--host", "127.0.0.1", "--port", mw_port, "--name", "AliceMW",
+		"--position", "8.5,12.5,20.5", "--out", alice_mw_file,
+		"--edit", "2,12,20,8,0,0", "--linger-ms", "2600",
+	])
+	var bob_mw_pid := _spawn_fixture([
+		"--role", "client", "--host", "127.0.0.1", "--port", mw_port, "--name", "BobMW",
+		"--position", "8.5,12.5,8.5", "--out", bob_mw_file, "--world-id", "dungeon",
+		"--edit", "2,12,20,9,0,0", "--linger-ms", "1600",
+		"--switch-world", "default", "--switch-position", "12.5,12.5,20.5",
+		"--switch-edit", "3,12,20,22,0,0", "--watch", "2,12,20,8",
+	])
+	_check(alice_mw_pid > 0 and bob_mw_pid > 0, "two real clients connect to different worlds of the same server")
+	var mw_live_box := [{}]
+	var mw_live := await _wait_until(func():
+		if not FileAccess.file_exists(multi_stats):
+			return false
+		var data := _read_json(multi_stats)
+		if data.is_empty():
+			return false
+		var stats: Dictionary = data.get("stats", {})
+		var journals: Dictionary = data.get("world_journals", {})
+		var cells: Dictionary = data.get("world_cells", {})
+		if int(stats.get("authenticated_peers", 0)) >= 2 and int(stats.get("worlds", 0)) == 2 and int(journals.get("default", 0)) >= 1 and int(journals.get("dungeon", 0)) >= 1 and int(cells.get("dungeon", 0)) == 9:
+			mw_live_box[0] = data.duplicate(true)
+			return true
+		return false
+	, 30000)
+	var mw_live_stats: Dictionary = mw_live_box[0]
+	_check(mw_live and (mw_live_stats.get("world_ids", []) as Array).has("default") and (mw_live_stats.get("world_ids", []) as Array).has("dungeon"), "server reports two registered worlds with independent journals/cells")
+	var alice_mw: Dictionary = await _wait_json(alice_mw_file, 30000)
+	var bob_mw: Dictionary = await _wait_json(bob_mw_file, 30000)
+	_check(bool(alice_mw.get("ok", false)) and str(alice_mw.get("world_id", "")) == "default" and int((alice_mw.get("world_config", {}) as Dictionary).get("seed", -1)) == 2026, "Alice joins the default world and receives its config (seed 2026)")
+	_check(bool(bob_mw.get("ok", false)) and str(bob_mw.get("world_id", "")) == "dungeon" and int((bob_mw.get("world_config", {}) as Dictionary).get("seed", -1)) == 7777, "Bob joins the dungeon world in parallel and receives its own config (seed 7777)")
+	_check(bool((bob_mw.get("edit_results", {}).get("2,12,20", {}) as Dictionary).get("ok", false)), "Bob edits his dungeon world while Alice edits the default world")
+	_check(bool(bob_mw.get("switched", false)) and str(bob_mw.get("world_id_after_switch", "")) == "default" and int((bob_mw.get("world_config_after_switch", {}) as Dictionary).get("seed", -1)) == 2026, "Bob switches from dungeon to default and receives the new world config")
+	_check(bool(bob_mw.get("switch_all_wanted", false)) and int(bob_mw.get("switch_loaded", 0)) >= 10 and int(bob_mw.get("switch_wanted", 0)) >= 10, "after switching worlds the client streams the target world chunks (%d/%d)" % [int(bob_mw.get("switch_loaded", 0)), int(bob_mw.get("switch_wanted", 0))])
+	_check(bool((bob_mw.get("watch_results", {}).get("2,12,20", {}) as Dictionary).get("ok", false)), "world switch transfers the target world edit journal (Bob sees Alice's default-world edit)")
+	_check(bool(bob_mw.get("switch_edit_ok", false)) and int(bob_mw.get("switch_edit_value", 0)) == 22, "the switched client edits the target world and receives its authoritative broadcast")
+	await create_timer(0.5).timeout
+	var mw_final := _read_json(multi_stats)
+	var mw_journals: Dictionary = mw_final.get("world_journals", {})
+	var mw_cells: Dictionary = mw_final.get("world_cells", {})
+	_check(int(mw_journals.get("default", 0)) == 2 and int(mw_journals.get("dungeon", 0)) == 1 and int(mw_cells.get("default", 0)) == 8 and int(mw_cells.get("dungeon", 0)) == 9, "journals and voxel cells stay isolated per world (default 2 edits/cell 8, dungeon 1 edit/cell 9)")
+	launcher_mw.stop()
+	await process_frame
+	await process_frame
+	_kill(alice_mw_pid)
+	_kill(bob_mw_pid)
+	launcher_mw.queue_free()
+	await process_frame
+	for path in [multi_stats, alice_mw_file, bob_mw_file]:
+		_remove(path)
+
 	print("[mp] RESULT passed=%d failed=%d" % [_passed, _failed])
 	print("[mp] %s" % ("PASS" if _failed == 0 else "FAIL"))
 	quit(0 if _failed == 0 else 1)

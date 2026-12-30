@@ -218,6 +218,15 @@ func _configure_noise(field_name: String, spec: Dictionary, p_seed: int) -> Fast
 	return entry["noise"]
 
 
+## Configures/caches every noise field for `p_seed` so later sampling calls are read-only
+## (safe to share a loaded profile across threaded chunk generation).
+func prewarm_noise(p_seed: int) -> void:
+	for field_name in fields:
+		var spec = fields[field_name]
+		if spec is Dictionary and str((spec as Dictionary).get("type", "noise2d")) == "noise2d":
+			_configure_noise(str(field_name), spec, p_seed)
+
+
 ## Samples every configured field at a world column. Deterministic for (seed, x, z).
 func sample_fields(world_x: int, world_z: int, p_seed: int) -> Dictionary:
 	var values: Dictionary = {}

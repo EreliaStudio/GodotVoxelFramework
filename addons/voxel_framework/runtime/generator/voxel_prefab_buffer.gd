@@ -27,6 +27,7 @@ var max_cached_buckets: int = 4096
 ## Maximum number of registered placements kept in memory (FIFO eviction).
 var max_placements: int = 4096
 
+var _mutex: Mutex = Mutex.new()
 var _placements: Dictionary = {}
 var _placement_order: Array = []
 var _buckets: Dictionary = {}
@@ -55,6 +56,23 @@ static func chunk_of_cell(cell: Vector3i, p_chunk_size: int) -> Vector3i:
 
 
 func clear() -> void:
+	_mutex.lock()
+	_clear_unlocked()
+	_mutex.unlock()
+
+
+## Updates the chunk size used for buckets; clears cached placements when it changes.
+func prepare_chunk_size(p_chunk_size: int) -> bool:
+	_mutex.lock()
+	var changed := chunk_size != p_chunk_size
+	if changed:
+		chunk_size = p_chunk_size
+		_clear_unlocked()
+	_mutex.unlock()
+	return changed
+
+
+func _clear_unlocked() -> void:
 	_placements.clear()
 	_placement_order.clear()
 	_buckets.clear()
@@ -80,6 +98,13 @@ func _bucket_key(placement_key: String, coord: Vector3i) -> String:
 func place(prefab: Dictionary, origin: Vector3i = Vector3i.ZERO, turns: int = 0, options: Dictionary = {}) -> String:
 	if prefab.is_empty():
 		return ""
+	_mutex.lock()
+	var key := _place_unlocked(prefab, origin, turns, options)
+	_mutex.unlock()
+	return key
+
+
+func _place_unlocked(prefab: Dictionary, origin: Vector3i, turns: int, options: Dictionary) -> String:
 	var key := str(options.get("key", ""))
 	if key == "":
 		key = "%d:%d:%d:%d:%d" % [prefab.hash(), origin.x, origin.y, origin.z, posmod(turns, 4)]
@@ -200,6 +225,13 @@ func _get_bucket(placement_key: String, coord: Vector3i) -> Array:
 func apply_chunk(context: VoxelGenerationContext, placement_key: String, coord: Vector3i, options: Dictionary = {}) -> int:
 	if context == null or placement_key == "":
 		return 0
+	_mutex.lock()
+	var applied := _apply_chunk_unlocked(context, placement_key, coord, options)
+	_mutex.unlock()
+	return applied
+
+
+func _apply_chunk_unlocked(context: VoxelGenerationContext, placement_key: String, coord: Vector3i, options: Dictionary) -> int:
 	var entries := _get_bucket(placement_key, coord)
 	if entries.is_empty():
 		return 0
@@ -225,10 +257,20 @@ func apply_chunk(context: VoxelGenerationContext, placement_key: String, coord: 
 ## Returns a copy of the edits generated for one chunk of a placement (builds the bucket if
 ## needed, with the same cache rules as `apply_chunk`). Useful for tests/tools.
 func get_chunk_edits(placement_key: String, coord: Vector3i) -> Array:
-	return _get_bucket(placement_key, coord).duplicate(true)
+	_mutex.lock()
+	var result := _get_bucket(placement_key, coord).duplicate(true)
+	_mutex.unlock()
+	return result
 
 
 func get_placement(placement_key: String) -> Dictionary:
+	_mutex.lock()
+	var result := _get_placement_unlocked(placement_key)
+	_mutex.unlock()
+	return result
+
+
+func _get_placement_unlocked(placement_key: String) -> Dictionary:
 	if not _placements.has(placement_key):
 		return {}
 	var record: Dictionary = _placements[placement_key]
@@ -246,17 +288,30 @@ func get_placement(placement_key: String) -> Dictionary:
 ## World-space markers (rotated + translated by the placement origin) for a registered
 ## placement; empty array when the prefab has no markers or the placement was evicted.
 func get_placement_markers(placement_key: String) -> Array:
-	if not _placements.has(placement_key):
-		return []
-	var record: Dictionary = _placements[placement_key]
-	return (record.get("markers", []) as Array).duplicate(true)
+	_mutex.lock()
+	var result: Array = []
+	if _placements.has(placement_key):
+		var record: Dictionary = _placements[placement_key]
+		result = (record.get("markers", []) as Array).duplicate(true)
+	_mutex.unlock()
+	return result
 
 
 func has_placement(placement_key: String) -> bool:
-	return _placements.has(placement_key)
+	_mutex.lock()
+	var present := _placements.has(placement_key)
+	_mutex.unlock()
+	return present
 
 
 func stats() -> Dictionary:
+	_mutex.lock()
+	var result := _stats_unlocked()
+	_mutex.unlock()
+	return result
+
+
+func _stats_unlocked() -> Dictionary:
 	var spilled := 0
 	var multi_chunk := 0
 	var overflow_chunks := 0

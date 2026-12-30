@@ -26,7 +26,7 @@ contract a game's main scene must implement.
 | Class | Role |
 | --- | --- |
 | `VoxelNetworkChannel` | Fixed-path RPC relay `/root/VoxelNetworkChannel`: reliable `_c2s`/`_s2c` (client→server any_peer / server→client authority) and unreliable-ordered `_c2s_fast`/`_s2c_fast`; emits `c2s_received(peer, kind, payload)` / `s2c_received(kind, payload)`. Both processes add it under the same root path so RPC paths match. |
-| `VoxelServer` | Authoritative session attached to a `VoxelWorld`: handshake, peer table, per-player observers, request queue/throttle, edit intent validation + journal + broadcast, player states, events, custom messages, game-ready, save journal export/import. |
+| `VoxelServer` | Authoritative session hosting one or more `VoxelWorld`s by `world_id`: handshake, peer table, per-player observers, request queue/throttle, edit intent validation + per-world journal/revision + world-scoped broadcast, player states/world, events, custom messages, game-ready per world, world switching, save journal export/import. |
 | `VoxelClient` | Remote-source client attached to a `VoxelWorld`: handshake, pending request queue, chunk supply, buffered/loaded edit application, remote player table, automatic remote-player observers, events/messages, save requests. |
 | `VoxelServerLauncher` | Hidden local dedicated server process launcher + free-port picker, ready-file wait, parent liveness helper, arg parsing helpers. |
 | `VoxelRemotePlayerProxy` | Optional lightweight avatar proxy (capsule/head/visor/label) driven by replicated player dictionaries. |
@@ -67,6 +67,53 @@ forwarded to `VoxelServer.message_received`; unknown server→client messages to
   `server_full` are also rejected. Unauthenticated connections are dropped after 10 s.
 - The addon handshake does not yet download packs over HTTP: the rejection payload is ready
   for a future HTTP pack requirement/download/update step (see remaining work below).
+
+### Multi-world hosting
+
+One server can host several `VoxelWorld`s **in parallel**, each with its own seed/size/view,
+observers, chunk streaming, edit journal/revision and game-ready state:
+
+```gdscript
+server.world = overworld                  # default world, registered as default_world_id ("default")
+server.register_world("dungeon", dungeon_world)
+server.set_world_spawn("dungeon", Vector3(8.5, 12.5, 8.5))
+server.start(port)                        # registers the primary world under default_world_id
+server.mark_game_ready({"room": true})    # default world
+server.mark_game_ready({"mode": "dungeon"}, "dungeon")
+```
+
+- `register_world(world_id, world)`, `unregister_world(id)`, `get_world(id)`,
+  `get_world_ids()`, `has_world(id)`, `set_world_spawn(id, spawn)`; `default_world_id` names
+  the primary world (assigning `world` and calling `start()` auto-registers it).
+- Each world state stores its own `journal`, `revision`, `replaying`, `game_ready` and
+  `game_ready_meta`; all helpers accept an optional trailing `world_id`:
+  `get_revision(id)`, `reset_journal(id)`, `export_journal_edits(id)`,
+  `import_journal_edits(edits, revision, id)`, `get_journal_edit_count(id)`,
+  `get_chunk_journal(coord, id)`, `mark_game_ready(meta, id)`, `is_game_ready(id)`,
+  `get_game_ready_meta(id)`, `apply_edits(edits, id)`.
+- A player is attached to one **active world** (`join_data.world_id`, absent = default world;
+  the server rejects unknown ids with `unknown_world`). `get_peer_world_id(peer)`,
+  `get_players(world_id)`, per-world observers/chunks and world-scoped `chunk`, `chunk_edits`,
+  `game_ready` payloads keep worlds isolated while players in different worlds share the same
+  server/peer table and global events/messages.
+- **Switching**: client `request_world_switch(world_id, position = null)` sends `world_switch`
+  `{world_id, position?}`; server validates the target, optional
+  `world_switch_validator(peer, from_world_id, to_world_id, payload) -> bool`, removes the old
+  observer, clears pending chunk requests and adds the observer on the target world. The client
+  receives `world_changed` `{world_id, world, worlds, position, revision, game_ready,
+  game_ready_meta, players, edits}`: it reconfigures its `VoxelWorld` (seed/size/radii),
+  reloads content/chunks, imports the target journal into its edit buffer, updates players and
+  starts requesting target-world chunks. Client API: `world_changed(info)` signal,
+  `world_switch_rejected(reason, data)`, `get_active_world_id()`, `get_known_worlds()`. Server
+  helpers: `switch_peer_world(peer, world_id, position = null)`,
+  `peer_world_changed(peer, from, to)`, `get_host_world_id()` (host local player defaults to
+  the primary world; `switch_peer_world(1, ...)` updates the host table entry — a listen server
+  game manages its own local `VoxelWorld` node when switching the host).
+- `welcome` carries `world_id`, `worlds`, the active world's `world` config, `revision`,
+  `game_ready` and `game_ready_meta`; `player_joined`/`player_state` entries include
+  `world_id`; clients keep remote observers only for players in their active world.
+- Multi-world saves are not yet captured by `VoxelSaveStore` (it captures the primary/default
+  world; per-world save descriptors are planned with the world-selection menu).
 
 ### Authoritative world & edits
 
@@ -174,12 +221,14 @@ forwarded to `VoxelServer.message_received`; unknown server→client messages to
 
 ## Tests
 
-- `tests/multiplayer_test.gd` (44 checks): real ENet dedicated subprocess launched with
+- `tests/multiplayer_test.gd` (55 checks): real ENet dedicated subprocess launched with
   `VoxelServerLauncher` + two real client subprocesses at different positions (chunk streaming
   union + per-peer sets + remote-player auto observers, cross-player edit replication, events,
   player table, pack hash mismatch rejection, launcher cleanup); in-process listen server
   (local observer 0 + peer observer, host direct edits, client edit intent, host state,
-  events, save/host stats); world journal checks.
+  events, save/host stats); world journal checks; multi-world dedicated server with default +
+  dungeon worlds in parallel, per-world journal/cell isolation, and a client switching from
+  dungeon to default (config, chunks, target journal transfer, post-switch edit).
 - `tests/save_load_test.gd` (45 checks): addon save store/journal replay, full demo solo
   save→load→menu flow with hidden `--load-save` server, and player-hosted main + real client
   subprocess (edit/geometry replication, remote proxies, host save).

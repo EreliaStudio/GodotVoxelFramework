@@ -67,6 +67,12 @@ func _load_placement_data(placement: Dictionary) -> Dictionary:
 	return data
 
 
+func prepare_generation(_p_seed: int) -> void:
+	for placement_variant in placements:
+		if placement_variant is Dictionary:
+			_load_placement_data(placement_variant)
+
+
 func apply(context: VoxelGenerationContext) -> void:
 	for index in range(placements.size()):
 		var variant = placements[index]

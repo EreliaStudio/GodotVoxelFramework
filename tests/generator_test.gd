@@ -653,7 +653,47 @@ func _run() -> void:
 	await process_frame
 
 	# ------------------------------------------------------------------
-	# 7. MiniVoxelWorldGenerator pipeline (Perlin heights + spawn prefabs + tree/rock prefabs).
+	# 6b. Native multithreaded pass generation (WorkerThreadPool).
+	# ------------------------------------------------------------------
+	var threaded_world := VoxelWorld.new()
+	threaded_world.set_seed(2026)
+	threaded_world.set_chunk_size(16)
+	threaded_world.set_view_distance(1)
+	threaded_world.set_vertical_radius(0)
+	threaded_world.set_worker_threads(1)
+	threaded_world.set_stream_center(Vector3(0.5, 11.5, 20.5))
+	threaded_world.set_registry(registry)
+	var threaded_gen := MiniVoxelWorldGenerator.new(pack)
+	threaded_gen.worker_threads = 4
+	var threaded_marker_events := [0]
+	threaded_gen.prefab_markers_generated.connect(func(_markers): threaded_marker_events[0] += 1)
+	threaded_gen.attach(threaded_world)
+	root.add_child(threaded_world)
+	var threaded_loaded := await _wait_until(func():
+		var wanted_now: Array = threaded_world.get_wanted_chunks()
+		if wanted_now.is_empty():
+			return false
+		for coord_now in wanted_now:
+			if not threaded_world.is_chunk_loaded(coord_now):
+				return false
+		return int(threaded_world.get_stats().get("queued_chunks", 0)) == 0
+	, 15000)
+	var threaded_wanted: Array = threaded_world.get_wanted_chunks()
+	_check(threaded_loaded and threaded_wanted.size() == 9 and threaded_world.get_loaded_chunks().size() == 9 and threaded_gen.generated_chunks >= 9, "threaded generator (worker_threads=4) streams all wanted chunks asynchronously (%d wanted, %d generated)" % [threaded_wanted.size(), threaded_gen.generated_chunks])
+	var threaded_compare := MiniVoxelWorldGenerator.new(pack)
+	threaded_compare.worker_threads = 1
+	var threaded_coord: Vector3i = threaded_wanted[0]
+	var threaded_export: Dictionary = threaded_world.export_chunk_volume(threaded_coord)
+	var threaded_expected: Dictionary = threaded_compare.generate_chunk(threaded_coord)
+	_check(threaded_export.ids == threaded_expected.ids and threaded_export.orientations == threaded_expected.orientations, "threaded chunk output is identical to synchronous generation (deterministic passes/columns/prefabs)")
+	_check(threaded_marker_events[0] >= 1 and threaded_gen.get_generated_markers("spawn").size() == 1, "prefab markers are registered and published on the main thread during threaded generation")
+	threaded_gen.detach()
+	threaded_world.queue_free()
+	await process_frame
+	await process_frame
+
+	# ------------------------------------------------------------------
+	# 7. MiniVoxelWorldGenerator pipeline (data-only Perlin profile + spawn prefabs + tree/rock prefabs).
 	# ------------------------------------------------------------------
 	var demo := MiniVoxelWorldGenerator.new(pack)
 	_check(demo.get_pass_names() == ["height", "spawn_prefabs", "trees", "rocks"], "demo world generator registers its passes in pipeline order")

@@ -109,6 +109,10 @@ func _load_data() -> Dictionary:
 	return variants[0].get("data", {})
 
 
+func prepare_generation(_p_seed: int) -> void:
+	_load_variants()
+
+
 ## Maximum horizontal reach of the prefab over all four quarter turns (plus 1 cell margin).
 static func _compute_reach(data: Dictionary) -> int:
 	var blocks_variant = data.get("blocks", [])

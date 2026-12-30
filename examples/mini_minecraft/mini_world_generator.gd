@@ -26,6 +26,7 @@ func _init(p_pack: VoxelContentPack = null) -> void:
 		_voxel_pack = VoxelContentPack.new()
 		_voxel_pack.load_dir(ProjectSettings.globalize_path("res://starter_pack"))
 	_build_pipeline()
+	worker_threads = clampi(OS.get_processor_count(), 2, 4)
 
 
 static func create_height_pass(p_pack: VoxelContentPack = null) -> VoxelDataTerrainPass:

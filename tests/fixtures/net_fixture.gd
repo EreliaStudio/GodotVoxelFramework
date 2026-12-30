@@ -7,6 +7,7 @@ extends Node
 var _args: PackedStringArray
 var _server: VoxelServer
 var _world: VoxelWorld
+var _world_dungeon: VoxelWorld
 var _ready_file: String = ""
 var _stats_file: String = ""
 var _parent_pid: int = 0
@@ -78,6 +79,21 @@ func _start_dedicated() -> void:
 	_world.set_stream_center(Vector3(8.5, 12.5, 20.5))
 	add_child(_world)
 	_world.set_stream_observer(1000000, Vector3(8.5, 12.5, 20.5), 1, 1, -500)
+	var multi_world := VoxelServerLauncher.has_arg(_args, "--multi-world")
+	if multi_world:
+		_world_dungeon = VoxelWorld.new()
+		_world_dungeon.name = "ServerWorldDungeon"
+		_world_dungeon.set_seed(7777)
+		_world_dungeon.set_chunk_size(16)
+		_world_dungeon.set_voxel_size(1.0)
+		_world_dungeon.set_view_distance(1)
+		_world_dungeon.set_vertical_radius(1)
+		_world_dungeon.set_worker_threads(1)
+		_world_dungeon.set_registry(_load_registry())
+		_world_dungeon.set_local_observer_enabled(false)
+		_world_dungeon.set_stream_center(Vector3(8.5, 12.5, 8.5))
+		add_child(_world_dungeon)
+		_world_dungeon.set_stream_observer(1000001, Vector3(8.5, 12.5, 8.5), 1, 1, -500)
 	_server = VoxelServer.new()
 	_server.name = "Server"
 	_server.world = _world
@@ -86,12 +102,17 @@ func _start_dedicated() -> void:
 	_server.server_name = "Fixture Dedicated"
 	add_child(_server)
 	_server.event_received.connect(func(_name, _data, _sender): pass)
+	if multi_world:
+		_server.register_world("dungeon", _world_dungeon)
+		_server.set_world_spawn("dungeon", Vector3(8.5, 12.5, 8.5))
 	var ok := _server.start(port, {"pack_hash": _content_hash(), "chunks_per_tick": 4})
 	if not ok:
 		print("[net_fixture] server start failed")
 		get_tree().quit(2)
 		return
 	_server.mark_game_ready({"room": "fixture", "mode": "dedicated"})
+	if multi_world:
+		_server.mark_game_ready({"mode": "dungeon"}, "dungeon")
 	if _ready_file != "":
 		var file := FileAccess.open(_ready_file, FileAccess.WRITE)
 		if file != null:
@@ -112,12 +133,23 @@ func _write_stats() -> void:
 	for peer_id in _server.get_peer_ids():
 		observer_chunks[str(peer_id)] = _server.get_peer_chunks(int(peer_id)).size()
 		observer_counts[str(peer_id)] = _world.get_observer_chunks(int(peer_id)).size()
+	var world_journals: Dictionary = {}
+	var world_ids: Array = _server.get_world_ids()
+	for wid in world_ids:
+		world_journals[str(wid)] = _server.get_journal_edit_count(str(wid))
+	var dungeon_world := _server.get_world("dungeon")
 	var data := {
 		"stats": _server.get_stats(),
 		"players": _server.get_players(),
 		"peer_chunks": observer_chunks,
 		"observer_counts": observer_counts,
 		"world": _world.get_stats(),
+		"world_ids": world_ids,
+		"world_journals": world_journals,
+		"world_cells": {
+			"default": _world.get_voxel(Vector3i(2, 12, 20)),
+			"dungeon": dungeon_world.get_voxel(Vector3i(2, 12, 20)) if dungeon_world != null else 0,
+		},
 		"journal": _server.get_journal_edit_count(),
 		"edits_cells": {
 			"alice": _world.get_voxel(Vector3i(2, 12, 20)),
@@ -205,6 +237,15 @@ func _start_client() -> void:
 		"game_ready": false,
 		"local_peer_id": 0,
 		"world_config": {},
+		"world_id": "default",
+		"world_id_after_switch": "",
+		"switch_requested": "",
+		"switched": false,
+		"switch_loaded": 0,
+		"switch_wanted": 0,
+		"switch_all_wanted": false,
+		"switch_edit_ok": false,
+		"world_config_after_switch": {},
 		"final_state": {},
 	}
 	_world = VoxelWorld.new()
@@ -242,7 +283,7 @@ func _start_client() -> void:
 	var started := client.start(host, port, {
 		"pack_hash": pack_hash,
 		"name": name,
-		"join_data": {"position": position, "yaw": 0.0},
+		"join_data": {"position": position, "yaw": 0.0, "world_id": _get_arg("--world-id", "default")},
 	})
 	if not started:
 		result["error"] = "client_start_failed"
@@ -274,6 +315,7 @@ func _start_client() -> void:
 	result["peer_id"] = client.get_local_peer_id()
 	result["local_peer_id"] = client.get_local_peer_id()
 	result["game_ready"] = bool(client.get_stats().get("game_ready", false))
+	result["world_id"] = client.get_active_world_id()
 	result["world_config"] = client.get_welcome().get("world", {})
 	# Wait for all currently wanted chunks (real streaming from the server).
 	await _wait_until(func():
@@ -308,6 +350,43 @@ func _start_client() -> void:
 			"ok": _world.get_voxel(cell) == v_id,
 		}
 		client.send_event("edit_done", {"name": name, "cell": [cell.x, cell.y, cell.z], "id": v_id})
+	var switch_world_arg := _get_arg("--switch-world", "")
+	if switch_world_arg != "":
+		var switch_pos := _parse_vec3_list(_get_arg("--switch-position", "8.5,12.5,20.5"), Vector3(8.5, 12.5, 20.5))
+		var changed_box := [false]
+		client.world_changed.connect(func(_info): changed_box[0] = true)
+		result["switch_requested"] = switch_world_arg
+		client.request_world_switch(switch_world_arg, switch_pos)
+		await _wait_until(func(): return changed_box[0], 15000)
+		result["switched"] = changed_box[0] and client.get_active_world_id() == switch_world_arg
+		await get_tree().create_timer(0.3).timeout
+		await _wait_until(func():
+			var wanted: Array = _world.get_wanted_chunks()
+			if wanted.is_empty():
+				return false
+			for coord in wanted:
+				if not _world.is_chunk_loaded(coord):
+					return false
+			return int(_world.get_stats().get("requested_chunks", 0)) == 0
+		, 15000)
+		var switch_wanted: Array = _world.get_wanted_chunks()
+		var switch_loaded: Array = _world.get_loaded_chunks()
+		result["switch_loaded"] = switch_loaded.size()
+		result["switch_wanted"] = switch_wanted.size()
+		result["switch_all_wanted"] = switch_wanted.size() > 0 and switch_loaded.size() >= switch_wanted.size()
+		result["world_config_after_switch"] = client.get_welcome().get("world", {})
+		result["world_id_after_switch"] = client.get_active_world_id()
+		var switch_edit_text := _get_arg("--switch-edit", "")
+		if switch_edit_text != "":
+			var switch_edit := _parse_edit_list(switch_edit_text)
+			if not switch_edit.is_empty():
+				var sw_cell: Vector3i = switch_edit["cell"]
+				var sw_id := int(switch_edit["id"])
+				client.request_edits([switch_edit])
+				await _wait_until(func(): return _world.get_voxel(sw_cell) == sw_id, 10000)
+				result["switch_edit_ok"] = _world.get_voxel(sw_cell) == sw_id
+				result["switch_edit_cell"] = "%d,%d,%d" % [sw_cell.x, sw_cell.y, sw_cell.z]
+				result["switch_edit_value"] = _world.get_voxel(sw_cell)
 	for watch_text in _get_args("--watch"):
 		var parts := str(watch_text).split(",")
 		if parts.size() < 4:

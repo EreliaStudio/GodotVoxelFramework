@@ -19,6 +19,7 @@ var min_y: int = 0
 
 var _ensure_attempted: bool = false
 var _warned_missing_voxel: Dictionary = {}
+var _warning_mutex: Mutex = Mutex.new()
 
 
 func _init(p_name: String = "data_terrain") -> void:
@@ -63,9 +64,13 @@ func _resolve_voxel(value) -> int:
 			return int(voxel_map[key])
 		if key.is_valid_int():
 			return int(key)
+		_warning_mutex.lock()
 		if not _warned_missing_voxel.has(key):
 			_warned_missing_voxel[key] = true
+			_warning_mutex.unlock()
 			push_warning("VoxelDataTerrainPass '%s': voxel inconnu '%s'." % [pass_name, key])
+		else:
+			_warning_mutex.unlock()
 	return 0
 
 
@@ -83,6 +88,11 @@ func _effective_min_y() -> int:
 	if generation_data != null and generation_data.raw.has("min_y"):
 		return generation_data.min_y
 	return min_y
+
+
+func prepare_generation(p_seed: int) -> void:
+	if _ensure_data():
+		generation_data.prewarm_noise(p_seed)
 
 
 func sample_height(world_x: int, world_z: int, p_seed: int) -> int:

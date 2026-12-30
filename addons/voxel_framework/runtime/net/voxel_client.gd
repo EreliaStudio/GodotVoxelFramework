@@ -22,6 +22,9 @@ signal chunk_received(coord: Vector3i)
 signal edit_received(edits: Array, revision: int)
 signal edit_requested(edits: Array)
 signal server_message(kind: String, payload: Variant)
+## Emitted when the server switches this client to another world (portal/game logic).
+signal world_changed(info: Dictionary)
+signal world_switch_rejected(reason: String, data: Dictionary)
 
 const PROTOCOL_VERSION := 1
 const MAX_PENDING_REQUESTS := 2048
@@ -57,6 +60,8 @@ var _chunks_received: int = 0
 var _edits_received: int = 0
 var _requests_sent: int = 0
 var _rejected_info: Dictionary = {}
+var _active_world_id: String = "default"
+var _known_worlds: Array = []
 
 
 func _ready() -> void:
@@ -109,6 +114,8 @@ func start(host: String, port: int, p_options: Dictionary = {}) -> bool:
 	_last_revision = 0
 	_server_game_ready = false
 	_rejected_info = {}
+	_active_world_id = str(join_data.get("world_id", "default"))
+	_known_worlds = []
 	_chunks_received = 0
 	_edits_received = 0
 	_requests_sent = 0
@@ -220,6 +227,14 @@ func get_rejected_info() -> Dictionary:
 	return _rejected_info.duplicate(true)
 
 
+func get_active_world_id() -> String:
+	return _active_world_id
+
+
+func get_known_worlds() -> Array:
+	return _known_worlds.duplicate()
+
+
 func get_pending_requests() -> int:
 	return _pending_requests.size()
 
@@ -237,6 +252,8 @@ func get_stats() -> Dictionary:
 		"pending_requests": _pending_requests.size(),
 		"revision": _last_revision,
 		"game_ready": _server_game_ready,
+		"world_id": _active_world_id,
+		"worlds": _known_worlds.size(),
 	}
 
 
@@ -294,6 +311,19 @@ func send_message(kind: String, data: Variant = null) -> bool:
 	if not _joined_flag or kind.is_empty():
 		return false
 	VoxelNetworkChannel.send_to_server(_channel, "message", {"kind": kind, "data": data}, true)
+	return true
+
+
+## Requests an authoritative switch to another registered world (optionally at a given
+## position; otherwise the target world's spawn is used). The server answers with
+## `world_changed` or `world_switch_rejected`.
+func request_world_switch(world_id: String, position = null) -> bool:
+	if not _joined_flag or world_id == "":
+		return false
+	var payload: Dictionary = {"world_id": world_id}
+	if position is Vector3:
+		payload["position"] = position
+	VoxelNetworkChannel.send_to_server(_channel, "world_switch", payload, true)
 	return true
 
 
@@ -367,6 +397,12 @@ func _on_s2c(kind: String, payload: Variant) -> void:
 				_server_game_ready = true
 				var meta: Dictionary = payload if payload is Dictionary else {}
 				game_ready.emit(meta.duplicate(true))
+		"world_changed":
+			if _joined_flag and payload is Dictionary:
+				_handle_world_changed(payload)
+		"world_switch_rejected":
+			if _joined_flag and payload is Dictionary:
+				world_switch_rejected.emit(str(payload.get("reason", "rejected")), payload.duplicate(true))
 		"message":
 			if _joined_flag and payload is Dictionary:
 				message_received.emit(str(payload.get("kind", "")), payload.get("data"))
@@ -385,22 +421,12 @@ func _handle_welcome(payload: Dictionary) -> void:
 	_joined_flag = true
 	_joining = false
 	_local_peer_id = int(payload.get("peer_id", 0))
+	_active_world_id = str(payload.get("world_id", "default"))
+	var worlds_list = payload.get("worlds", [])
+	_known_worlds = worlds_list.duplicate() if worlds_list is Array else [_active_world_id]
 	_last_revision = int(payload.get("revision", 0))
 	var world_info: Dictionary = payload.get("world", {})
-	if world_info.has("spawn") and world_info["spawn"] is Vector3:
-		_spawn = world_info["spawn"]
-	if world != null:
-		if world_info.has("seed"):
-			world.set_seed(int(world_info["seed"]))
-		if world_info.has("chunk_size"):
-			world.set_chunk_size(int(world_info["chunk_size"]))
-		if world_info.has("voxel_size"):
-			world.set_voxel_size(float(world_info["voxel_size"]))
-		if world_info.has("view_distance"):
-			world.set_view_distance(int(world_info["view_distance"]))
-		if world_info.has("vertical_radius"):
-			world.set_vertical_radius(int(world_info["vertical_radius"]))
-		world.set_remote_source(true)
+	_apply_world_config(world_info)
 	var existing = payload.get("players", [])
 	_players.clear()
 	if existing is Array:
@@ -423,6 +449,97 @@ func _handle_welcome(payload: Dictionary) -> void:
 		game_ready.emit(meta.duplicate(true))
 
 
+func _apply_world_config(world_info: Dictionary) -> void:
+	if world_info.has("spawn") and world_info["spawn"] is Vector3:
+		_spawn = world_info["spawn"]
+	if world == null:
+		return
+	if world_info.has("seed"):
+		world.set_seed(int(world_info["seed"]))
+	if world_info.has("chunk_size"):
+		world.set_chunk_size(int(world_info["chunk_size"]))
+	if world_info.has("voxel_size"):
+		world.set_voxel_size(float(world_info["voxel_size"]))
+	if world_info.has("view_distance"):
+		world.set_view_distance(int(world_info["view_distance"]))
+	if world_info.has("vertical_radius"):
+		world.set_vertical_radius(int(world_info["vertical_radius"]))
+	world.set_remote_source(true)
+
+
+func _handle_world_changed(payload: Dictionary) -> void:
+	_active_world_id = str(payload.get("world_id", "default"))
+	var worlds_list = payload.get("worlds", [])
+	if worlds_list is Array:
+		_known_worlds = (worlds_list as Array).duplicate()
+	var world_info: Dictionary = payload.get("world", {})
+	_pending_requests.clear()
+	_pending_set.clear()
+	_edit_buffer.clear()
+	_last_revision = int(payload.get("revision", 0))
+	_server_game_ready = bool(payload.get("game_ready", false))
+	_apply_world_config(world_info)
+	if world != null:
+		world.set_stream_center(_spawn)
+		world.reload_content()
+	var existing = payload.get("players", [])
+	_players.clear()
+	if existing is Array:
+		for info_variant in existing:
+			if info_variant is Dictionary:
+				var info: Dictionary = info_variant
+				var id := int(info.get("id", 0))
+				if id > 0 and id != _local_peer_id:
+					_players[id] = info.duplicate(true)
+	elif existing is Dictionary:
+		for id in existing:
+			if int(id) != _local_peer_id and existing[id] is Dictionary:
+				_players[int(id)] = (existing[id] as Dictionary).duplicate(true)
+	_sync_remote_observers()
+	_buffer_world_journal(payload.get("edits", []))
+	_welcome["world_id"] = _active_world_id
+	_welcome["world"] = world_info.duplicate(true)
+	_welcome["worlds"] = _known_worlds.duplicate()
+	_welcome["revision"] = _last_revision
+	_welcome["game_ready"] = _server_game_ready
+	_welcome["game_ready_meta"] = (payload.get("game_ready_meta", {}) as Dictionary).duplicate(true)
+	world_changed.emit(payload.duplicate(true))
+	players_changed.emit(_players.duplicate(true))
+	if _server_game_ready:
+		var meta: Dictionary = payload.get("game_ready_meta", {})
+		game_ready.emit(meta.duplicate(true))
+
+
+func _buffer_world_journal(source) -> void:
+	if not (source is Array) or world == null:
+		return
+	var chunk_size := world.get_chunk_size()
+	for variant in source:
+		if not (variant is Dictionary):
+			continue
+		var edit: Dictionary = variant
+		if not edit.has("id"):
+			continue
+		var cell := Vector3i.ZERO
+		var cell_value = edit.get("cell", null)
+		if cell_value is Vector3i:
+			cell = cell_value
+		elif cell_value is Array and cell_value.size() >= 3:
+			cell = Vector3i(int(cell_value[0]), int(cell_value[1]), int(cell_value[2]))
+		else:
+			continue
+		var clean := {
+			"cell": cell,
+			"id": int(edit["id"]),
+			"turns": posmod(int(edit.get("turns", 0)), 4),
+			"flip": bool(edit.get("flip", false)),
+		}
+		var coord := Vector3i(floori(float(cell.x) / float(chunk_size)), floori(float(cell.y) / float(chunk_size)), floori(float(cell.z) / float(chunk_size)))
+		if not _edit_buffer.has(coord):
+			_edit_buffer[coord] = []
+		(_edit_buffer[coord] as Array).append(clean)
+
+
 func _process(_delta: float) -> void:
 	if not _running or not _joined_flag:
 		return
@@ -430,7 +547,7 @@ func _process(_delta: float) -> void:
 	while not _pending_requests.is_empty() and sent < 256:
 		var coord: Vector3i = _pending_requests.pop_front()
 		_pending_set.erase(coord)
-		VoxelNetworkChannel.send_to_server(_channel, "chunk_request", coord, true)
+		VoxelNetworkChannel.send_to_server(_channel, "chunk_request", {"coord": coord, "world_id": _active_world_id}, true)
 		_requests_sent += 1
 		sent += 1
 
@@ -476,6 +593,9 @@ func _on_chunk_loaded(coord: Vector3i) -> void:
 func _handle_chunk(payload: Dictionary) -> void:
 	if world == null:
 		return
+	var chunk_world := str(payload.get("world_id", ""))
+	if chunk_world != "" and chunk_world != _active_world_id:
+		return
 	var coord_value = payload.get("coord", Vector3i.ZERO)
 	if not (coord_value is Vector3i):
 		return
@@ -492,6 +612,9 @@ func _handle_chunk(payload: Dictionary) -> void:
 
 func _handle_chunk_edits(payload: Dictionary) -> void:
 	if world == null:
+		return
+	var edits_world := str(payload.get("world_id", ""))
+	if edits_world != "" and edits_world != _active_world_id:
 		return
 	var revision := int(payload.get("revision", 0))
 	if revision > _last_revision:
@@ -561,9 +684,7 @@ func _update_remote_player(info: Dictionary) -> void:
 	for key in info:
 		merged[key] = info[key]
 	_players[id] = merged
-	if auto_remote_observers and world != null and merged.has("position") and merged["position"] is Vector3:
-		world.set_stream_observer(id, merged["position"], -1, -1, 0)
-		_remote_observer_ids[id] = true
+	_sync_remote_observers()
 	player_updated.emit(merged.duplicate(true))
 
 
@@ -575,6 +696,8 @@ func _sync_remote_observers() -> void:
 		var peer_id := int(id)
 		var info: Dictionary = _players[id]
 		if peer_id == _local_peer_id:
+			continue
+		if str(info.get("world_id", "default")) != _active_world_id:
 			continue
 		if info.has("position") and info["position"] is Vector3:
 			valid[peer_id] = true
