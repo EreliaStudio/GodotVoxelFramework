@@ -41,6 +41,13 @@ echo "== Multi-observer streaming / remote chunk source tests"
 }
 grep -E "\[stream\] (RESULT|PASS|FAIL)" "$LOG_DIR/vf_streaming.log"
 
+echo "== Extensibility tests (custom content types, custom creator pages, schema page)"
+"$GODOT" --headless --path "$ROOT" -s tests/extensibility_test.gd > "$LOG_DIR/vf_extensibility.log" 2>&1 || {
+  grep -nE "FAIL|SCRIPT ERROR|ERROR:" -A3 "$LOG_DIR/vf_extensibility.log" | head -40 >&2
+  exit 1
+}
+grep -E "\[ext\] (RESULT|PASS|FAIL)" "$LOG_DIR/vf_extensibility.log"
+
 echo "== Walkability integration test (predefined room)"
 "$GODOT" --headless --path "$ROOT" -s tests/walk_test.gd > "$LOG_DIR/vf_walk.log" 2>&1 || {
   grep -nE "FAIL|SCRIPT ERROR|ERROR:" -A3 "$LOG_DIR/vf_walk.log" | head -40 >&2

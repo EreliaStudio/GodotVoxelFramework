@@ -18,6 +18,8 @@ func _ready() -> void:
     add_child(studio)
     studio.setup(pack, snapshot)                 # VoxelContentPack + C++ snapshot
     studio.pack_saved.connect(_reload_content)   # optional: rebuild world/registry on save
+    # optional: register game-defined content pages (see docs/EXTENDING_CONTENT.md)
+    studio.register_content_page(my_custom_page_spec)
     studio.opened.connect(func(): player.set_playing(false))
     studio.closed.connect(func(): _enter_playing())
 
@@ -44,6 +46,9 @@ player through `opened` / `closed` (in the demo, `main.gd` does exactly that).
 | `close_document(doc_id)` | Closes a prefab tab (asks confirmation when dirty). |
 | `on_pack_reloaded(pack, snapshot := {})` | Sync the studio after the host reloaded the pack/registry. |
 | `get_pack_editor() -> VoxelCreator` | Embedded content editor (pages, validation, `save_pack()`). |
+| `register_content_page(spec) -> bool` | Register a game-defined creator page (schema page or `VoxelCreatorPage` script/factory) in the embedded content document, before or after setup. |
+| `unregister_content_page(id) -> bool` | Remove a custom content page (built-in pages are protected). |
+| `get_custom_content_page_ids() -> Array` | Ids of the custom pages registered on the studio. |
 | `get_active_prefab_editor() -> PrefabEditor` | Active prefab document (or `null` when the content tab is active). |
 | `get_open_documents() -> Array` | Snapshot of open tabs: `{id, kind, title, active, dirty, name, ...}`. |
 | `prefab_dir` | Directory for saved prefabs (default `user://prefabs`). |
@@ -57,8 +62,9 @@ share the rebuilt snapshot (optional, the studio already updated itself).
 ## Open-files bar (top HUD)
 
 - **Content tab** — `Contenu · <pack name>` (with `●` when the pack has unsaved edits). It hosts
-  the five Voxel Creator pages: **Forme**, **Voxel**, **Partie**, **Modèle**, **Animation**, with
-  validation status and **Enregistrer**.
+  the five Voxel Creator pages: **Forme**, **Voxel**, **Partie**, **Modèle**, **Animation**, plus
+  any **custom game pages** registered with `register_content_page()`, with validation status
+  and **Enregistrer**.
 - **Prefab tabs** — `Prefab · <name>` (with `●` when dirty), each with a `×` close button. Any
   number of prefabs can stay open simultaneously; each tab keeps its own stage, camera, hotbar,
   markers and modal state. Clicking a tab activates its editor/camera/UI.
@@ -74,6 +80,9 @@ share the rebuilt snapshot (optional, the studio already updated itself).
 The embedded `VoxelCreator` keeps all existing pages (shapes with CSG face picking, voxels with
 atlas slots and orientation preview, free-form parts with CSG bake and generated textures,
 models assembled through articulation slots, animations with tracks and timeline preview).
+Each game can add its own content types and pages (declarative `VoxelCreatorSchemaPage` or
+bespoke `VoxelCreatorPage`) without modifying the addon — see
+[EXTENDING_CONTENT.md](EXTENDING_CONTENT.md) and the demo `game/demo_custom_content.gd`.
 **Enregistrer** saves JSON + PNG to the working pack (`user://pack` by default) and emits
 `pack_saved` so the host reloads the world and every open prefab document picks up the new
 voxel registry.

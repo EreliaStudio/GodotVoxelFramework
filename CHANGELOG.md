@@ -2,6 +2,66 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.7.0] — 2026-12-30
+
+Extensible content framework: game-defined content types and custom Voxel Creator pages.
+
+### Added
+
+- **Generic content types in `VoxelContentPack`**:
+  - built-in types (`shape`, `voxel`, `part`, `model`, `animation`) and game-defined custom
+    types share one API: `register_content_type(spec)` / `unregister_content_type`,
+    `has_content_type`, `get_content_type_ids`, `get_content_type_schema`,
+    `get_content_defs`, `get_content_def`, `has_content`, `next_content_id`,
+    `create_content`, `set_content_def`, `duplicate_content`, `delete_content`,
+    `validate_content_type`, `validate_content_entry`, `build_content`;
+  - custom type specs declare `id`, `folder`, `label`, `plural`, optional
+    `validate(data, pack, id)` and `build(pack, id, data)` callables; defs persist as
+    `<pack>/<folder>/<id>.json`, deleted entries remove stale JSON, registration before or
+    after `load_dir` reads existing folders;
+  - `pack.validate()` includes custom validators with `"Label id : ..."` prefixes; custom
+    definitions appear in `build_snapshot(true)["custom"][type][id]` (builder result or deep
+    copy); custom folders are automatically included in `content_hash()` and `export_zip()`;
+  - generic pack file helpers `read_json_file`, `write_json_file`, `write_png_file` (safe
+    relative paths, snapshot invalidation).
+- **Extensible Voxel Creator page registry**:
+  - `VoxelCreator.register_page(spec)` / `unregister_page(id)` / `get_page_ids()` /
+    `get_page_specs()` / `get_active_page()`, `pages_changed` signal; descriptors support
+    `script` or `factory`, `config`, `order`, `tooltip`; pages can be registered before or
+    after `setup()`/`_ready()`, invalid/duplicate descriptors and built-in ids are rejected;
+  - `VoxelCreatorPage` base class: `configure`, `prepare_pack`, `_build_page`, `refresh`,
+    `on_shown`/`on_hidden`, `notify_changed`, `open_page`, `make_standard_layout`
+    (3-column themed layout helper) and inherited `VoxelCreatorUi` helpers;
+  - `VoxelCreatorSchemaPage`: declarative CRUD page generated from field descriptors
+    (`string`, `text`, `int`, `float`, `bool`, `color`, `vec3`, `option`, `content_ref`) with
+    auto name field, optional preview callable, auto-registration of its custom content type,
+    live per-entry validation, stale content-ref visibility, `selection_changed` /
+    `data_changed` signals and programmatic helpers (`select_entry`, `set_field_value`,
+    `refresh_preview`, `_on_new`, `_on_duplicate`, `_on_delete`);
+  - built-in pages now live in the same registry/order system (tabs unchanged).
+- **VoxelStudio custom pages**: `register_content_page(spec)` /
+  `unregister_content_page(id)` / `get_custom_content_page_ids()` apply custom pages to the
+  embedded content document whether called before `setup()`/`open_studio()` or after; pack
+  saving/reloading and prefab documents are unaffected.
+- **Demo example**: `game/demo_custom_content.gd` (`DemoCustomContent.install(pack, studio)`
+  called from `game/main.gd`) registers a data-only `biome` content type (folder `biomes`,
+  validator, builder, 3 seeded biomes) and a declarative `Biomes` page with preview.
+- **Docs**: new [docs/EXTENDING_CONTENT.md](docs/EXTENDING_CONTENT.md) (content type schema,
+  generic API, custom page lifecycle, schema page field reference, runtime consumption and demo
+  example); updated ARCHITECTURE, CONTENT_PACK, README.
+- **Tests**: `tests/extensibility_test.gd` (117 checks) + fixture `tests/custom_page_fixture.gd`
+  covering custom content types, persistence/hash/zip/reload, page registry/lifecycle, schema
+  page fields/CRUD/validation/preview, studio custom pages and demo Biomes; wired into
+  `scripts/test.sh`.
+
+### Changed
+
+- `VoxelCreator` builds its header tabs from a page-spec registry instead of a fixed loop;
+  built-in pages still open by id and existing APIs are unchanged.
+- `VoxelContentPack` snapshots gain a `custom` dictionary (empty when no custom type is
+  registered); `load_dir()` / `save()` handle custom type folders.
+- CMake and `project.godot` versions bumped to 0.7.0.
+
 ## [0.6.0] — 2026-12-30
 
 Sparkle-style occlusion mesher and multiplayer-ready multi-observer world streaming.

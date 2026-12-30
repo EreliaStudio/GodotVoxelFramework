@@ -54,7 +54,9 @@ full-face blockers short-circuit without clipping. Faces are emitted as non-inde
 Godot triangles with baked UVs/colours.
 
 Multi-observer streaming, the remote chunk source API and the planned ENet layer are detailed
-in [MULTIPLAYER.md](MULTIPLAYER.md).
+in [MULTIPLAYER.md](MULTIPLAYER.md). Game-defined content types and custom creator pages are
+documented in [EXTENDING_CONTENT.md](EXTENDING_CONTENT.md); the demo example lives in
+`game/demo_custom_content.gd` (installed by `game/main.gd`).
 
 **Orientation** follows Sparkle's voxel shape convention:
 
@@ -73,10 +75,16 @@ Sparkle shapes.
 
 - **`VoxelContentPack`** (`content_pack.gd`) — owner of the data pack: reads/writes JSON + PNG,
   validates, computes canonical SHA-256 content hash, exports zip, builds C++ resource snapshots
-  (`registry`, `parts`, `models`, `animations`). Part textures are cached per ID and stored in
-  `textures/parts/<id>.png`. `load_or_create()` seeds `user://pack` from `res://starter_pack/`
-  on first launch and replaces it when the bundled starter pack version is newer (same-version
-  creator edits are preserved).
+  (`registry`, `parts`, `models`, `animations`, `custom`). Part textures are cached per ID and
+  stored in `textures/parts/<id>.png`. Built-in content types (`shape`, `voxel`, `part`, `model`,
+  `animation`) and **game-defined custom content types** share a generic API
+  (`register_content_type`, `get_content_defs`, `create_content`, `duplicate_content`,
+  `delete_content`, `validate_content_type`/`validate_content_entry`, `build_content`, generic
+  JSON/PNG file helpers); custom types are stored as `<pack>/<folder>/<id>.json`, validated by
+  per-type callables, exposed in `snapshot["custom"]` and included in hash/zip.
+  `load_or_create()` seeds `user://pack` from `res://starter_pack/` on first launch and
+  replaces it when the bundled starter pack version is newer (same-version creator edits are
+  preserved).
 - **`VoxelModelInstance`** (`model_instance.gd`) — builds a `Node3D` tree from a model: root
   element(s), one shared `Node3D` joint per `(parent node, slot)`, child elements with baked
   part meshes and materials. Animation tracks set joint rotations (base + value), element
@@ -85,17 +93,29 @@ Sparkle shapes.
 - **`VoxelPreviewStage`** (`preview_stage.gd`) — SubViewport with its own `World3D`,
   environment, sun/fill lights, orbit camera (right/middle drag, wheel zoom), click picking
   signal, AABB framing and slot marker helpers.
-- **`VoxelCreator`** + `creator/*_page.gd` — runtime UI (Slate & Cyan theme) with five pages.
-  Pages edit dictionaries in the working pack, invalidate the snapshot and emit change
-  notifications; the top bar shows live validation and saves the pack (`pack_saved`). It can run
-  standalone or embedded in `VoxelStudio` (`setup(pack, embedded, top_inset)` hides its close
-  button, offsets its page bar below the studio open-files bar and emits `dirty_changed`).
+- **`VoxelCreator`** + `creator/*_page.gd` — runtime UI (Slate & Cyan theme) with five built-in
+  pages and an extensible **page registry**: games register custom pages
+  (`register_page(spec)` / `unregister_page(id)`, before or after `setup`) with a script or
+  factory, optional config, order and tooltip; pages appear as extra tabs next to the
+  built-ins. `VoxelCreatorPage` (base class with lifecycle `configure` / `prepare_pack` /
+  `_build_page` / `refresh` / `on_shown` / `on_hidden`, `notify_changed`, and
+  `make_standard_layout`) supports fully bespoke UI, while `VoxelCreatorSchemaPage`
+  (`schema_page.gd`) generates a declarative list/CRUD/inspector page from field descriptors
+  (`string`, `text`, `int`, `float`, `bool`, `color`, `vec3`, `option`, `content_ref`) with
+  validators, optional preview callable, content-ref pickers and auto-registration of its
+  custom content type. Pages edit dictionaries in the working pack, invalidate the snapshot and
+  emit change notifications; the top bar shows live validation and saves the pack
+  (`pack_saved`). It can run standalone or embedded in `VoxelStudio` (`setup(pack, embedded,
+  top_inset)` hides its close button, offsets its page bar below the studio open-files bar and
+  emits `dirty_changed`).
 - **`VoxelStudio`** (`studio/voxel_studio.gd`) — ready-made in-game editor suite: dedicated HUD
   with an open-files tab bar (content pack + prefab documents), embedded content/prefab
   editors, open/close API (`setup`, `open_studio`, `new_prefab_document`,
-  `open_prefab_document`, `close_studio`, `on_pack_reloaded`) and host-isolation helpers (far
+  `open_prefab_document`, `close_studio`, `on_pack_reloaded`), **custom content page
+  registration** (`register_content_page(spec)` / `unregister_content_page(id)`, applied to the
+  embedded creator before or after the content document exists) and host-isolation helpers (far
   world offset, render layer 2 + own sun, host light masking/restoration, camera restore,
-  dirty-tab close confirmation).
+  dirty-tab close confirmation). See [EXTENDING_CONTENT.md](EXTENDING_CONTENT.md).
 - **Prefab runtime** (`prefab/`): `PrefabStore` (data-only JSON prefabs), `PrefabStage` (1×1
   grid at `y=0`, MultiMesh voxel batching, DDA/grid raycast, marker gizmos/labels),
   `PrefabFlyCamera` (creative fly), `PrefabEditor` (per-tab embedded prefab HUD, inventory,
@@ -234,8 +254,11 @@ confirmation, pack-save reload, camera/light restoration). `tests/occlusion_test
 covers exact clipping, all 8 slope orientations, inner shells/closed cells, the isolated fast
 path, cross-volume consistency and determinism; `tests/world_streaming_test.gd` (58 checks)
 covers multi-observer streaming, observer moves/unloads, node-targeted observers, the remote
-chunk source request/supply flow and cross-chunk occlusion reconciliation/edit/cache reuse.
-`tools/validate.gd` validates the
+chunk source request/supply flow and cross-chunk occlusion reconciliation/edit/cache reuse;
+`tests/extensibility_test.gd` (117 checks) covers custom content types (registration, CRUD,
+validation, builders, snapshot, hash/zip, reload, file helpers), the VoxelCreator page registry
+and `VoxelCreatorPage` lifecycle, `VoxelCreatorSchemaPage` field types/CRUD/signals, studio
+custom page registration and the demo "Biomes" page. `tools/validate.gd` validates the
 bundled starter pack; `tools/capture.gd` renders screenshots of the game, content pages and
 studio prefab documents (`--page`, `--tps`, `--prefab`, `--inventory`, `--marker-dialog`,
 `--prefab-demo`; windowed with Xvfb + software Vulkan in CI-like runs).

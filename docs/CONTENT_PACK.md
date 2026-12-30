@@ -32,6 +32,15 @@ pack/
 }
 ```
 
+## Custom content types
+
+Besides the built-in folders (`shapes`, `voxels`, `parts`, `models`, `animations`), a pack can
+store game-defined content types in additional folders (e.g. `biomes/`, `quests/`, `recipes/`).
+Each definition is a data-only JSON file `<pack>/<folder>/<id>.json`; the game registers the
+type schema in code (folder, validation, optional builder). All pack files participate in the
+content hash and zip export. See [EXTENDING_CONTENT.md](EXTENDING_CONTENT.md) for the
+`VoxelContentPack` generic API and custom creator pages.
+
 ## Shape
 
 Unit-cube convex polygons with a declared slot list:

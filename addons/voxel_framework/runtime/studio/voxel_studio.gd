@@ -55,6 +55,7 @@ var _active_doc_id := ""
 var _last_active_doc_id := ""
 var _next_doc_serial := 1
 var _pack_editor: VoxelCreator
+var _custom_page_specs: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -255,6 +256,60 @@ func on_pack_reloaded(p_pack: VoxelContentPack, p_snapshot: Dictionary = {}) -> 
 	_refresh_tabs()
 
 
+# ---------------------------------------------------------------------------
+# Custom creator pages (game-defined content pages)
+# ---------------------------------------------------------------------------
+
+## Registers a custom page in the studio's embedded VoxelCreator (see
+## VoxelCreator.register_page() for the descriptor format). Can be called before or after
+## setup()/open_studio(); the page and its tab are added to the content document and its
+## `prepare_pack()` registers any custom content type on the pack.
+func register_content_page(spec: Dictionary) -> bool:
+	_ensure_initialized()
+	if not VoxelCreator.validate_page_spec(spec):
+		return false
+	var page_id := str(spec.get("id", "")).strip_edges()
+	for existing in _custom_page_specs:
+		if str(existing.get("id", "")) == page_id:
+			return false
+	var copy: Dictionary = spec.duplicate(true)
+	if _pack_editor != null and not _pack_editor.register_page(copy):
+		return false
+	_custom_page_specs.append(copy)
+	return true
+
+
+func unregister_content_page(page_id: String) -> bool:
+	if page_id == "":
+		return false
+	var index := -1
+	for i in _custom_page_specs.size():
+		if str(_custom_page_specs[i].get("id", "")) == page_id:
+			index = i
+			break
+	if index < 0:
+		return false
+	_custom_page_specs.remove_at(index)
+	if _pack_editor != null:
+		_pack_editor.unregister_page(page_id)
+	return true
+
+
+func get_custom_content_page_ids() -> Array:
+	var ids: Array = []
+	for spec in _custom_page_specs:
+		ids.append(str(spec.get("id", "")))
+	return ids
+
+
+func _apply_custom_pages() -> void:
+	if _pack_editor == null:
+		return
+	for spec in _custom_page_specs:
+		var copy: Dictionary = spec.duplicate(true)
+		_pack_editor.register_page(copy)
+
+
 func is_open() -> bool:
 	return _open
 
@@ -445,6 +500,7 @@ func _ensure_pack_doc() -> void:
 	_pack_editor = VoxelCreator.new()
 	_pack_editor.name = "PackDocument"
 	_doc_layer.add_child(_pack_editor)
+	_apply_custom_pages()
 	_pack_editor.setup(pack, true, TOP_BAR_HEIGHT)
 	_pack_editor.visible = false
 	_pack_editor.pack_saved.connect(_on_pack_creator_saved)

@@ -1,6 +1,6 @@
 # Godot Voxel Framework
 
-**v0.6.0 — Sparkle-grade occlusion mesher and multiplayer-ready world streaming, with an in-game content studio, a prefab editor and a physics playground.**
+**v0.7.0 — extensible content framework for voxel games: custom content types & creator pages, Sparkle-grade occlusion mesher, multiplayer-ready streaming, in-game Voxel Studio and physics playground.**
 A Godot 4.8 addon built on a C++23 GDExtension (`godot-cpp` 10.0.1-stable) plus runtime GDScript.
 It ships a small playable voxel demo (first/third person, physics test course, predefined spawn
 room) and a **ready-made in-game Voxel Studio**: a dedicated HUD with an **open-files bar** to
@@ -67,6 +67,14 @@ planks step (jump required), a 2-high stone wall with a 2-wide doorway, then a 4
 reached by 2-wide stone stairs or a 2-wide stone slope ramp, guarded by murets (and an open drop
 lane to test falling/landing); further north a 3-high thin-wall enclosure with brick/ore corner
 pillars, two doorways with lintels and an interior partition forms an S-shaped path.
+
+Games extend the content creator without touching the addon: register **custom content types**
+in the pack (JSON folder, validator, optional builder, hash/zip/snapshot support) and add
+**custom creator pages** — either a declarative `VoxelCreatorSchemaPage` generated from field
+descriptors or a full `VoxelCreatorPage` subclass — through `VoxelCreator.register_page()` /
+`VoxelStudio.register_content_page()`. The demo registers a data-only **Biomes** page in
+[`game/demo_custom_content.gd`](game/demo_custom_content.gd). Full guide:
+[docs/EXTENDING_CONTENT.md](docs/EXTENDING_CONTENT.md).
 
 Under the hood the world uses a **Sparkle-style occlusion mesher** (exact partial-face clipping,
 orientations, inner shells, neighbour-chunk occlusion, persistent template/cache reuse) and a
@@ -141,6 +149,31 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
 | **Model** | Hierarchy of part instances attached through named articulation slots. |
 | **Animation** | Sparkle-style clips: rotation at a joint `(parent node, slot)`, translation and scale of nodes, keyframes with linear/quadratic/cubic/logarithmic/step interpolation, duration and loop. No vertex deformation, no remeshing during playback. |
 
+### Extensible content & creator pages
+
+- **Custom content types** (`VoxelContentPack`): `register_content_type({id, folder, label,
+  plural, validate, build})`, generic CRUD/validation/build helpers (`create_content`,
+  `duplicate_content`, `delete_content`, `set_content_def`, `validate_content_type`,
+  `validate_content_entry`, `build_content`), live definition dictionaries, `snapshot["custom"]`,
+  automatic inclusion in SHA-256 content hash and zip export, generic `read_json_file` /
+  `write_json_file` / `write_png_file` helpers. Built-ins (`shape`, `voxel`, `part`, `model`,
+  `animation`) share the same generic API.
+- **Custom creator pages** (`VoxelCreator` / `VoxelStudio`): `register_page(spec)` /
+  `unregister_page(id)` and `studio.register_content_page(spec)` /
+  `unregister_content_page(id)` add script or factory pages as extra tabs in the content
+  document (before or after setup), with ordering, config, dirty/validation/save integration
+  and lifecycle (`VoxelCreatorPage`: `configure`, `prepare_pack`, `_build_page`, `refresh`,
+  `on_shown`/`on_hidden`, `notify_changed`, `make_standard_layout`).
+- **Declarative schema page** (`VoxelCreatorSchemaPage`): generate a complete list/CRUD/form
+  page from field descriptors (`string`, `text`, `int`, `float`, `bool`, `color`, `vec3`,
+  `option`, `content_ref`), validators, auto-registered content type, optional preview
+  callable, selection/data signals and live error display.
+- **Demo example**: `game/demo_custom_content.gd` registers a data-only `biome` type (3 seeded
+  biomes) and its `Biomes` page (fields, validator, preview) in the studio.
+- Guide: [docs/EXTENDING_CONTENT.md](docs/EXTENDING_CONTENT.md).
+
+![Custom Biomes page in Voxel Studio](docs/screenshots/studio-biomes.png)
+
 ### Runtime
 
 - **3D chunked voxel world** (`VoxelWorld`): 16³ chunks (configurable 8–32), deterministic
@@ -197,6 +230,10 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   movement/hysteresis/node targets, per-observer chunk sets and priorities, remote client
   request/supply flow, cross-chunk occlusion reconciliation, neighbour remesh on edits and
   occlusion cache reuse.
+- `tests/extensibility_test.gd` — **117 assertions** on generic custom content types (pack
+  storage/CRUD/validation/build/snapshot/hash/zip/reload/file helpers), the creator page
+  registry + `VoxelCreatorPage` lifecycle, `VoxelCreatorSchemaPage` (all field types, CRUD,
+  signals, preview, validation), studio custom page registration and the demo Biomes example.
 - `tests/studio_test.gd` — **46 integration assertions** on the real game scene: F7/F8 and pause
   menu open calls, HUD/player pause/light masks/camera restore, open-files tabs, prefab
   save/load with markers, prefab list opening tabs, dirty-tab save-and-close confirmation, pack
@@ -227,21 +264,23 @@ addons/voxel_framework/
   runtime/content_pack.gd         VoxelContentPack (JSON + PNG, hash, zip, resources)
   runtime/model_instance.gd       VoxelModelInstance (hierarchy + animation player)
   runtime/preview_stage.gd        reusable orbit preview viewport
-  runtime/creator/                VoxelCreator shell + 5 editor pages
+  runtime/creator/                VoxelCreator shell, page registry, VoxelCreatorPage base, VoxelCreatorSchemaPage, 5 built-in pages
   runtime/studio/voxel_studio.gd  VoxelStudio: open-files HUD, tabs, embedded documents, open API
   runtime/prefab/                 PrefabEditor, PrefabStage, PrefabFlyCamera, PrefabStore
 game/                             playable demo
   main.gd, player.gd, main.tscn   game loop, FPS/TPS player, hotbar, menus, studio wiring
+  demo_custom_content.gd          example custom content type (Biome) + custom Biomes page
   predefined_room.gd              spawn room built on the plateau
   physics_course.gd               collision/physics test course (walls, murets, stairs, ramp)
 starter_pack/                     bundled data-only content pack (v1.1.0)
 tools/                            starter pack generator, Sparkle shape fixtures, validate, capture
-tests/                            tests.gd, occlusion_test.gd, world_streaming_test.gd, walk_test.gd, studio_test.gd
-docs/                             ARCHITECTURE.md, CONTENT_PACK.md, STUDIO.md, MULTIPLAYER.md, screenshots
+tests/                            tests.gd, occlusion_test.gd, world_streaming_test.gd, extensibility_test.gd, walk_test.gd, studio_test.gd
+docs/                             ARCHITECTURE.md, CONTENT_PACK.md, STUDIO.md, MULTIPLAYER.md, EXTENDING_CONTENT.md, screenshots
 ```
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/CONTENT_PACK.md](docs/CONTENT_PACK.md),
-[docs/STUDIO.md](docs/STUDIO.md) and [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
+[docs/STUDIO.md](docs/STUDIO.md), [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) and
+[docs/EXTENDING_CONTENT.md](docs/EXTENDING_CONTENT.md).
 
 ## Not implemented yet (next milestones)
 

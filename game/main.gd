@@ -73,6 +73,8 @@ func _ready() -> void:
 	studio.pack_saved.connect(_on_pack_saved)
 	studio.opened.connect(_on_studio_opened)
 	studio.closed.connect(_on_studio_closed)
+	# Game-defined content + custom creator page (see docs/EXTENDING_CONTENT.md).
+	DemoCustomContent.install(pack, studio)
 	_enter_playing()
 	_show_toast("Chargement du monde…")
 

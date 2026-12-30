@@ -6,6 +6,15 @@ extends RefCounted
 const FORMAT_VERSION := 1
 const DEFAULT_DIR := "user://pack"
 const STARTER_DIR := "res://starter_pack"
+## Built-in content types exposed through the same generic content API as game-defined
+## types, so custom pages (and games) can treat every content type uniformly.
+const BUILTIN_CONTENT_TYPES := {
+	"shape": {"id": "shape", "folder": "shapes", "label": "Forme", "plural": "Formes"},
+	"voxel": {"id": "voxel", "folder": "voxels", "label": "Voxel", "plural": "Voxels"},
+	"part": {"id": "part", "folder": "parts", "label": "Partie", "plural": "Parties"},
+	"model": {"id": "model", "folder": "models", "label": "Modèle", "plural": "Modèles"},
+	"animation": {"id": "animation", "folder": "animations", "label": "Animation", "plural": "Animations"},
+}
 
 var pack_dir := DEFAULT_DIR
 var manifest: Dictionary = {}
@@ -14,6 +23,9 @@ var voxel_defs: Dictionary = {}
 var part_defs: Dictionary = {}
 var model_defs: Dictionary = {}
 var anim_defs: Dictionary = {}
+## Custom content types registered by a game: type id -> {id: definition dictionary}.
+var custom_defs: Dictionary = {}
+var _content_types: Dictionary = {}
 
 var atlas_image: Image
 var atlas_texture: ImageTexture
@@ -97,6 +109,8 @@ func load_dir(dir_path: String) -> void:
 	part_defs.clear()
 	model_defs.clear()
 	anim_defs.clear()
+	for type_id in custom_defs:
+		(custom_defs[type_id] as Dictionary).clear()
 	_part_images.clear()
 	_part_textures.clear()
 	_snapshot = {}
@@ -123,6 +137,9 @@ func load_dir(dir_path: String) -> void:
 	_read_defs("parts", part_defs)
 	_read_defs("models", model_defs)
 	_read_defs("animations", anim_defs)
+	for type_id in _content_types:
+		var schema: Dictionary = _content_types[type_id]
+		_read_defs(str(schema["folder"]), custom_defs[type_id])
 
 
 func _read_defs(folder: String, target: Dictionary) -> void:
@@ -149,6 +166,8 @@ func save() -> void:
 	_write_defs("parts", part_defs)
 	_write_defs("models", model_defs)
 	_write_defs("animations", anim_defs)
+	for type_id in _content_types:
+		_write_defs(str(_content_types[type_id]["folder"]), custom_defs[type_id])
 	if _atlas_dirty and atlas_image != null:
 		DirAccess.make_dir_recursive_absolute(pack_dir.path_join("textures"))
 		atlas_image.save_png(pack_dir.path_join("textures/atlas.png"))
@@ -254,6 +273,285 @@ func next_voxel_registry_id() -> int:
 	for id in voxel_defs:
 		max_id = maxi(max_id, int(voxel_defs[id].get("registry_id", 0)))
 	return max_id + 1
+
+
+# ---------------------------------------------------------------------------
+# Generic content types (built-in + game-defined)
+# ---------------------------------------------------------------------------
+
+## Registers a game-defined content type stored as `<pack>/<folder>/<id>.json`.
+## Spec keys: id (required), folder (default `<id>s`), label, plural, description,
+## validate: Callable(data, pack, id) -> String | Array[String],
+## build: Callable(pack, id, data) -> Variant (optional, used by build_snapshot()["custom"]).
+func register_content_type(spec: Dictionary) -> bool:
+	var type_id := str(spec.get("id", "")).strip_edges()
+	if type_id == "" or BUILTIN_CONTENT_TYPES.has(type_id) or _content_types.has(type_id):
+		return false
+	if type_id.contains("/") or type_id.contains("\\") or type_id.contains(" "):
+		return false
+	var folder := str(spec.get("folder", type_id + "s")).strip_edges()
+	if not _safe_relative_path(folder) or folder == "textures" or folder == ".":
+		return false
+	for builtin_variant in BUILTIN_CONTENT_TYPES.values():
+		if str((builtin_variant as Dictionary).get("folder", "")) == folder:
+			return false
+	for existing in _content_types.values():
+		if str((existing as Dictionary).get("folder", "")) == folder:
+			return false
+	if spec.has("validate") and not (spec["validate"] is Callable):
+		return false
+	if spec.has("build") and not (spec["build"] is Callable):
+		return false
+	var label := str(spec.get("label", type_id.capitalize()))
+	var normalized := {
+		"id": type_id,
+		"folder": folder,
+		"label": label,
+		"plural": str(spec.get("plural", label + "s")),
+		"description": str(spec.get("description", "")),
+		"validate": spec.get("validate", Callable()),
+		"build": spec.get("build", Callable()),
+	}
+	_content_types[type_id] = normalized
+	var defs: Dictionary = {}
+	custom_defs[type_id] = defs
+	if pack_dir != "":
+		_read_defs(folder, defs)
+	invalidate()
+	return true
+
+
+func unregister_content_type(type_id: String) -> bool:
+	if not _content_types.has(type_id):
+		return false
+	_content_types.erase(type_id)
+	custom_defs.erase(type_id)
+	invalidate()
+	return true
+
+
+func has_content_type(type_id: String) -> bool:
+	return BUILTIN_CONTENT_TYPES.has(type_id) or _content_types.has(type_id)
+
+
+func get_content_type_ids() -> Array:
+	var ids: Array = []
+	for type_id in BUILTIN_CONTENT_TYPES:
+		ids.append(str(type_id))
+	for type_id in _content_types:
+		ids.append(str(type_id))
+	return ids
+
+
+func get_content_type_schema(type_id: String) -> Dictionary:
+	if BUILTIN_CONTENT_TYPES.has(type_id):
+		return (BUILTIN_CONTENT_TYPES[type_id] as Dictionary).duplicate(true)
+	if _content_types.has(type_id):
+		return (_content_types[type_id] as Dictionary).duplicate(false)
+	return {}
+
+
+## Returns the live definitions dictionary for a content type (or an empty dict if unknown).
+func get_content_defs(type_id: String) -> Dictionary:
+	match type_id:
+		"shape":
+			return shape_defs
+		"voxel":
+			return voxel_defs
+		"part":
+			return part_defs
+		"model":
+			return model_defs
+		"animation":
+			return anim_defs
+	if custom_defs.has(type_id):
+		return custom_defs[type_id]
+	return {}
+
+
+func get_content_def(type_id: String, id: String) -> Dictionary:
+	var defs := get_content_defs(type_id)
+	if defs.has(id) and defs[id] is Dictionary:
+		return defs[id]
+	return {}
+
+
+func has_content(type_id: String, id: String) -> bool:
+	return get_content_defs(type_id).has(id)
+
+
+func next_content_id(type_id: String, prefix: String = "item") -> String:
+	return next_id(prefix, get_content_defs(type_id))
+
+
+## Creates a new definition, stores it in memory (call save() to persist) and returns its id.
+func create_content(type_id: String, prefix: String = "item", defaults: Dictionary = {}) -> String:
+	if not has_content_type(type_id):
+		return ""
+	var defs := get_content_defs(type_id)
+	var new_id := next_id(prefix, defs)
+	var data: Dictionary = defaults.duplicate(true)
+	data["id"] = new_id
+	if not data.has("name") or str(data["name"]).strip_edges() == "":
+		data["name"] = str(prefix).capitalize()
+	defs[new_id] = data
+	invalidate()
+	return new_id
+
+
+func set_content_def(type_id: String, id: String, data: Dictionary) -> bool:
+	if not has_content_type(type_id) or id.strip_edges() == "":
+		return false
+	var defs := get_content_defs(type_id)
+	var stored: Dictionary = data.duplicate(true)
+	stored["id"] = id
+	defs[id] = stored
+	invalidate()
+	return true
+
+
+func duplicate_content(type_id: String, source_id: String, suffix: String = "copie") -> String:
+	var defs := get_content_defs(type_id)
+	if not defs.has(source_id) or not (defs[source_id] is Dictionary):
+		return ""
+	var clean_suffix := slug(suffix, "copie")
+	var new_id := next_id(source_id + "_" + clean_suffix, defs)
+	var copy: Dictionary = (defs[source_id] as Dictionary).duplicate(true)
+	copy["id"] = new_id
+	var base_name := str(copy.get("name", source_id))
+	copy["name"] = base_name + (" (copie)" if clean_suffix == "copie" else " (%s)" % clean_suffix)
+	defs[new_id] = copy
+	invalidate()
+	return new_id
+
+
+func delete_content(type_id: String, id: String) -> bool:
+	var defs := get_content_defs(type_id)
+	if not defs.has(id):
+		return false
+	defs.erase(id)
+	invalidate()
+	return true
+
+
+func _validate_custom_def(type_id: String, id: String, def) -> Array:
+	var errors: Array = []
+	if not (def is Dictionary):
+		errors.append("définition invalide (objet JSON attendu).")
+		return errors
+	if str(def.get("id", "")) != id:
+		errors.append("l'identifiant interne (« %s ») ne correspond pas au nom de fichier." % str(def.get("id", "")))
+	var schema: Dictionary = _content_types.get(type_id, {})
+	var validator: Callable = schema.get("validate", Callable())
+	if validator.is_valid():
+		var result = validator.call(def, self, id)
+		if result is String:
+			if result.strip_edges() != "":
+				errors.append(result)
+		elif result is Array:
+			for item in result:
+				var message := str(item).strip_edges()
+				if message != "":
+					errors.append(message)
+	return errors
+
+
+## Validates a single definition and returns unprefixed error messages.
+func validate_content_entry(type_id: String, id: String) -> Array:
+	if custom_defs.has(type_id):
+		var defs: Dictionary = custom_defs[type_id]
+		if not defs.has(id):
+			return ["Entrée introuvable."]
+		return _validate_custom_def(type_id, id, defs[id])
+	if BUILTIN_CONTENT_TYPES.has(type_id):
+		if not get_content_defs(type_id).has(id):
+			return ["Entrée introuvable."]
+		var prefix := "%s %s : " % [str(BUILTIN_CONTENT_TYPES[type_id]["label"]), id]
+		var filtered: Array = []
+		for error in validate():
+			if str(error).begins_with(prefix):
+				filtered.append(str(error).substr(prefix.length()))
+		return filtered
+	return ["Type de contenu inconnu : %s." % type_id]
+
+
+## Validates every definition of a content type (prefixed messages, like validate()).
+func validate_content_type(type_id: String) -> Array:
+	if custom_defs.has(type_id):
+		var schema: Dictionary = _content_types[type_id]
+		var result: Array = []
+		var defs: Dictionary = custom_defs[type_id]
+		for id in defs:
+			for error in _validate_custom_def(type_id, id, defs[id]):
+				result.append("%s %s : %s" % [str(schema["label"]), id, error])
+		return result
+	if BUILTIN_CONTENT_TYPES.has(type_id):
+		var prefix := str(BUILTIN_CONTENT_TYPES[type_id]["label"]) + " "
+		var result: Array = []
+		for error in validate():
+			if str(error).begins_with(prefix):
+				result.append(str(error))
+		return result
+	return []
+
+
+## Builds the runtime representation of a definition: C++ resources for built-ins, the
+## registered `build` callable (or a deep copy) for custom types.
+func build_content(type_id: String, id: String):
+	if custom_defs.has(type_id):
+		var defs: Dictionary = custom_defs[type_id]
+		if not defs.has(id):
+			return null
+		var schema: Dictionary = _content_types[type_id]
+		var builder: Callable = schema.get("build", Callable())
+		if builder.is_valid():
+			return builder.call(self, id, defs[id])
+		return (defs[id] as Dictionary).duplicate(true)
+	if not has_content(type_id, id):
+		return null
+	match type_id:
+		"shape":
+			return shape_resource(id)
+		"part":
+			return build_part(id)
+		"model":
+			return build_model(id)
+		"animation":
+			return build_animation(id)
+	return get_content_def(type_id, id).duplicate(true)
+
+
+static func _safe_relative_path(relative_path: String) -> bool:
+	var clean := relative_path.strip_edges()
+	if clean == "" or clean.begins_with("/") or clean.contains(".."):
+		return false
+	return true
+
+
+func read_json_file(relative_path: String) -> Dictionary:
+	if not _safe_relative_path(relative_path):
+		return {}
+	return _read_json(pack_dir.path_join(relative_path))
+
+
+func write_json_file(relative_path: String, data: Dictionary) -> bool:
+	if not _safe_relative_path(relative_path):
+		return false
+	var path := pack_dir.path_join(relative_path)
+	_write_json(path, data)
+	invalidate()
+	return FileAccess.file_exists(path)
+
+
+func write_png_file(relative_path: String, image: Image) -> bool:
+	if image == null or not _safe_relative_path(relative_path):
+		return false
+	var path := pack_dir.path_join(relative_path)
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	if image.save_png(path) != OK:
+		return false
+	invalidate()
+	return true
 
 
 # ---------------------------------------------------------------------------
@@ -541,11 +839,19 @@ func build_snapshot(force: bool = false) -> Dictionary:
 	var animations: Dictionary = {}
 	for id in anim_defs:
 		animations[id] = build_animation(id)
+	var custom: Dictionary = {}
+	for type_id in _content_types:
+		var built: Dictionary = {}
+		var defs: Dictionary = custom_defs[type_id]
+		for id in defs:
+			built[id] = build_content(type_id, id)
+		custom[type_id] = built
 	var snapshot := {
 		"registry": build_registry(),
 		"parts": parts,
 		"models": models,
 		"animations": animations,
+		"custom": custom,
 	}
 	_snapshot = snapshot
 	return snapshot
@@ -599,6 +905,12 @@ func validate() -> Array:
 		var model_id := str(animation.get_model_id())
 		if model_id != "" and not model_defs.has(model_id):
 			errors.append("Animation %s : modèle %s introuvable." % [id, model_id])
+	for type_id in _content_types:
+		var schema: Dictionary = _content_types[type_id]
+		var defs: Dictionary = custom_defs[type_id]
+		for id in defs:
+			for error in _validate_custom_def(type_id, id, defs[id]):
+				errors.append("%s %s : %s" % [str(schema["label"]), id, error])
 	return errors
 
 
