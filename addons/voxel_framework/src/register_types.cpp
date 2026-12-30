@@ -7,6 +7,7 @@
 #include "content/voxel_content.hpp"
 #include "model/voxel_model.hpp"
 #include "world/voxel_world.hpp"
+#include "world/voxel_generator_native.hpp"
 
 using namespace godot;
 
@@ -23,6 +24,7 @@ void initialize_voxel_framework_module(ModuleInitializationLevel p_level)
 	ClassDB::register_class<vx::VoxelModel>();
 	ClassDB::register_class<vx::VoxelAnimation>();
 	ClassDB::register_class<vx::VoxelWorld>();
+	ClassDB::register_class<vx::VoxelNativeGenerator>();
 }
 
 void uninitialize_voxel_framework_module(ModuleInitializationLevel p_level)

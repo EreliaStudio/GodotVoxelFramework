@@ -2,6 +2,46 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.17.0] — 2026-12-30
+
+Native C++ world-generation engine (`VoxelNativeGenerator`).
+
+### Added
+
+- **`VoxelNativeGenerator`** (`src/world/voxel_generator_native.*`, registered GDExtension
+  `Node`): production world-generation engine implemented in C++:
+  - data-only generation profiles parsed natively (noise/constant fields, height field, flat
+    regions with blend, min/max Y, ordered rules with range/min/max/equal conditions, voxel
+    name -> registry id resolution);
+  - bounded per-column cache with native deterministic noise (perlin/simplex/value/cellular)
+    and per-column scatter anchor decisions;
+  - native prefab definitions (`register_prefab`) + placement/scatter passes (filters
+    biome/surface/height/slope, weighted variants, jitter, exclusion regions, turns,
+    fixed_y/surface snapping), shared prefab chunk-bucket buffer (spill/lazy buckets, bounded
+    placement/bucket caches) and marker registry;
+  - native empty/data/caves/ore_veins/replace passes (3D fbm value noise);
+  - native `std::thread` worker pool for attached streaming: `chunk_requested` -> parallel
+    generation -> `_process` main-thread `supply_chunk_volume`, `chunk_generated` and
+    `prefab_markers_generated` signals on the main thread; sync `generate_chunk(coord)` API;
+  - inspection APIs: `get_pass_names`, `describe`, `get_generated_markers`,
+    `clear_generated_markers`, `prefab_buffer_stats`, `clear_prefab_buffer`, `column_stats`,
+    `clear_column_cache`, `sample_height`, `get_column_info`, `get_stats`,
+    `generated_chunks`, `total_generation_ms`, `worker_threads`, `column_cache_limit`.
+- **Mini Minecraft** `MiniVoxelWorldGenerator` now extends `VoxelNativeGenerator` and only
+  loads mods JSON data + registers native passes (native worker threads enabled by default).
+  The GDScript `VoxelGenerator` pass pipeline remains available for custom/script passes.
+- Tests: `generator_test.gd` 94 → 104 (native data pass/layers/columns/cache eviction,
+  placement/scatter/prefab buffer/markers/filters, negative-Y, native caves/ores/replace,
+  deterministic sync output, native demo pipeline/threaded streaming). Full suite: 803
+  assertions.
+
+### Changed
+
+- Docs updated: `GENERATION.md` (native C++ engine first + script pass pipeline), README,
+  MINI_MINECRAFT, ARCHITECTURE, COMMON_FOUNDATION, addon README; versions 0.17.0.
+- Next steps: public C++ plugin ABI for third-party native pass classes, generator descriptors
+  in saves, gameplay data layer.
+
 ## [0.16.0] — 2026-12-30
 
 Multi-world saves, world selection helpers and world catalogues.

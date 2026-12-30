@@ -1,36 +1,80 @@
 # Pass-based world generation
 
 World generation is **generic framework infrastructure**; a game only supplies data (prefabs,
-generation profiles) and configures a short pass pipeline. The framework owns:
+generation profiles) and configures a short pipeline. The framework owns:
 
 - **World streaming** — `VoxelWorld` (C++): chunk grid (including negative-Y chunks), worker
-  generation/meshing, occlusion mesher, collision, DDA raycast, edits, remote chunk sink.
+  meshing, occlusion mesher, collision, DDA raycast, edits, remote chunk sink.
 - **View range around every player** — multi-observer streaming: the local observer plus one
   observer per networked player (`set_stream_observer`, radius/vertical radius/priority,
   hysteresis, `chunk_requested` / `supply_chunk_volume`). The server streams each player's
   wanted chunks; clients also observe remote players (`VoxelClient.auto_remote_observers`).
-- **Column cache** — `VoxelGenerationColumn` + generator cache: heights, sampled fields,
-  biome/surface rules and pass anchor decisions are computed **once per world column (x, z)**
-  and shared by every chunk and pass; the cache is bounded (FIFO) and evicted columns are
-  recomputed deterministically.
+- **Native C++ generation engine** — `VoxelNativeGenerator` (`src/world/voxel_generator_native.*`):
+  data profiles, columns, prefabs, placement/scatter, caves/ores/replace and native worker
+  threads all run in C++; `mini_minecraft` uses it. This is the production path.
+- **Script pass pipeline** — `VoxelGenerator` + `VoxelGenerationPass`/`VoxelGenerationContext`:
+  the same concepts as GDScript passes/callables (custom game logic, prototyping, tests),
+  running on `WorkerThreadPool` when threaded. Both layers feed the same `VoxelWorld` remote
+  source sink and share the data-only pack/mods conventions.
+- **Column cache** — computed **once per world column (x, z)** (height, fields, biome/rules,
+  anchor decisions), bounded FIFO and deterministically recomputed when evicted (in both engines).
 - **Data-only generation profiles** — `VoxelGenerationData` JSON (fields, height derivation,
-  flat regions, biome/surface rules) loaded from the pack or server-only `mods/`, consumed by
-  `VoxelDataTerrainPass`; reusable across generations without code changes.
-- **Native multithreading** — `VoxelGenerator.worker_threads > 1` dispatches chunk jobs to
-  Godot's native `WorkerThreadPool`; passes run in parallel, finished volumes are supplied on
-  the main thread, and the column cache / prefab buffer / marker registry are mutex-protected.
-- **Generic pass interface** — `VoxelGenerationPass` (`apply`/`generate`, `provides_height` +
-  `sample_height`, `provides_columns` + `populate_column`, `prepare_generation`, `describe`,
-  `enabled`, `pass_name`),
-  `VoxelGenerationContext` buffers, world/local helpers, hashes/noise, `column()`,
-  `height_at()` and `place_prefab()`.
-- **Prefab buffer** — `VoxelPrefabBuffer`: expanded prefab placements are split into
-  per-chunk buckets so a prefab larger than a chunk (or much larger) is written only where
-  each generated chunk overlaps it. Very large prefabs are spilled/lazy-cached with bounded
-  memory and deterministic recomputation.
+  flat regions, rules) loaded from pack or server-only `mods/`, reusable across generations.
+- **Prefab buffer** — prefabs larger than a chunk are split into per-chunk buckets; very large
+  prefabs spill to lazy buckets with bounded caches.
 - **Generated marker registry** — prefab markers (spawns, chests, NPC points, portals, ...)
-  are registered once per placement by the generator (`get_generated_markers(tag)` /
-  `prefab_markers_generated`), server-side only.
+  are registered once per placement server-side (`get_generated_markers(tag)`).
+
+### Native C++ engine (`VoxelNativeGenerator`)
+
+The example game configures it only with data from `mods/`:
+
+```gdscript
+var generator := VoxelNativeGenerator.new()
+generator.set_seed(2026)
+generator.set_chunk_size(16)
+generator.set_worker_threads(clampi(OS.get_processor_count(), 2, 4))
+var profile := VoxelGenerationData.load_file("res://mods/erelia/generation/overworld.json")
+generator.add_data_pass(profile.raw, VoxelGenerationData.voxel_map_from_pack(pack), "height")
+generator.register_prefab("spawn_room", PrefabRuntime.load_prefab("spawn_room", "res://mods/erelia/prefabs").data)
+generator.add_placement({"name": "spawn_prefabs", "placements": [
+    {"prefab_id": "spawn_room", "origin": Vector3i.ZERO, "turns": 0},
+]})
+generator.add_caves({"name": "caves", "threshold": 0.66, "frequency": 0.072, "min_y": 2, "max_y": 24})
+generator.add_scatter({"name": "trees", "prefab_id": "tree_oak", "spacing": 9, "chance": 0.55,
+    "biome_ids": ["meadow", "forest"], "max_slope": 1.25,
+    "exclusion_regions": [{"min_x": -20, "max_x": 22, "min_z": -24, "max_z": 38}]})
+generator.attach(world)     # switches world to remote-source, listens to chunk_requested
+add_child(world)
+```
+
+`VoxelNativeGenerator` is a C++ `Node`: `attach(world)` adds it under the world if needed,
+switches the world to remote source, connects `chunk_requested`; `generate_chunk(coord)` is
+the synchronous API (same packet shape: `ids/orientations/hash/voxel_count/pass_count/
+pass_timings/generation_ms`), and when attached with `worker_threads > 1` chunk requests are
+generated on a native `std::thread` pool and supplied on the main thread in `_process`
+(`chunk_generated`, `prefab_markers_generated` signals emitted on the main thread).
+Configuration methods: `register_prefab(id, prefab_dict)`, `add_empty_pass(name)`,
+`add_data_pass(profile_dict, voxel_map, name)`, `add_caves(config)`, `add_ore_veins(config)`,
+`add_replace(config)`, `add_placement(config)`, `add_scatter(config)`; inspection:
+`get_pass_names()`, `describe()`, `get_generated_markers(tag)`, `clear_generated_markers()`,
+`prefab_buffer_stats()`, `clear_prefab_buffer()`, `column_stats()`, `clear_column_cache()`,
+`sample_height(x, z)`, `get_column_info(x, z)`, `get_stats()`, `get_generated_chunks()`,
+properties `seed`, `chunk_size`, `worker_threads`, `column_cache_limit`.
+Native pass config dictionaries use the same keys as the GDScript passes below (`name`,
+`prefab_variants`, `biome_ids`, `surface_ids`, `min_height/max_height`, `max_slope`, `jitter`,
+`region_min/max`, `exclusion_regions`, `fixed_y`, `surface_offset`, `base_turns`,
+`random_turns`, `skip_existing`, `seed_salt`, `threshold`, `frequency`, `carve_ids`,
+`replace_ids`, `with_id`, etc.). Native noise types: `perlin` (gradient noise), `simplex` /
+`simplex_smooth` (mapped to native gradient noise), `value` / `value_cubic`, `cellular`,
+`constant` fields. Native chunk `hash` is the framework's 16-hex FNV volume hash (script
+pipeline uses SHA-256). Configure the native pipeline once before streaming; a public
+third-party C++ pass plugin ABI (loading new native pass classes from another library) is
+still future work.
+
+### Script pass pipeline (`VoxelGenerator`)
+
+The GDScript pipeline remains fully supported for custom passes, callables and tests:
 
 ```gdscript
 var world := VoxelWorld.new()
@@ -41,25 +85,19 @@ world.set_registry(snapshot["registry"])
 var generator := VoxelGenerator.new()
 var height := VoxelDataTerrainPass.new("height")       # data-only Perlin/fields/rules profile
 height.data_path = "res://mods/erelia/generation/overworld.json"
-height.pack = pack                                      # resolves rule voxel names -> registry ids
+height.pack = pack
 generator.add_pass(height)
-
 var spawn_prefabs := VoxelPrefabPlacementPass.new("spawn_prefabs")
 spawn_prefabs.prefab_dir = "res://mods/erelia/prefabs"
 spawn_prefabs.placements = [{"prefab_id": "spawn_room", "origin": Vector3i.ZERO, "turns": 0}]
 generator.add_pass(spawn_prefabs)
-
 var trees := VoxelPrefabScatterPass.new("trees")
 trees.prefab_id = "tree_oak"; trees.prefab_dir = spawn_prefabs.prefab_dir
-trees.spacing = 9; trees.chance = 0.55
-trees.biome_ids = ["meadow", "forest"]
-trees.max_slope = 1.25
-trees.exclusion_regions = [{"min_x": -20, "max_x": 22, "min_z": -24, "max_z": 38}]
+trees.spacing = 9; trees.chance = 0.55; trees.biome_ids = ["meadow", "forest"]
 generator.add_pass(trees)
-generator.worker_threads = 4   # >1: parallel chunk generation on the native WorkerThreadPool
-
-generator.attach(world)     # world becomes a remote-source sink fed by the generator
-add_child(world)            # streaming -> chunk_requested -> passes -> supply_chunk_volume
+generator.worker_threads = 4   # WorkerThreadPool parallel GDScript passes
+generator.attach(world)
+add_child(world)
 ```
 
 ## How it runs
@@ -341,19 +379,19 @@ world's chunk size, and cleared when the generator is attached or the chunk size
 
 ## Demo pipeline (`examples/mini_minecraft/mini_world_generator.gd`)
 
-`MiniVoxelWorldGenerator` is only configuration + data:
+`MiniVoxelWorldGenerator` extends the **native C++ `VoxelNativeGenerator`** and only registers
+data from the server-only `mods/` folder:
 
-1. `height` — `VoxelDataTerrainPass` loading
-   `mods/mini_minecraft/generation/mini_meadow.json` (Perlin height field, seed salt 101,
-   frequency 0.011, 3 octaves, base 8, amplitude 6, Y 3..22; grass/dirt/stone rule; flat spawn
-   plateau `x[-18..20], z[-22..36], top 10, blend 8`). Voxel names resolve via the current
-   content pack.
-2. `spawn_prefabs` — `VoxelPrefabPlacementPass` loading `mods/mini_minecraft/prefabs/`:
-   `spawn_room.json` (with a `spawn` marker) and `physics_course.json`, both at world origin.
-3. `trees` — `VoxelPrefabScatterPass` scattering `tree_oak.json` (spacing 9, chance 0.55,
-   salt 1101), height surface placement, spawn clearing excluded.
-4. `rocks` — `VoxelPrefabScatterPass` scattering `rock.json` (spacing 11, chance 0.32,
-   salt 2202), same exclusion.
+1. `height` — native data pass reading `mods/mini_minecraft/generation/mini_meadow.json`
+   (noise height field, seed salt 101, frequency 0.011, 3 octaves, base 8, amplitude 6,
+   Y 3..22; grass/dirt/stone rule; flat spawn plateau `x[-18..20], z[-22..36], top 10,
+   blend 8`). Voxel names resolve via the current content pack.
+2. `spawn_prefabs` — native placement pass with `spawn_room.json` (with a `spawn` marker) and
+   `physics_course.json`, both at world origin.
+3. `trees` — native scatter pass with `tree_oak.json` (spacing 9, chance 0.55, salt 1101),
+   height surface placement, spawn clearing excluded.
+4. `rocks` — native scatter pass with `rock.json` (spacing 11, chance 0.32, salt 2202), same
+   exclusion.
 
 `predefined_room.gd` / `physics_course.gd` are thin helpers around those JSON prefabs
 (layout constants, required chunks, direct apply for tests/tools). Spawn room/course, trees and
@@ -384,17 +422,18 @@ See [VOXELS_AND_MODELS.md](VOXELS_AND_MODELS.md#2b-translucent-voxels-water-glas
 
 ## Tests and limitations
 
-`tests/generator_test.gd` (94 checks) covers context buffers/hashes/noise, pass ordering and
-management, callable/alias passes, native base fidelity, caves/ores/replace passes, cross-chunk
-prefab scatter, the prefab buffer (multi-chunk buckets, cache hits, `skip_existing`, spill/lazy
-buckets, eviction boundaries, placement eviction), `VoxelPrefabPlacementPass`, Perlin
-`VoxelNoiseTerrainPass`, column cache hits/eviction, `VoxelGenerationData` validation/rule
-selection/file loading, `VoxelDataTerrainPass` layers/flat regions, scatter filters, weighted
-variants, jitter and generated markers, negative-Y generation/streaming, attached world
-streaming and the demo pipeline.
+`tests/generator_test.gd` (104 checks) covers the GDScript pass pipeline (context
+buffers/hashes/noise, pass ordering/management/callables/alias, native base fidelity,
+caves/ores/replace, prefab scatter/buffer buckets/spill/eviction, column cache,
+`VoxelGenerationData` validation/rules/file loading, `VoxelDataTerrainPass`, scatter
+filters/variants/jitter/markers, negative-Y generation/streaming, `WorkerThreadPool` threaded
+generation, demo pipeline) **and the native C++ `VoxelNativeGenerator`** (data profiles,
+columns/cache eviction, native placement/scatter + prefab buffer + markers, filters,
+negative-Y, native caves/ores/replace, deterministic sync/async output, demo pipeline).
 
-Current limits: passes execute synchronously on the main thread in GDScript; a native
-multithreaded pass ABI is the next framework milestone. One `VoxelWorld`/generator pair is
-attached per `VoxelServer` (multi-world/dimension routing is planned next); generator
-descriptors are not yet serialized into saves: reload saved worlds with the same pipeline and
-`mods/` generation data.
+Current limits: the native C++ engine covers data/empty/caves/ores/replace/prefab passes and
+native threaded execution; custom passes with arbitrary game logic use the GDScript
+`VoxelGenerator` pipeline (prepared on the main thread, shared caches mutex-protected). A
+public C++ extension ABI for third-party native pass classes and generator descriptors in
+saves are future work: reload saved worlds with the same pipeline/config and `mods/` generation
+data.

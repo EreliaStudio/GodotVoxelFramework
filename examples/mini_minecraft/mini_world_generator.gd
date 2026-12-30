@@ -1,10 +1,12 @@
 class_name MiniVoxelWorldGenerator
-extends VoxelGenerator
-## Mini Minecraft pass pipeline built only from the generic framework generator:
-##   1. height          — data-only generation profile loaded from the server mods folder
-##                        (`mods/mini_minecraft/generation/mini_meadow.json`): Perlin height
-##                        field + grass/dirt/stone layers + flat spawn plateau, sampled once
-##                        per column through `VoxelDataTerrainPass`.
+extends VoxelNativeGenerator
+## Mini Minecraft world pipeline built on the native C++ generator (`VoxelNativeGenerator`).
+## All generation runs in native code + native worker threads; this script only loads the
+## data-only profile and server-only prefabs from `mods/` and registers passes:
+##   1. height          — data-only generation profile from the server mods folder
+##                        (`mods/mini_minecraft/generation/mini_meadow.json`): noise fields,
+##                        height field, grass/dirt/stone rule, flat spawn plateau; columns
+##                        are computed once in C++.
 ##   2. spawn_prefabs   — explicit placement of the server-only data prefabs (spawn room +
 ##                        physics course) near spawn.
 ##   3. trees           — data-only oak tree prefab scattered on a deterministic world grid.
@@ -25,44 +27,38 @@ func _init(p_pack: VoxelContentPack = null) -> void:
 	if _voxel_pack == null:
 		_voxel_pack = VoxelContentPack.new()
 		_voxel_pack.load_dir(ProjectSettings.globalize_path("res://starter_pack"))
-	_build_pipeline()
-	worker_threads = clampi(OS.get_processor_count(), 2, 4)
+	_configure_native_pipeline()
+	set_worker_threads(clampi(OS.get_processor_count(), 2, 4))
 
 
-static func create_height_pass(p_pack: VoxelContentPack = null) -> VoxelDataTerrainPass:
-	var height := VoxelDataTerrainPass.new("height")
-	height.data_path = GENERATION_PATH
-	height.pack = p_pack
-	height.ensure_loaded()
-	return height
-
-
-static func create_spawn_prefabs_pass() -> VoxelPrefabPlacementPass:
-	var spawn_prefabs := VoxelPrefabPlacementPass.new("spawn_prefabs")
-	spawn_prefabs.prefab_dir = PREFAB_DIR
-	spawn_prefabs.placements = [
-		{"prefab_id": "spawn_room", "origin": Vector3i.ZERO, "turns": 0},
-		{"prefab_id": "physics_course", "origin": Vector3i.ZERO, "turns": 0},
-	]
-	return spawn_prefabs
-
-
-func _build_pipeline() -> void:
-	add_pass(create_height_pass(_voxel_pack))
-	add_pass(create_spawn_prefabs_pass())
-	var trees := VoxelPrefabScatterPass.new("trees")
-	trees.prefab_id = "tree_oak"
-	trees.prefab_dir = PREFAB_DIR
-	trees.spacing = 9
-	trees.chance = 0.55
-	trees.exclusion_regions = [SPAWN_CLEARING.duplicate(true)]
-	trees.seed_salt = 1101
-	add_pass(trees)
-	var rocks := VoxelPrefabScatterPass.new("rocks")
-	rocks.prefab_id = "rock"
-	rocks.prefab_dir = PREFAB_DIR
-	rocks.spacing = 11
-	rocks.chance = 0.32
-	rocks.exclusion_regions = [SPAWN_CLEARING.duplicate(true)]
-	rocks.seed_salt = 2202
-	add_pass(rocks)
+func _configure_native_pipeline() -> void:
+	var profile := VoxelGenerationData.load_file(ProjectSettings.globalize_path(GENERATION_PATH))
+	var data_dict: Dictionary = profile.raw if profile != null and profile.is_valid() else {}
+	add_data_pass(data_dict, VoxelGenerationData.voxel_map_from_pack(_voxel_pack), "height")
+	for prefab_id in ["spawn_room", "physics_course", "tree_oak", "rock"]:
+		var loaded := PrefabRuntime.load_prefab(prefab_id, PREFAB_DIR)
+		if bool(loaded.get("ok", false)):
+			register_prefab(prefab_id, loaded.get("data", {}))
+	add_placement({
+		"name": "spawn_prefabs",
+		"placements": [
+			{"prefab_id": "spawn_room", "origin": Vector3i.ZERO, "turns": 0},
+			{"prefab_id": "physics_course", "origin": Vector3i.ZERO, "turns": 0},
+		],
+	})
+	add_scatter({
+		"name": "trees",
+		"prefab_id": "tree_oak",
+		"spacing": 9,
+		"chance": 0.55,
+		"exclusion_regions": [SPAWN_CLEARING.duplicate(true)],
+		"seed_salt": 1101,
+	})
+	add_scatter({
+		"name": "rocks",
+		"prefab_id": "rock",
+		"spacing": 11,
+		"chance": 0.32,
+		"exclusion_regions": [SPAWN_CLEARING.duplicate(true)],
+		"seed_salt": 2202,
+	})

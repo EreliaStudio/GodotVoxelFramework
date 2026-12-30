@@ -17,7 +17,7 @@ godot --path . -- --solo       # direct hidden-solo session
 | --- | --- | --- |
 | Data-only content pack | **Done** | `starter_pack/` seeded to `user://pack` (9 shapes, 25 voxels, 6 parts, 2 models, 2 animations). Studio edits shapes/voxels/parts/models/animations. |
 | Block world | **Done** | `VoxelWorld`: 16³ chunks, C++ occlusion mesher, exact partial-face clipping, neighbour-aware remesh, collision, DDA raycast, oriented edits, streaming 1–4 worker threads. |
-| Terrain & prefabs | **Done** | Generic `VoxelGenerator` pipeline in `MiniVoxelWorldGenerator`: data-only Perlin `height` profile from `mods/mini_minecraft/generation/mini_meadow.json` (`VoxelDataTerrainPass`, columns computed once, flat spawn plateau), `spawn_prefabs` pass placing server-only prefabs from `mods/mini_minecraft/prefabs/` (spawn room + physics course), prefab `trees` and `rocks` scatter passes. No server-side structure edits/journal: prefabs go through the shared `VoxelPrefabBuffer` (prefabs larger than a chunk split into chunk buckets); markers are registered server-side by the generator. |
+| Terrain & prefabs | **Done** | `MiniVoxelWorldGenerator extends VoxelNativeGenerator` (native C++ engine): data-only `height` profile from `mods/mini_minecraft/generation/mini_meadow.json` (native columns/fields/rules, flat spawn plateau), native `spawn_prefabs` placement from `mods/mini_minecraft/prefabs/` (spawn room + physics course), native `trees`/`rocks` prefab scatter. Native `std::thread` workers + main-thread chunk delivery; no server-side structure edits/journal; prefab markers registered server-side. |
 | Player & camera | **Done** | `player.gd`: FPS/TPS toggle `V`, WASD/ZQSD, jump, sprint, step-up, slope limit, `SpringArm3D` TPS camera with wall pull-in. |
 | Break / place blocks | **Done (creative)** | Left click breaks, right click places the selected voxel, `R` rotates, `F` flips. Client sends edit intents; server validates/applies/journal/broadcasts. |
 | Creative hotbar | **Done (new)** | All pack voxels are paginated in the hotbar (10 per page, preferred blocks first); `1–0` selects, `Page↑/Page↓` cycles pages. A block added in Studio is placeable after pack reload without editing `main.gd`. |
@@ -35,7 +35,7 @@ godot --path . -- --solo       # direct hidden-solo session
 | --- | --- |
 | `examples/mini_minecraft/main.gd` | Main menu, session modes (solo/host/join/dedicated), HUD/hotbar, pause menu, save requests, remote proxies, Studio wiring, showcase entities. |
 | `examples/mini_minecraft/player.gd` | CharacterBody3D controller, step-up, FPS/TPS camera. |
-| `examples/mini_minecraft/mini_world_generator.gd` | `VoxelGenerator` pipeline configured from generic passes: data-only Perlin height pass (mods generation profile), spawn prefab placement, tree/rock prefab scatter. |
+| `examples/mini_minecraft/mini_world_generator.gd` | `VoxelNativeGenerator` subclass: loads mods generation profile + prefabs and registers native data/placement/scatter passes (no GDScript chunk-pass logic). |
 | `examples/mini_minecraft/mini_game_content.gd` | Custom `biome` content type + Biomes page. |
 | `examples/mini_minecraft/mini_game_visuals.gd` | Seeds pure visual entities for the pack. |
 | `mods/mini_minecraft/prefabs/` | Server-only data prefabs (never sent to clients): `spawn_room.json` (with `spawn` marker), `physics_course.json`, `tree_oak.json`, `rock.json`. |
@@ -74,24 +74,23 @@ client:
 
 ## World generation pipeline
 
-`MiniVoxelWorldGenerator` only configures generic framework passes (see
-[GENERATION.md](GENERATION.md)):
+`MiniVoxelWorldGenerator` extends the **native C++ `VoxelNativeGenerator`** and only registers
+data from the server-only `mods/` folder (see [GENERATION.md](GENERATION.md)):
 
-| Pass | Generic class | Role in the mini game |
+| Pass | Native method | Role in the mini game |
 | --- | --- | --- |
-| `height` | `VoxelNoiseTerrainPass` | Perlin (FastNoiseLite) heights, grass/dirt/stone layers, flat spawn plateau (`flat_regions`, top 10). Exposes the surface to later passes. |
-| `spawn_prefabs` | `VoxelPrefabPlacementPass` | Places `spawn_room.json` + `physics_course.json` at world origin near spawn through the prefab buffer. |
-| `trees` | `VoxelPrefabScatterPass` | Scatters `tree_oak.json` on the height surface (spacing 9, chance 0.55), excluding the spawn clearing. |
-| `rocks` | `VoxelPrefabScatterPass` | Scatters `rock.json` on the height surface (spacing 11, chance 0.32), same exclusion. |
+| `height` | `add_data_pass` | Loads `mods/mini_minecraft/generation/mini_meadow.json`: native noise fields, grass/dirt/stone rule, flat spawn plateau (`flat_regions`, top 10), columns cached once in C++. |
+| `spawn_prefabs` | `add_placement` | Places `spawn_room.json` + `physics_course.json` at world origin near spawn through the native prefab buffer. |
+| `trees` | `add_scatter` | Scatters `tree_oak.json` on the height surface (spacing 9, chance 0.55), excluding the spawn clearing. |
+| `rocks` | `add_scatter` | Scatters `rock.json` on the height surface (spacing 11, chance 0.32), same exclusion. |
 
-Everything the framework does is generic: streaming/view radius around each player, pass
-pipeline + `VoxelGenerationPass` interface, `VoxelPrefabBuffer` chunk buckets for prefabs
-larger than a chunk (with spilled/lazy buckets + bounded caches when a prefab is too large),
-and `VoxelPrefabPlacementPass` / `VoxelPrefabScatterPass`. The game only supplies prefab JSON
-data and pass parameters. Editing prefabs or the generation profile in `mods/mini_minecraft/`
-changes the generated world on the next server start (server-only, not part of the player pack
-hash); the spawn room prefab carries a `spawn` marker exposed via
-`generator.get_generated_markers("spawn")`.
+Everything the framework does is generic and native: streaming/view radius around each player,
+native column cache + data-only profiles, native prefab chunk buckets with spill/lazy/bounded
+caches, placement/scatter filters and markers, `std::thread` chunk workers with main-thread
+delivery. The game only supplies prefab JSON + generation profile data in `mods/` and pass
+parameters. Editing those files changes the generated world on the next server start
+(server-only, not part of the player pack hash); the spawn room prefab carries a `spawn` marker
+exposed via `generator.get_generated_markers("spawn")`.
 
 Voxels can be marked `"translucent": true` in the pack for water/glass (separate translucent
 chunk surface, correct occlusion against opaque blocks), and negative-Y chunks are streamed and
@@ -149,9 +148,9 @@ Suggested order (nothing here is implemented yet unless marked):
 
 ## Current validation
 
-`scripts/test.sh` runs the full suite — **793 assertions**:
+`scripts/test.sh` runs the full suite — **803 assertions**:
 208 contract + 32 occlusion + 58 streaming + 117 extensibility + 46 shared foundation +
-44 visual entities + 94 generator + 56 real ENet multiplayer + 56 save/load + 23 walkability +
+44 visual entities + 104 generator + 56 real ENet multiplayer + 56 save/load + 23 walkability +
 59 studio integration. Tests drive the real example scene for the menu, hidden-solo startup,
 Studio, pack-save server restart, creative hotbar paging and the data/column/prefab generator
 pipeline (server mods prefabs + generation profile, columns, scatter filters/variants/markers,

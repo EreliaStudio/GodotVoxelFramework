@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(voxel_framework VERSION 0.16.0 LANGUAGES CXX)
+project(voxel_framework VERSION 0.17.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,6 +29,7 @@ add_library(voxel_framework SHARED
 	${SRC}/geometry/voxel_csg.cpp
 	${SRC}/model/voxel_model.cpp
 	${SRC}/world/voxel_world.cpp
+	${SRC}/world/voxel_generator_native.cpp
 )
 target_include_directories(voxel_framework PRIVATE
 	${SRC}

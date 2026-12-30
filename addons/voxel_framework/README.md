@@ -12,7 +12,9 @@ It provides:
   + Studio **Entités** page), `VoxelVisualEntity` (pure visual model/scale/roles, open subclass
   hook, no auto-attached effects) and `VoxelVisualPreview`; visual effects are not part of the
   framework for now (future design notes in `docs/VISUAL_CONTENT.md`);
-- pass-based world generator (`VoxelGenerator`, `VoxelGenerationPass`, built-in passes, callables);
+- native C++ world generation engine (`VoxelNativeGenerator`: data profiles, columns, prefabs,
+  placement/scatter, prefab buffer, markers, caves/ores/replace, native worker threads) plus the
+  GDScript pass pipeline (`VoxelGenerator`, `VoxelGenerationPass`, built-in passes, callables);
 - `VoxelWorld` streaming (per-player observers, remote-source client chunks, native/edits signals);
 - authoritative ENet multiplayer (`VoxelServer`, `VoxelClient`, `VoxelNetworkChannel`,
   `VoxelServerLauncher`, `VoxelRemotePlayerProxy`);

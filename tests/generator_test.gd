@@ -696,9 +696,8 @@ func _run() -> void:
 	# 7. MiniVoxelWorldGenerator pipeline (data-only Perlin profile + spawn prefabs + tree/rock prefabs).
 	# ------------------------------------------------------------------
 	var demo := MiniVoxelWorldGenerator.new(pack)
-	_check(demo.get_pass_names() == ["height", "spawn_prefabs", "trees", "rocks"], "demo world generator registers its passes in pipeline order")
-	var demo_height := demo.get_pass("height") as VoxelDataTerrainPass
-	_check(demo_height != null and demo_height.generation_data != null and demo_height.generation_data.is_valid() and demo_height.generation_data.id == "mini_meadow" and demo.get_pass("spawn_prefabs") is VoxelPrefabPlacementPass and demo.get_pass("trees") is VoxelPrefabScatterPass and demo.get_pass("rocks") is VoxelPrefabScatterPass, "demo pipeline is data-only Perlin height profile + fixed prefab placement + prefab tree/rock scatter passes")
+	_check(demo is VoxelNativeGenerator and demo.get_pass_names() == ["height", "spawn_prefabs", "trees", "rocks"], "demo world generator is the native C++ generator configured with passes in pipeline order")
+	_check(str(demo.describe().get("engine", "")) == "native_cpp" and demo.describe().get("passes", []) == ["height", "spawn_prefabs", "trees", "rocks"], "native generator describes its C++ engine and pass list")
 	var demo_world := VoxelWorld.new()
 	demo_world.set_seed(2026)
 	demo_world.set_chunk_size(16)
@@ -732,9 +731,104 @@ func _run() -> void:
 	_check(far_wood > 0 and far_leaves > 0 and far_moss > 0, "trees and rocks are generated from data-only prefabs outside spawn (%d wood, %d leaves, %d moss stone)" % [far_wood, far_leaves, far_moss])
 	var demo_spawn_markers := demo.get_generated_markers("spawn")
 	_check(demo_spawn_markers.size() == 1 and (demo_spawn_markers[0].position as Vector3).distance_to(PredefinedRoom.SPAWN_POSITION) < 0.01, "spawn room prefab marker is published once in the generator marker registry near the plateau spawn")
-	var demo_buffer := demo.prefab_buffer.stats()
+	var demo_buffer: Dictionary = demo.prefab_buffer_stats()
 	_check(int(demo_buffer.placements) > 5 and int(demo_buffer.multi_chunk_placements) >= 1 and int(demo_buffer.spilled_placements) == 0 and int(demo_buffer.overflow_chunks) >= 1, "demo passes share the generator prefab buffer (multi-chunk room/course split into chunk buckets, none spilled)")
 	demo.detach()
+
+	# ------------------------------------------------------------------
+	# 8. Native C++ generator (data profiles, columns, prefabs, markers, passes).
+	# ------------------------------------------------------------------
+	var native_voxel_map := VoxelGenerationData.voxel_map_from_pack(pack)
+	var native_data := VoxelNativeGenerator.new()
+	native_data.set_seed(42)
+	native_data.set_chunk_size(16)
+	native_data.add_data_pass(data_profile.raw, native_voxel_map, "height")
+	var native_a := native_data.generate_chunk(Vector3i.ZERO)
+	var native_b := native_data.generate_chunk(Vector3i.ZERO)
+	_check(str(native_a.hash) == str(native_b.hash) and native_a.ids == native_b.ids and int(native_a.pass_count) == 1 and native_data.get_pass_names() == ["height"], "native C++ generator runs data-only profiles deterministically (sync chunk API)")
+	_check(carried_id(native_a, 1, 6, 1) == 6 and carried_id(native_a, 1, 5, 1) == 6 and carried_id(native_a, 1, 4, 1) == 1 and carried_id(native_a, 1, 7, 1) == 0, "native data pass resolves rule voxel names, layers and flat regions")
+	var native_col := native_data.get_column_info(6, 7)
+	var native_col_stats := native_data.column_stats()
+	_check(str(native_col.get("biome_id", "")) == "desert" and int(native_col.get("surface_id", 0)) == 6 and (native_col.get("fields", {}) as Dictionary).has("temperature") and int(native_col_stats.get("cached_columns", 0)) == 256 and int(native_col_stats.get("column_cache_misses", 0)) == 256 and int(native_col_stats.get("column_cache_hits", 0)) >= 256, "native column cache computes columns once, exposes fields/rule ids and reuses hits")
+	var native_limit := VoxelNativeGenerator.new()
+	native_limit.set_seed(42)
+	native_limit.set_column_cache_limit(4)
+	native_limit.add_data_pass(data_profile.raw, native_voxel_map, "height")
+	var native_h0 := native_limit.sample_height(0, 2)
+	for i in range(1, 6):
+		native_limit.sample_height(i, 2)
+	var native_h0_again := native_limit.sample_height(0, 2)
+	_check(native_h0 == native_h0_again and int(native_limit.column_stats().get("cached_columns", 0)) <= 4 and int(native_limit.column_stats().get("column_cache_misses", 0)) >= 7, "native column cache is bounded and recomputes evicted columns deterministically")
+
+	var native_scatter := VoxelNativeGenerator.new()
+	native_scatter.set_seed(42)
+	native_scatter.set_chunk_size(16)
+	native_scatter.add_data_pass(data_profile.raw, native_voxel_map, "height")
+	native_scatter.register_prefab("var_a", variant_a)
+	native_scatter.register_prefab("var_b", variant_b)
+	native_scatter.add_placement({"name": "spawn_prefabs", "placements": [{"prefab_id": "var_a", "origin": Vector3i(2, 7, 2), "turns": 0}]})
+	native_scatter.add_scatter({"name": "scatter", "prefab_variants": [{"prefab_id": "var_a", "weight": 1.0}, {"prefab_id": "var_b", "weight": 3.0}], "spacing": 16, "chance": 1.0, "region_min": Vector2i(0, 0), "region_max": Vector2i(0, 0), "seed_salt": 91, "biome_ids": ["desert"], "surface_ids": [6], "min_height": 6, "max_height": 6, "max_slope": 0.0})
+	var native_scatter_packet := native_scatter.generate_chunk(Vector3i.ZERO)
+	var native_cell_placement := carried_id(native_scatter_packet, 2, 7, 2)
+	var native_cell_scatter := carried_id(native_scatter_packet, 0, 7, 0)
+	var native_markers := native_scatter.get_generated_markers("poi")
+	var native_pstats := native_scatter.prefab_buffer_stats()
+	_check(native_cell_placement == 7 and (native_cell_scatter == 7 or native_cell_scatter == 8) and native_markers.size() == 2 and int(native_pstats.get("placements", 0)) == 2 and int(native_pstats.get("cells_written", 0)) >= 2, "native placement/scatter passes share the native prefab buffer and register prefab markers")
+	var native_filtered := VoxelNativeGenerator.new()
+	native_filtered.set_seed(42)
+	native_filtered.set_chunk_size(16)
+	native_filtered.add_data_pass(data_profile.raw, native_voxel_map, "height")
+	native_filtered.register_prefab("var_a", variant_a)
+	native_filtered.add_scatter({"name": "filtered", "prefab_id": "var_a", "spacing": 16, "chance": 1.0, "region_min": Vector2i(0, 0), "region_max": Vector2i(0, 0), "seed_salt": 91, "biome_ids": ["meadow"]})
+	var native_filtered_packet := native_filtered.generate_chunk(Vector3i.ZERO)
+	_check(carried_id(native_filtered_packet, 0, 7, 0) == 0, "native scatter filters reject anchors outside allowed biomes/surfaces/heights/slopes")
+
+	var native_neg := VoxelNativeGenerator.new()
+	native_neg.set_chunk_size(8)
+	native_neg.add_data_pass({"format": 1, "id": "native_negative", "name": "Native Negative", "fields": {"height": {"type": "constant", "value": -2}}, "height_field": "height", "min_height": -4, "max_height": 0, "min_y": -8, "rules": [{"id": "stone_floor", "surface": "stone", "subsurface": "stone", "fill": "stone", "subsurface_depth": 0}]}, native_voxel_map, "height")
+	var native_neg_packet := native_neg.generate_chunk(Vector3i(0, -1, 0))
+	_check(native_neg_packet.ids[6 * 8] == 1 and native_neg_packet.ids[7 * 8] == 0, "native data pass and generator handle negative-Y chunks")
+
+	var native_base := {"format": 1, "id": "native_base", "name": "Native Base", "fields": {"height": {"type": "constant", "value": 15}}, "height_field": "height", "min_height": 0, "max_height": 15, "rules": [{"id": "stone", "surface": "stone", "subsurface": "stone", "fill": "stone", "subsurface_depth": 0}]}
+	var native_caves := VoxelNativeGenerator.new()
+	native_caves.set_seed(42)
+	native_caves.set_chunk_size(16)
+	native_caves.add_data_pass(native_base, native_voxel_map, "height")
+	native_caves.add_caves({"name": "caves", "threshold": 0.48, "frequency": 0.12, "min_y": 0, "max_y": 15, "surface_margin": 4, "octaves": 2})
+	var native_cave_packet := native_caves.generate_chunk(Vector3i.ZERO)
+	var native_cave_air := 0
+	var native_cave_top_kept := true
+	for lz in 16:
+		for lx in 16:
+			for ly in 16:
+				var native_id := carried_id(native_cave_packet, lx, ly, lz)
+				if native_id == 0:
+					native_cave_air += 1
+				if ly >= 12 and native_id != 1:
+					native_cave_top_kept = false
+	_check(native_cave_air > 20 and native_cave_top_kept, "native CavesPass carves deterministic caves and preserves the top margin (%d carved cells)" % native_cave_air)
+	var native_ores := VoxelNativeGenerator.new()
+	native_ores.set_seed(77)
+	native_ores.set_chunk_size(16)
+	native_ores.add_data_pass(native_base, native_voxel_map, "height")
+	native_ores.add_ore_veins({"name": "ore_veins", "threshold": 0.55, "frequency": 0.22, "min_y": 0, "max_y": 15, "with_id": 10, "replace_ids": [1]})
+	var native_ore_packet := native_ores.generate_chunk(Vector3i.ZERO)
+	var native_ore_count := 0
+	for v in native_ore_packet.ids:
+		if v == 10:
+			native_ore_count += 1
+	_check(native_ore_count > 10, "native OreVeinsPass replaces host stone with deterministic ore veins (%d ore cells)" % native_ore_count)
+	var native_replace := VoxelNativeGenerator.new()
+	native_replace.set_seed(77)
+	native_replace.set_chunk_size(16)
+	native_replace.add_data_pass({"format": 1, "id": "native_sand", "name": "Native Sand", "fields": {"height": {"type": "constant", "value": 2}}, "height_field": "height", "min_height": 0, "max_height": 2, "rules": [{"id": "sand", "surface": "sand", "subsurface": "sand", "fill": "sand", "subsurface_depth": 0}]}, native_voxel_map, "height")
+	native_replace.add_replace({"name": "replace", "from_ids": [6], "to_id": 3, "min_y": 0, "max_y": 2, "chance": 1.0})
+	var native_replace_packet := native_replace.generate_chunk(Vector3i.ZERO)
+	var native_grass_count := 0
+	for v in native_replace_packet.ids:
+		if v == 3:
+			native_grass_count += 1
+	_check(native_grass_count == 16 * 3 * 16, "native ReplacePass swaps matching voxel ids over its Y range (%d grass cells)" % native_grass_count)
 
 	print("[gen] RESULT passed=%d failed=%d" % [_passed, _failed])
 	print("[gen] %s" % ("PASS" if _failed == 0 else "FAIL"))
