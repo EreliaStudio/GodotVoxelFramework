@@ -269,8 +269,8 @@ prefab store/stage/creator (grid, raycast, markers, R/T orientation, inventory, 
 `tests/walk_test.gd` runs 23 physics integration checks: room ramp/stairs/corridor, course
 walls, doorways, slab step-up, muret blocking and jump, planks step jump, 2-high wall, stone
 stairs, slope ramp, platform drop/landing, and FPS/TPS camera arm length, wall pull-in and body
-visibility. `tests/studio_test.gd` drives the real game scene (56 checks: main menu skeleton,
-Solo hidden dedicated server + ENet client startup, Voxel Studio open/close wiring, open-files
+visibility. `tests/studio_test.gd` drives the real game scene (59 checks: main menu skeleton,
+Solo hidden dedicated server + ENet client startup, creative hotbar pagination, Voxel Studio open/close wiring, open-files
 tabs, prefab save/load with markers, dirty-tab confirmation, pack-save hidden server restart,
 camera/light restoration). `tests/occlusion_test.gd` (26 checks)
 covers exact clipping, all 8 slope orientations, inner shells/closed cells, the isolated fast

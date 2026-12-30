@@ -2,6 +2,31 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.12.1] — 2026-12-30
+
+Back to the base: voxel/model documentation, mini Minecraft roadmap and dynamic creative hotbar.
+
+### Added
+
+- `docs/VOXELS_AND_MODELS.md`: end-to-end reference for the base — data-only pack layout,
+  shapes (unit-cube polygons, 8 orientations), voxels/registry ids/atlas, `VoxelWorld` volumes
+  and edits, CSG model parts + slots + 512 PNG textures, model hierarchy, rigid animations,
+  snapshot building, caching and pitfalls.
+- `docs/MINI_MINECRAFT.md`: current state of the example game, file responsibilities, boot
+  flow, how to add blocks/models/entities, and the roadmap for building the mini Minecraft
+  (creative palette UX, entity gameplay, biomes in generator, gameplay data layer).
+- Creative hotbar in `examples/mini_minecraft/main.gd` now paginates **every voxel of the
+  pack** (preferred blocks first on page 1, remaining sorted by registry id on extra pages;
+  `1–0` selects, `Page↑/Page↓` changes page). A block authored in Studio becomes immediately
+  placeable after pack reload without editing the script.
+- `tests/studio_test.gd`: 3 new assertions (59 total) covering full-pack hotbar pagination and
+  Page↑/Page↓ navigation.
+
+### Changed
+
+- README/doc index puts voxel/model base and mini Minecraft guides first; versions 0.12.1.
+- Full suite: 719 assertions (208+26+58+117+46+44+49+44+45+23+59).
+
 ## [0.12.0] — 2026-12-30
 
 Remove visual effects feature pending redesign; keep pure visual entities.

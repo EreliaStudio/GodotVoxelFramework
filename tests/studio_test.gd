@@ -74,6 +74,26 @@ func _run() -> void:
 	_check(solo_world != null and bool(solo_world.get_stats().get("remote_source", false)) and int(solo_world.get_stats().get("generated_chunks", 0)) == 0, "solo client world never generates terrain locally (authoritative server supplies chunks)")
 	var solo_pid_before := solo_launcher.pid if solo_launcher != null else 0
 	_check(int(solo_world.get_stats().get("loaded_chunks", 0)) >= 10 and bool(solo_client.get_stats().get("game_ready", false)), "solo client received game_ready and streamed room chunks from the local server (%d loaded)" % (int(solo_world.get_stats().get("loaded_chunks", 0)) if solo_world != null else 0))
+	var main_pack: VoxelContentPack = main.get("pack")
+	var hotbar_pages: Array = main.get("_hotbar_pages")
+	var hotbar_total := 0
+	var hotbar_ids: Array = []
+	for page_variant in hotbar_pages:
+		for entry_variant in page_variant:
+			hotbar_total += 1
+			hotbar_ids.append(int((entry_variant as Dictionary).get("registry_id", -1)))
+	var expected_ids: Array = []
+	for voxel_id in main_pack.voxel_defs:
+		expected_ids.append(int(main_pack.voxel_defs[voxel_id].get("registry_id", 0)))
+	hotbar_ids.sort()
+	expected_ids.sort()
+	_check(hotbar_pages.size() >= 3 and hotbar_total == main_pack.voxel_defs.size() and hotbar_ids == expected_ids, "creative hotbar paginates every voxel of the pack (all %d blocks are placeable, not just a hardcoded 10)" % hotbar_total)
+	var first_block_id := int(((hotbar_pages[0] as Array)[0] as Dictionary).get("registry_id", 0))
+	main.call("_unhandled_input", _key(KEY_PAGEDOWN))
+	var second_page_id := int(((main.get("_hotbar_entries") as Array)[0] as Dictionary).get("registry_id", 0))
+	_check(int(main.get("_hotbar_page")) == 1 and second_page_id != first_block_id, "Page↓ cycles the creative hotbar to the next page of pack voxels")
+	main.call("_unhandled_input", _key(KEY_PAGEUP))
+	_check(int(main.get("_hotbar_page")) == 0 and int((((main.get("_hotbar_entries") as Array)[0]) as Dictionary).get("registry_id", 0)) == first_block_id, "Page↑ returns to the previous hotbar page")
 	var studio: VoxelStudio = main.get("studio")
 	var player = main.get("player")
 	var hud: Control = main.get("_hud")

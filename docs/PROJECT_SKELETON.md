@@ -6,6 +6,10 @@ Minecraft-like game) built from it with a main menu, Solo/Multiplayer sessions, 
 the in-game Voxel Studio. The framework never imports the example; copy the addon into any
 Godot project and use the example as a session/menu template.
 
+Start with **[VOXELS_AND_MODELS.md](VOXELS_AND_MODELS.md)** for the base voxel/model pipeline,
+then **[MINI_MINECRAFT.md](MINI_MINECRAFT.md)** for how the example game is built and what to
+build next.
+
 ![Project-skeleton main menu](screenshots/main-menu.png)
 
 ## What you get when cloning

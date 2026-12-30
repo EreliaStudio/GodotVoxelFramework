@@ -8,6 +8,7 @@ const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
 
 const HOTBAR_REGISTRY_IDS := [8, 20, 21, 22, 23, 24, 15, 18, 17, 11]
 const HOTBAR_SHORT_NAMES := {8: "Brique", 20: "Mur pierre", 21: "Muret pierre", 22: "Mur bois", 23: "Muret bois", 24: "Escalier pierre", 15: "Escalier bois", 18: "Pente pierre", 17: "Pente bois", 11: "Dalle pierre"}
+const HOTBAR_PAGE_SIZE := 10
 const INTERACTION_DISTANCE := 6.5
 
 var pack: VoxelContentPack
@@ -26,6 +27,8 @@ var _hotbar: HBoxContainer
 var _hotbar_hint: Label
 var _world_info_label: Label
 var _hotbar_entries: Array = []
+var _hotbar_pages: Array = []
+var _hotbar_page := 0
 var _selected_slot := 1
 var _place_turns := 0
 var _place_flip := false
@@ -201,7 +204,7 @@ func _build_ui() -> void:
 	title_box.add_child(Ui.title("GODOT VOXEL FRAMEWORK"))
 	title_box.add_child(Ui.muted("Shapes · Voxels · Parties · Modèles · Animations"))
 	title_box.add_child(Ui.divider())
-	var hints := Ui.label("F7  Voxel Studio (contenu + prefabs) · F8  Nouveau prefab · Échap  Pause\nV  Vue FPS / TPS · 1–0  Voxel · R  Tourner · F  Renverser\nClic gauche  Casser · Clic droit  Poser", "BodyLabel")
+	var hints := Ui.label("F7  Voxel Studio (contenu + prefabs) · F8  Nouveau prefab · Échap  Pause\nV  Vue FPS / TPS · 1–0  Voxel · Page↑/Page↓  Page de blocs · R  Tourner · F  Renverser\nClic gauche  Casser · Clic droit  Poser", "BodyLabel")
 	hints.add_theme_font_size_override("font_size", 12)
 	title_box.add_child(hints)
 	_stats_label = Ui.muted("")
@@ -531,17 +534,52 @@ func _spawn_showcase() -> void:
 func _build_hotbar() -> void:
 	if _hotbar == null:
 		return
-	_hotbar_entries.clear()
+	# Every voxel of the pack is available in the creative hotbar: preferred blocks first
+	# (keys 1-0 on the first page), then all remaining voxels sorted by registry id on extra
+	# pages (Page↑/Page↓). Blocks authored in Voxel Studio therefore become placeable as soon
+	# as the pack is saved/reloaded, without editing this script.
 	var by_id: Dictionary = {}
 	for id in pack.voxel_defs:
 		by_id[int(pack.voxel_defs[id].get("registry_id", 0))] = pack.voxel_defs[id]
+	var ordered_ids: Array = []
 	for rid in HOTBAR_REGISTRY_IDS:
-		if by_id.has(rid):
-			var short_name: String = str(HOTBAR_SHORT_NAMES.get(rid, by_id[rid].get("name", "Voxel")))
-			_hotbar_entries.append({"registry_id": rid, "name": short_name, "color": VoxelContentPack.color_of(by_id[rid].get("fallback_color", [0.7, 0.76, 0.86, 1.0]))})
+		if by_id.has(rid) and not ordered_ids.has(rid):
+			ordered_ids.append(rid)
+	var extra_ids: Array = []
+	for rid in by_id:
+		if int(rid) > 0 and not ordered_ids.has(rid):
+			extra_ids.append(int(rid))
+	extra_ids.sort()
+	ordered_ids.append_array(extra_ids)
+	var all_entries: Array = []
+	for rid in ordered_ids:
+		var def: Dictionary = by_id[rid]
+		all_entries.append({
+			"registry_id": int(rid),
+			"name": str(HOTBAR_SHORT_NAMES.get(rid, def.get("name", "Voxel"))),
+			"color": VoxelContentPack.color_of(def.get("fallback_color", [0.7, 0.76, 0.86, 1.0])),
+		})
+	_hotbar_pages.clear()
+	for i in range(0, all_entries.size(), HOTBAR_PAGE_SIZE):
+		_hotbar_pages.append(all_entries.slice(i, mini(i + HOTBAR_PAGE_SIZE, all_entries.size())))
+	if _hotbar_pages.is_empty():
+		_hotbar_pages.append([])
+	_hotbar_page = clampi(_hotbar_page, 0, _hotbar_pages.size() - 1)
+	_hotbar_entries = _hotbar_pages[_hotbar_page]
 	_selected_slot = clampi(_selected_slot, 0, maxi(0, _hotbar_entries.size() - 1))
 	_refresh_hotbar()
 	_update_place_hint()
+
+
+func _change_hotbar_page(delta: int) -> void:
+	if _hotbar_pages.size() <= 1:
+		return
+	_hotbar_page = posmod(_hotbar_page + delta, _hotbar_pages.size())
+	_hotbar_entries = _hotbar_pages[_hotbar_page]
+	_selected_slot = 0
+	_refresh_hotbar()
+	_update_place_hint()
+	_show_toast("Blocs · page %d/%d" % [_hotbar_page + 1, _hotbar_pages.size()])
 
 
 func _hotbar_key_label(index: int) -> String:
@@ -579,7 +617,8 @@ func _update_place_hint() -> void:
 	if _hotbar_hint == null:
 		return
 	var angles := ["0°", "90°", "180°", "270°"]
-	_hotbar_hint.text = "Clic gauche : casser · Clic droit : poser · 1–0 : voxel · R : tourner · F : renverser · V : vue FPS/TPS · F7 : créateur\nPlacement : rotation %s · %s" % [angles[_place_turns], "renversé verticalement" if _place_flip else "sens normal"]
+	var page_info := "Page %d/%d (Page↑/Page↓)" % [_hotbar_page + 1, maxi(1, _hotbar_pages.size())]
+	_hotbar_hint.text = "Clic gauche : casser · Clic droit : poser · 1–0 : voxel · %s · R : tourner · F : renverser · V : vue FPS/TPS · F7 : créateur\nPlacement : rotation %s · %s" % [page_info, angles[_place_turns], "renversé verticalement" if _place_flip else "sens normal"]
 
 
 func _selected_voxel_id() -> int:
@@ -710,6 +749,15 @@ func _unhandled_input(event: InputEvent) -> void:
 					if index >= 0 and index < _hotbar_entries.size():
 						_selected_slot = index
 						_refresh_hotbar()
+						_update_place_hint()
+					get_viewport().set_input_as_handled()
+			KEY_PAGEUP:
+				if _state == "playing":
+					_change_hotbar_page(-1)
+					get_viewport().set_input_as_handled()
+			KEY_PAGEDOWN:
+				if _state == "playing":
+					_change_hotbar_page(1)
 					get_viewport().set_input_as_handled()
 			KEY_V:
 				if _state == "playing":

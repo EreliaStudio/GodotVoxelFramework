@@ -13,6 +13,9 @@ var _parent_pid: int = 0
 var _stats_timer: float = 0.0
 var _is_server: bool = false
 var _started_ms: int = 0
+var _peak_tracking: bool = false
+var _client_peak_loaded: int = 0
+var _client_peak_wanted: int = 0
 
 
 func _ready() -> void:
@@ -137,6 +140,9 @@ func _process(delta: float) -> void:
 			if _server != null:
 				_server.stop()
 			get_tree().quit(0)
+	elif _peak_tracking and _world != null:
+		_client_peak_loaded = maxi(_client_peak_loaded, _world.get_loaded_chunks().size())
+		_client_peak_wanted = maxi(_client_peak_wanted, _world.get_wanted_chunks().size())
 
 
 func _wait_until(predicate: Callable, timeout_ms: int = 15000) -> bool:
@@ -262,6 +268,9 @@ func _start_client() -> void:
 		get_tree().quit(0)
 		return
 	await get_tree().process_frame
+	_client_peak_loaded = _world.get_loaded_chunks().size()
+	_client_peak_wanted = _world.get_wanted_chunks().size()
+	_peak_tracking = true
 	result["peer_id"] = client.get_local_peer_id()
 	result["local_peer_id"] = client.get_local_peer_id()
 	result["game_ready"] = bool(client.get_stats().get("game_ready", false))
@@ -316,8 +325,11 @@ func _start_client() -> void:
 		await get_tree().process_frame
 	var wanted_final: Array = _world.get_wanted_chunks()
 	var loaded_final: Array = _world.get_loaded_chunks()
+	_peak_tracking = false
 	result["chunks_loaded"] = loaded_final.size()
 	result["wanted_chunks"] = wanted_final.size()
+	result["peak_chunks_loaded"] = _client_peak_loaded
+	result["peak_wanted_chunks"] = _client_peak_wanted
 	result["chunks_received"] = int(client.get_stats().get("chunks_received", 0))
 	result["edits_received"] = int(client.get_stats().get("edits_received", 0))
 	result["players"] = client.get_players()

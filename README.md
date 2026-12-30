@@ -1,6 +1,6 @@
 # Godot Voxel Framework
 
-**v0.12.0 — generic voxel framework (addon) + separate example game layer: generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page), pass-based world generator, authoritative ENet multiplayer (hosted by player or dedicated program, solo = hidden local server), per-player streaming, data-only saves, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
+**v0.12.1 — generic voxel framework (addon) + separate example game layer: generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page), pass-based world generator, authoritative ENet multiplayer (hosted by player or dedicated program, solo = hidden local server), per-player streaming, data-only saves, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
 This repository separates **the framework from the game**:
 
 - **`addons/voxel_framework/`** — the reusable framework: data-only content packs, visual
@@ -414,11 +414,12 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   server → restored room/edits/player → return to main menu with listed slot), and real
   player-hosted main + client subprocess (remote edit/geometry replication, proxies, host local
   save with full journal).
-- `tests/studio_test.gd` — **56 integration assertions** on the real game scene: main menu
-  skeleton, Solo hidden local server + real ENet client startup, F7/F8 and pause menu open
-  calls, HUD/player pause/light masks/camera restore, open-files tabs, prefab save/load with
-  markers, prefab list opening tabs, dirty-tab save-and-close confirmation, pack save restart
-  of the hidden server, and studio reopen state.
+- `tests/studio_test.gd` — **59 integration assertions** on the real game scene: main menu
+  skeleton, Solo hidden local server + real ENet client startup, creative hotbar pagination
+  over every pack voxel (Page↑/Page↓), F7/F8 and pause menu open calls, HUD/player pause/light
+  masks/camera restore, open-files tabs, prefab save/load with markers, prefab list opening
+  tabs, dirty-tab save-and-close confirmation, pack save restart of the hidden server, and
+  studio reopen state.
 - `tools/make_starter_pack.gd` — regenerates `starter_pack/` (atlas, shapes, voxels, parts,
   generated part textures, golem/statue models, walk/idle animations).
 - `tools/validate.gd` — validates the bundled starter pack and prints a JSON report.
@@ -431,9 +432,9 @@ scripts/build.sh
 GODOT=/path/to/godot scripts/test.sh
 ```
 
-The full suite currently runs **716 headless assertions** (208 contract + 26 occlusion + 58
+The full suite currently runs **719 headless assertions** (208 contract + 26 occlusion + 58
 streaming + 117 extensibility + 46 shared foundation + 44 visual entities + 49 generator + 44
-real ENet multiplayer + 45 save/load + 23 walkability + 56 studio integration).
+real ENet multiplayer + 45 save/load + 23 walkability + 59 studio integration).
 
 ## Repository layout
 
@@ -466,10 +467,13 @@ examples/mini_minecraft/          separate example game layer built from the fra
 starter_pack/                     bundled data-only content pack (v1.1.0)
 tools/                            starter pack generator, Sparkle shape fixtures, validate, capture
 tests/                            tests.gd, occlusion_test.gd, world_streaming_test.gd, extensibility_test.gd, shared_foundation_test.gd, visual_test.gd, generator_test.gd, multiplayer_test.gd, save_load_test.gd, walk_test.gd, studio_test.gd, fixtures/
-docs/                             ARCHITECTURE.md, COMMON_FOUNDATION.md, CONTENT_PACK.md, STUDIO.md, MULTIPLAYER.md, GENERATION.md, PROJECT_SKELETON.md, VISUAL_CONTENT.md, EXTENDING_CONTENT.md, screenshots
+docs/                             ARCHITECTURE.md, VOXELS_AND_MODELS.md, MINI_MINECRAFT.md, COMMON_FOUNDATION.md, CONTENT_PACK.md, STUDIO.md, MULTIPLAYER.md, GENERATION.md, PROJECT_SKELETON.md, VISUAL_CONTENT.md, EXTENDING_CONTENT.md, screenshots
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PROJECT_SKELETON.md](docs/PROJECT_SKELETON.md),
+Start with **[docs/VOXELS_AND_MODELS.md](docs/VOXELS_AND_MODELS.md)** (base voxel/model
+pipeline) and **[docs/MINI_MINECRAFT.md](docs/MINI_MINECRAFT.md)** (how the example game is
+built and what to build next). Then see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
+[docs/PROJECT_SKELETON.md](docs/PROJECT_SKELETON.md),
 [docs/COMMON_FOUNDATION.md](docs/COMMON_FOUNDATION.md), [docs/CONTENT_PACK.md](docs/CONTENT_PACK.md),
 [docs/GENERATION.md](docs/GENERATION.md), [docs/VISUAL_CONTENT.md](docs/VISUAL_CONTENT.md),
 [docs/STUDIO.md](docs/STUDIO.md), [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) and
