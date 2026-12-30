@@ -62,6 +62,7 @@ var _requests_sent: int = 0
 var _rejected_info: Dictionary = {}
 var _active_world_id: String = "default"
 var _known_worlds: Array = []
+var _world_infos: Array = []
 
 
 func _ready() -> void:
@@ -116,6 +117,7 @@ func start(host: String, port: int, p_options: Dictionary = {}) -> bool:
 	_rejected_info = {}
 	_active_world_id = str(join_data.get("world_id", "default"))
 	_known_worlds = []
+	_world_infos = []
 	_chunks_received = 0
 	_edits_received = 0
 	_requests_sent = 0
@@ -233,6 +235,17 @@ func get_active_world_id() -> String:
 
 func get_known_worlds() -> Array:
 	return _known_worlds.duplicate()
+
+
+func get_world_infos() -> Array:
+	return _world_infos.duplicate(true)
+
+
+func get_world_info(world_id: String) -> Dictionary:
+	for info_variant in _world_infos:
+		if info_variant is Dictionary and str((info_variant as Dictionary).get("id", "")) == world_id:
+			return (info_variant as Dictionary).duplicate(true)
+	return {}
 
 
 func get_pending_requests() -> int:
@@ -424,6 +437,8 @@ func _handle_welcome(payload: Dictionary) -> void:
 	_active_world_id = str(payload.get("world_id", "default"))
 	var worlds_list = payload.get("worlds", [])
 	_known_worlds = worlds_list.duplicate() if worlds_list is Array else [_active_world_id]
+	var infos_list = payload.get("world_infos", [])
+	_world_infos = infos_list.duplicate(true) if infos_list is Array else []
 	_last_revision = int(payload.get("revision", 0))
 	var world_info: Dictionary = payload.get("world", {})
 	_apply_world_config(world_info)
@@ -472,6 +487,9 @@ func _handle_world_changed(payload: Dictionary) -> void:
 	var worlds_list = payload.get("worlds", [])
 	if worlds_list is Array:
 		_known_worlds = (worlds_list as Array).duplicate()
+	var infos_list = payload.get("world_infos", [])
+	if infos_list is Array:
+		_world_infos = (infos_list as Array).duplicate(true)
 	var world_info: Dictionary = payload.get("world", {})
 	_pending_requests.clear()
 	_pending_set.clear()
@@ -500,6 +518,7 @@ func _handle_world_changed(payload: Dictionary) -> void:
 	_welcome["world_id"] = _active_world_id
 	_welcome["world"] = world_info.duplicate(true)
 	_welcome["worlds"] = _known_worlds.duplicate()
+	_welcome["world_infos"] = _world_infos.duplicate(true)
 	_welcome["revision"] = _last_revision
 	_welcome["game_ready"] = _server_game_ready
 	_welcome["game_ready_meta"] = (payload.get("game_ready_meta", {}) as Dictionary).duplicate(true)

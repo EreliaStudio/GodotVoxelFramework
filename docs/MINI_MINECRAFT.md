@@ -26,7 +26,7 @@ godot --path . -- --solo       # direct hidden-solo session
 | Generic visual entities | **Done** | `VoxelVisualKit`: data-only `entity` content type + Studio **Entités** page with 3D preview; example seeds `golem_sentinel`/`statue_guardian`. No effect attachment. |
 | Custom content example | **Done** | `biome` data type + **Biomes** page (`mini_game_content.gd`). Not yet wired into the generator. |
 | Multiplayer | **Done** | Solo = hidden `--voxel-server` subprocess + real ENet client; host/join; dedicated `--voxel-server --port`; pack SHA-256 handshake; per-player streaming; player proxies; events/messages. |
-| Save / load | **Done** | Authoritative JSON slots (`user://saves`), world/journal/player/structure meta, hidden `--load-save` server, menu + pause controls. Saves journal only player edits: spawn prefabs, trees and rocks are regenerated deterministically. |
+| Save / load | **Done** | Authoritative JSON slots (`user://saves`), multi-world schema (`worlds` per world id with config/spawn/journal/revision/game-ready meta, active/default ids, world summaries/selection, legacy normalization), world/journal/player/structure meta, hidden `--load-save` server, menu + pause controls. Saves journal only player edits: spawn prefabs, trees and rocks are regenerated deterministically. CLI `--world <id>` joins a specific world id on a multi-world server. |
 | Visual effects | **Not included (deferred)** | Removed pending redesign (see [VISUAL_CONTENT.md](VISUAL_CONTENT.md#visual-effects--removed-for-now-future-design-notes)). |
 
 ## Files of the game layer
@@ -149,11 +149,11 @@ Suggested order (nothing here is implemented yet unless marked):
 
 ## Current validation
 
-`scripts/test.sh` runs the full suite — **781 assertions**:
+`scripts/test.sh` runs the full suite — **793 assertions**:
 208 contract + 32 occlusion + 58 streaming + 117 extensibility + 46 shared foundation +
-44 visual entities + 94 generator + 55 real ENet multiplayer + 45 save/load + 23 walkability +
+44 visual entities + 94 generator + 56 real ENet multiplayer + 56 save/load + 23 walkability +
 59 studio integration. Tests drive the real example scene for the menu, hidden-solo startup,
 Studio, pack-save server restart, creative hotbar paging and the data/column/prefab generator
 pipeline (server mods prefabs + generation profile, columns, scatter filters/variants/markers,
 negative-Y chunks, translucent voxels, prefab buffer spill and eviction, native threaded
-generation and multi-world ENet switching).
+generation, multi-world ENet switching/save catalogue/selection/restore).

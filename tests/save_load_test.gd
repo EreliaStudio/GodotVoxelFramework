@@ -182,6 +182,86 @@ func _run() -> void:
 	await process_frame
 
 	# ------------------------------------------------------------------
+	# A2. Multi-world save capture, world selection and restore.
+	# ------------------------------------------------------------------
+	var mw_config_a := {"seed": 2026, "chunk_size": 16, "voxel_size": 1.0, "view_distance": 0, "vertical_radius": 0}
+	var mw_config_b := {"seed": 7777, "chunk_size": 16, "voxel_size": 1.0, "view_distance": 0, "vertical_radius": 0}
+	var mw_world_a := _make_world(registry, mw_config_a)
+	var mw_world_b := _make_world(registry, mw_config_b)
+	root.add_child(mw_world_a)
+	root.add_child(mw_world_b)
+	var mw_worlds_loaded := await _wait_until(func(): return _all_wanted_loaded(mw_world_a) and _all_wanted_loaded(mw_world_b), 15000)
+	var mw_server := VoxelServer.new()
+	mw_server.world = mw_world_a
+	mw_server.pack_hash = pack_hash
+	root.add_child(mw_server)
+	mw_server.register_world("dungeon", mw_world_b)
+	mw_server.set_world_spawn("default", Vector3(4.5, 12.0, 20.5))
+	mw_server.set_world_spawn("dungeon", Vector3(1.5, 14.0, 22.5))
+	mw_server.start(VoxelServerLauncher.pick_free_udp_port(), {"pack_hash": pack_hash})
+	var mw_edit_a := Vector3i(2, 12, 20)
+	var mw_edit_b := Vector3i(1, 14, 22)
+	mw_server.apply_edits([{"cell": mw_edit_a, "id": 8, "turns": 0, "flip": false}], "default")
+	mw_server.apply_edits([{"cell": mw_edit_b, "id": 9, "turns": 1, "flip": false}], "dungeon")
+	mw_server.import_journal_edits([{"cell": Vector3i(3, 14, 22), "id": 7, "turns": 0, "flip": false}], 4, "dungeon")
+	mw_server.mark_game_ready({"kind": "default"}, "default")
+	mw_server.mark_game_ready({"kind": "dungeon"}, "dungeon")
+	var mw_primary := {"id": 1, "name": "Voyageur", "position": Vector3(2.5, 15.0, 22.5), "yaw": 0.3, "world_id": "dungeon"}
+	var mw_data := VoxelSaveStore.capture(mw_server, mw_primary, {"game": "multi_world_test", "world_meta": {"dungeon": {"difficulty": 2}}})
+	_check(mw_worlds_loaded and mw_data.get("worlds") is Dictionary and VoxelSaveStore.get_world_ids(mw_data) == ["default", "dungeon"], "multi-world capture stores every registered world in save order")
+	_check(VoxelSaveStore.get_world_config(mw_data, "default").get("seed", 0) == 2026 and VoxelSaveStore.get_world_config(mw_data, "dungeon").get("seed", 0) == 7777 and VoxelSaveStore.get_world_edits(mw_data, "default").size() == 1 and VoxelSaveStore.get_world_edits(mw_data, "dungeon").size() == 2, "each saved world keeps its own config and edit journal")
+	_check(VoxelSaveStore.get_active_world_id(mw_data) == "dungeon" and VoxelSaveStore.get_default_world_id(mw_data) == "default" and VoxelSaveStore.get_world_meta(mw_data, "dungeon").get("difficulty", 0) == 2 and str((mw_data.get("player", {}) as Dictionary).get("world_id", "")) == "dungeon", "multi-world save stores active/default world, per-world meta and player world id")
+	var mw_dungeon_entry := VoxelSaveStore.get_world_entry(mw_data, "dungeon")
+	_check(int(mw_dungeon_entry.get("revision", 0)) == 4 and bool(mw_dungeon_entry.get("game_ready", false)) and str((mw_dungeon_entry.get("game_ready_meta", {}) as Dictionary).get("kind", "")) == "dungeon" and VoxelSaveStore.get_world_spawn(mw_data, "dungeon").distance_to(Vector3(1.5, 14.0, 22.5)) < 0.001, "world entries restore revision, game-ready metadata and world spawn")
+	var mw_selected := VoxelSaveStore.select_world(mw_data, "default")
+	var mw_selected_player := VoxelSaveStore.decode_player(mw_selected.get("player", {}))
+	_check(not mw_selected.is_empty() and VoxelSaveStore.get_active_world_id(mw_selected) == "default" and str(mw_selected_player.get("world_id", "")) == "default" and (mw_selected_player.position as Vector3).distance_to(Vector3(4.5, 12.0, 20.5)) < 0.001 and VoxelSaveStore.select_world(mw_data, "missing").is_empty(), "select_world switches the active/player world to the target spawn and rejects unknown worlds")
+	var mw_slot := "multi_world_save"
+	var mw_write := VoxelSaveStore.write_slot(mw_slot, mw_data, SAVE_DIR)
+	var mw_read := VoxelSaveStore.read_slot(mw_slot, SAVE_DIR)
+	var mw_list_entry: Dictionary = {}
+	for entry_variant in VoxelSaveStore.list_slots(SAVE_DIR):
+		if str((entry_variant as Dictionary).get("slot", "")) == mw_slot:
+			mw_list_entry = entry_variant
+	_check(bool(mw_write.get("ok", false)) and int(mw_write.get("worlds", 0)) == 2 and int(mw_write.get("edits", 0)) == 1 and VoxelSaveStore.get_world_ids(mw_read) == ["default", "dungeon"] and int(mw_list_entry.get("worlds", 0)) == 2 and str(mw_list_entry.get("active_world_id", "")) == "dungeon" and (mw_list_entry.get("world_ids", []) as Array).size() == 2, "multi-world slots round-trip and list_slots exposes world ids/count/active world")
+	var mw_summaries := VoxelSaveStore.get_world_summaries(mw_read)
+	_check(mw_summaries.size() == 2 and str(mw_summaries[0].get("id", "")) == "default" and str(mw_summaries[1].get("id", "")) == "dungeon" and bool(mw_summaries[1].get("active", false)) and int(mw_summaries[1].get("edits", 0)) == 2, "get_world_summaries returns per-world rows for world-selection UIs")
+	var legacy_data := mw_data.duplicate(true)
+	legacy_data.erase("worlds")
+	legacy_data.erase("world_order")
+	legacy_data.erase("default_world_id")
+	legacy_data.erase("active_world_id")
+	if legacy_data.get("player") is Dictionary:
+		(legacy_data["player"] as Dictionary).erase("world_id")
+	var legacy_written := VoxelSaveStore.write_slot("legacy_save", legacy_data, SAVE_DIR)
+	var legacy_read := VoxelSaveStore.read_slot("legacy_save", SAVE_DIR)
+	_check(bool(legacy_written.get("ok", false)) and VoxelSaveStore.get_world_ids(legacy_read) == ["default"] and VoxelSaveStore.get_world_edits(legacy_read).size() == 1 and VoxelSaveStore.get_active_world_id(legacy_read) == "default", "legacy single-world saves are normalized as a default world on read")
+	var mw_restore_a := _make_world(registry, VoxelSaveStore.get_world_config(mw_read, "default"))
+	var mw_restore_b := _make_world(registry, VoxelSaveStore.get_world_config(mw_read, "dungeon"))
+	root.add_child(mw_restore_a)
+	root.add_child(mw_restore_b)
+	var mw_restore_loaded := await _wait_until(func(): return _all_wanted_loaded(mw_restore_a) and _all_wanted_loaded(mw_restore_b), 15000)
+	var mw_restore_server := VoxelServer.new()
+	mw_restore_server.world = mw_restore_a
+	mw_restore_server.pack_hash = pack_hash
+	root.add_child(mw_restore_server)
+	mw_restore_server.register_world("dungeon", mw_restore_b)
+	mw_restore_server.start(VoxelServerLauncher.pick_free_udp_port(), {"pack_hash": pack_hash})
+	var mw_report := VoxelSaveStore.restore_all_worlds_into_server(mw_restore_server, mw_read)
+	_check(bool(mw_report.get("ok", false)) and int(mw_report.get("restored", 0)) == 2 and mw_restore_server.get_journal_edit_count("default") == 1 and mw_restore_server.get_journal_edit_count("dungeon") == 2 and mw_restore_server.get_revision("dungeon") == 4 and mw_restore_server.get_world_spawn("dungeon").distance_to(Vector3(1.5, 14.0, 22.5)) < 0.001, "restore_all_worlds_into_server restores journals/revisions/spawns into registered worlds")
+	_check(bool(mw_restore_server.is_game_ready("default")) and str(mw_restore_server.get_game_ready_meta("dungeon").get("kind", "")) == "dungeon" and mw_restore_a.get_seed() == 2026 and mw_restore_b.get_seed() == 7777, "restored worlds keep their game-ready state/meta and config-driven seeds")
+	var mw_restore_single := VoxelSaveStore.restore_world_into_server(mw_restore_server, mw_selected, "default")
+	_check(bool(mw_restore_single.get("ok", false)) and mw_restore_server.get_journal_edit_count("default") == 1 and mw_restore_server.get_world_spawn("default").distance_to(Vector3(4.5, 12.0, 20.5)) < 0.001 and mw_restore_a.get_voxel(mw_edit_a) == 8 and mw_restore_b.get_voxel(mw_edit_b) == 9 and mw_restore_b.get_voxel(Vector3i(3, 14, 22)) == 7, "restore_world_into_server imports the selected world and journals replay onto loaded chunks")
+	mw_server.stop()
+	mw_restore_server.stop()
+	mw_world_a.queue_free()
+	mw_world_b.queue_free()
+	mw_restore_a.queue_free()
+	mw_restore_b.queue_free()
+	await process_frame
+	await process_frame
+
+	# ------------------------------------------------------------------
 	# B. Full demo flow: solo -> edit/move -> client-requested save -> load -> menu.
 	# ------------------------------------------------------------------
 	var demo_path := ProjectSettings.globalize_path(VoxelSaveStore.DEFAULT_DIR.path_join(DEMO_SLOT + ".json"))

@@ -62,6 +62,7 @@ var _client_spawn: Vector3 = PredefinedRoom.SPAWN_POSITION
 var _teleported_once := false
 var _join_host := "127.0.0.1"
 var _join_port := 7777
+var _join_world_id := "default"
 var _host_port := DEFAULT_HOST_PORT
 var _player_state_timer := 0.0
 var _remote_players_root: Node3D
@@ -838,6 +839,10 @@ func _parse_cli_session() -> void:
 			_load_slot = slot_arg
 	else:
 		_session_mode = "menu"
+	if VoxelServerLauncher.has_arg(_cli_args, "--world"):
+		var world_arg := VoxelServerLauncher.get_arg(_cli_args, "--world", "default")
+		if world_arg != "" and not world_arg.begins_with("--"):
+			_join_world_id = world_arg
 	if VoxelServerLauncher.has_arg(_cli_args, "--port"):
 		var p_raw := VoxelServerLauncher.get_arg(_cli_args, "--port", str(DEFAULT_HOST_PORT))
 		if not p_raw.begins_with("--") and p_raw.is_valid_int():
@@ -1116,7 +1121,7 @@ func _connect_client(host: String, port: int) -> void:
 	var started: bool = _net_client.start(host, port, {
 		"pack_hash": _pack_hash,
 		"name": _player_name,
-		"join_data": {"position": PredefinedRoom.SPAWN_POSITION, "yaw": 0.0},
+		"join_data": {"position": PredefinedRoom.SPAWN_POSITION, "yaw": 0.0, "world_id": _join_world_id},
 	})
 	if not started:
 		_show_session_error("connexion impossible à %s:%d" % [host, port])

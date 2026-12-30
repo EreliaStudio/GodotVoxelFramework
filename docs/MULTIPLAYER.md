@@ -112,8 +112,16 @@ server.mark_game_ready({"mode": "dungeon"}, "dungeon")
 - `welcome` carries `world_id`, `worlds`, the active world's `world` config, `revision`,
   `game_ready` and `game_ready_meta`; `player_joined`/`player_state` entries include
   `world_id`; clients keep remote observers only for players in their active world.
-- Multi-world saves are not yet captured by `VoxelSaveStore` (it captures the primary/default
-  world; per-world save descriptors are planned with the world-selection menu).
+- **World catalogue & selection**: server `get_world_info(id)` / `get_world_infos()` (id,
+  seed, chunk_size, voxel_size, view/vertical radius, spawn); `welcome` and `world_changed`
+  carry `worlds` + `world_infos`, client `get_world_infos()` / `get_world_info(id)` for
+  selection UIs; `join_data.world_id` selects the initial world and `world_switch` changes it.
+- **Multi-world saves**: `VoxelSaveStore.capture()` stores every registered world under
+  `worlds: {world_id: {config, spawn, edits, revision, game_ready, game_ready_meta, meta}}`
+  plus `default_world_id`/`active_world_id`; `get_world_summaries()`/`select_world()` drive
+  world selection, `get_world_config()` builds worlds, `restore_world_into_server()` /
+  `restore_all_worlds_into_server()` import journals/revisions/spawns/ready state per world.
+  Legacy single-world saves normalize as one `default` world.
 
 ### Authoritative world & edits
 
@@ -221,15 +229,17 @@ server.mark_game_ready({"mode": "dungeon"}, "dungeon")
 
 ## Tests
 
-- `tests/multiplayer_test.gd` (55 checks): real ENet dedicated subprocess launched with
+- `tests/multiplayer_test.gd` (56 checks): real ENet dedicated subprocess launched with
   `VoxelServerLauncher` + two real client subprocesses at different positions (chunk streaming
   union + per-peer sets + remote-player auto observers, cross-player edit replication, events,
   player table, pack hash mismatch rejection, launcher cleanup); in-process listen server
   (local observer 0 + peer observer, host direct edits, client edit intent, host state,
   events, save/host stats); world journal checks; multi-world dedicated server with default +
   dungeon worlds in parallel, per-world journal/cell isolation, and a client switching from
-  dungeon to default (config, chunks, target journal transfer, post-switch edit).
-- `tests/save_load_test.gd` (45 checks): addon save store/journal replay, full demo solo
+  dungeon to default (config, chunks, target journal transfer, post-switch edit) and the
+  client world catalogue (`world_infos`).
+- `tests/save_load_test.gd` (56 checks): addon save store/journal replay, multi-world
+  capture/selection/restore helpers, full demo solo
   save→load→menu flow with hidden `--load-save` server, and player-hosted main + real client
   subprocess (edit/geometry replication, remote proxies, host save).
 - `tests/studio_test.gd` (56 checks): default main menu, Solo hidden multiplayer startup and

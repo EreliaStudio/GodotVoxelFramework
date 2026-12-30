@@ -2,6 +2,45 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.16.0] — 2026-12-30
+
+Multi-world saves, world selection helpers and world catalogues.
+
+### Added
+
+- **Multi-world `VoxelSaveStore` schema** (format 1 additive, backward compatible):
+  - `worlds: {world_id: {id, config, spawn, edits, revision, game_ready, game_ready_meta,
+    meta}}` for every registered server world; top-level `world`/`edits` remain the
+    primary/default world mirror so old readers/tests keep working;
+  - `default_world_id`, `active_world_id`, `world_order`; player encoding/decoding carries
+    `world_id`; per-world custom meta via `capture(..., {"world_meta": {id: {...}}})`;
+  - `read_slot` normalizes legacy single-world saves as one `default` world; `list_slots`
+    reports `worlds`, `world_ids`, `active_world_id`, `default_world_id`, `player_world_id`.
+- **World selection/restore helpers** on `VoxelSaveStore`: `normalize`, `get_world_ids`,
+  `get_default_world_id`, `get_active_world_id`, `get_world_entry`, `get_world_config`,
+  `get_world_edits`, `get_world_meta`, `get_world_spawn`, `get_world_summaries` (rows for
+  selection UIs), `select_world(data, id)` (returns copy with active/player world and spawn),
+  `world_config_from` / `apply_world_config`, `restore_world_into_server`,
+  `restore_all_worlds_into_server` (imports journals/revisions/spawns/game-ready meta into
+  registered worlds, reports missing worlds).
+- **World catalogue APIs**: `VoxelServer.get_world_spawn/get_world_info/get_world_infos`;
+  `welcome` and `world_changed` carry `world_infos`; `VoxelClient.get_world_infos()` /
+  `get_world_info(id)`. `set_world_spawn` auto-registers the primary world before start.
+  Example CLI `--world <id>` joins a specific server world.
+- Tests: `save_load_test` 45 → 56 (multi-world capture fields per-world config/spawn/edit/
+  revision/ready meta/custom meta, world selection to target spawn + unknown id, slot/list
+  round-trip, summaries, legacy save normalization, config-driven restore + journal replay);
+  `multiplayer_test` 55 → 56 (client world_infos catalogue). Full suite: 793 assertions.
+
+### Changed
+
+- Save/load integration in `examples/mini_minecraft/main.gd` still works with the extended
+  schema (single world mirrored as default). Docs updated: `PROJECT_SKELETON.md` (save schema,
+  world selection/restore API), `MULTIPLAYER.md` (world catalogue + multi-world saves),
+  `ARCHITECTURE.md`, `COMMON_FOUNDATION.md`, `MINI_MINECRAFT.md`, README; versions 0.16.0.
+- Next framework steps: dedicated C++ pass ABI and gameplay data layer (health, inventory,
+  drops, interactions).
+
 ## [0.15.0] — 2026-12-30
 
 Native multithreaded chunk generation and multi-world hosting/switching.

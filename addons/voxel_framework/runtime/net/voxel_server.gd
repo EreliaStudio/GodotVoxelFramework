@@ -163,10 +163,30 @@ func get_world(world_id: String = "") -> VoxelWorld:
 
 
 func set_world_spawn(world_id: String, spawn: Vector3) -> bool:
+	if not _world_states.has(world_id) and world != null and world_id == default_world_id:
+		_ensure_default_world_registered()
 	if not _world_states.has(world_id):
 		return false
 	default_spawns[world_id] = spawn
 	return true
+
+
+func get_world_spawn(world_id: String = "") -> Vector3:
+	var wid := _resolve_world_id(world_id)
+	return _world_spawn(wid)
+
+
+## Public world descriptor `{id, seed, chunk_size, voxel_size, view_distance,
+## vertical_radius, spawn}` for world-selection UIs / catalogues.
+func get_world_info(world_id: String = "", spawn_override = null) -> Dictionary:
+	return _world_info(_resolve_world_id(world_id), spawn_override)
+
+
+func get_world_infos() -> Array:
+	var result: Array = []
+	for wid_variant in get_world_ids():
+		result.append(_world_info(str(wid_variant)))
+	return result
 
 
 func _resolve_world_id(world_id: String = "") -> String:
@@ -738,6 +758,7 @@ func _apply_world_switch(peer_id: int, target_world_id: String, payload: Diction
 		"world_id": target_world_id,
 		"world": _world_info(target_world_id, pos),
 		"worlds": get_world_ids(),
+		"world_infos": get_world_infos(),
 		"position": pos,
 		"revision": int(new_state.get("revision", 0)),
 		"game_ready": bool(new_state.get("game_ready", false)),
@@ -872,6 +893,7 @@ func _handle_hello(peer_id: int, payload: Dictionary) -> void:
 		"pack_hash": pack_hash,
 		"world_id": requested_world,
 		"worlds": get_world_ids(),
+		"world_infos": get_world_infos(),
 		"world": _world_info(requested_world),
 		"players": existing,
 		"revision": int(state.get("revision", 0)),

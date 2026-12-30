@@ -316,6 +316,7 @@ func _start_client() -> void:
 	result["local_peer_id"] = client.get_local_peer_id()
 	result["game_ready"] = bool(client.get_stats().get("game_ready", false))
 	result["world_id"] = client.get_active_world_id()
+	result["world_infos"] = client.get_world_infos()
 	result["world_config"] = client.get_welcome().get("world", {})
 	# Wait for all currently wanted chunks (real streaming from the server).
 	await _wait_until(func():

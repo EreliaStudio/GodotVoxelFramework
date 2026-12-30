@@ -355,6 +355,12 @@ func _run() -> void:
 	var alice_mw: Dictionary = await _wait_json(alice_mw_file, 30000)
 	var bob_mw: Dictionary = await _wait_json(bob_mw_file, 30000)
 	_check(bool(alice_mw.get("ok", false)) and str(alice_mw.get("world_id", "")) == "default" and int((alice_mw.get("world_config", {}) as Dictionary).get("seed", -1)) == 2026, "Alice joins the default world and receives its config (seed 2026)")
+	var mw_infos: Array = alice_mw.get("world_infos", [])
+	var mw_info_ids: Array = []
+	for info_variant in mw_infos:
+		if info_variant is Dictionary:
+			mw_info_ids.append(str((info_variant as Dictionary).get("id", "")))
+	_check(mw_infos.size() == 2 and mw_info_ids.has("default") and mw_info_ids.has("dungeon"), "clients receive the world catalogue (world_infos) for world selection")
 	_check(bool(bob_mw.get("ok", false)) and str(bob_mw.get("world_id", "")) == "dungeon" and int((bob_mw.get("world_config", {}) as Dictionary).get("seed", -1)) == 7777, "Bob joins the dungeon world in parallel and receives its own config (seed 7777)")
 	_check(bool((bob_mw.get("edit_results", {}).get("2,12,20", {}) as Dictionary).get("ok", false)), "Bob edits his dungeon world while Alice edits the default world")
 	_check(bool(bob_mw.get("switched", false)) and str(bob_mw.get("world_id_after_switch", "")) == "default" and int((bob_mw.get("world_config_after_switch", {}) as Dictionary).get("seed", -1)) == 2026, "Bob switches from dungeon to default and receives the new world config")

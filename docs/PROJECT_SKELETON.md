@@ -87,18 +87,33 @@ Inside the game, **Échap** opens the pause menu: Studio, host/join controls, sa
 
 ## Save/load
 
-- Saves are data-only JSON: world settings + terrain profile, primary player state, the
-  authoritative edit journal (player edits only; generated prefabs are deterministic) and game
-  metadata (`format`, `pack_hash`, `saved_at`, `structure_built`, custom meta).
+- Saves are data-only JSON: primary world settings + terrain profile mirror, a **`worlds` map**
+  keyed by `world_id` (`config`, `spawn`, `edits`, `revision`, `game_ready`,
+  `game_ready_meta`, custom `meta`), `default_world_id`, `active_world_id`, primary player
+  state (with `world_id`), top-level game metadata (`format`, `pack_hash`, `saved_at`,
+  `structure_built`, custom meta). Legacy single-world slots are normalized on read as one
+  `default` world.
 - Saving is authoritative: host writes locally; a client sends the `save_game` message and the
-  server writes the slot on its filesystem and broadcasts `save_result`.
+  server writes the slot on its filesystem and broadcasts `save_result`. The server captures
+  every registered world's journal/config/meta.
 - Loading validates the save `format` and `pack_hash`, starts a fresh hidden server with
-  `--load-save`, restores the edit journal silently and replays player edits whenever chunks
-  load. The generator regenerates the same spawn-room/course prefabs, trees and rocks; the
-  saved player position becomes the welcome spawn.
+  `--load-save`, restores the edit journals silently and replays player edits whenever chunks
+  load. The generator regenerates the same prefabs/trees/rocks; the saved player position
+  becomes the welcome spawn. For multi-world games, register the worlds from
+  `VoxelSaveStore.get_world_config(data, id)` (or `apply_world_config(world, config)`), then
+  call `restore_all_worlds_into_server(server, data)` (or `restore_world_into_server` for one
+  world); `game_ready`/meta/spawn/revision are restored per world.
+- World selection: `VoxelSaveStore.get_world_ids/get_world_entry/get_world_summaries/
+  get_active_world_id/select_world(data, world_id)`; `list_slots()` reports `worlds`,
+  `world_ids`, `active_world_id`, `default_world_id`; server/client expose `get_world_infos()`
+  / `get_world_info(id)` and join/switch via `world_id` (client CLI `--world <id>` in the
+  example). `select_world` returns a copy with active world/player world id and target spawn.
 - API: `VoxelSaveStore.capture(server, player, extra)`, `write_slot`, `read_slot`,
-  `list_slots`, `delete_slot`, `is_compatible`, `encode_player/decode_player`;
-  `VoxelServer.export_journal_edits()` / `import_journal_edits(edits, revision)`.
+  `list_slots`, `delete_slot`, `is_compatible`, `encode_player/decode_player`,
+  `world_config_from`/`apply_world_config`, `get_world_ids/config/edits/meta/spawn/entry`,
+  `get_world_summaries`, `select_world`, `restore_world_into_server`,
+  `restore_all_worlds_into_server`; `VoxelServer.export_journal_edits(world_id)` /
+  `import_journal_edits(edits, revision, world_id)`.
 
 ## Dedicated server contract for your own game
 

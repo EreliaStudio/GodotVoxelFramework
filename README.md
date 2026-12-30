@@ -1,6 +1,6 @@
 # Godot Voxel Framework
 
-**v0.15.0 — generic voxel framework (addon) + separate example game layer: generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, translucent voxels), generic pass-based world generator (column cache, data-only generation profiles, prefab placement/scatter filters/variants/markers, prefab buffer for prefabs larger than a chunk, negative-Y chunks, native `WorkerThreadPool` threaded chunk generation), server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet multiplayer (hosted by player or dedicated program, solo = hidden local server, multi-world hosting/switching), per-player streaming, data-only saves, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
+**v0.16.0 — generic voxel framework (addon) + separate example game layer: generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, translucent voxels), generic pass-based world generator (column cache, data-only generation profiles, prefab placement/scatter filters/variants/markers, prefab buffer for prefabs larger than a chunk, negative-Y chunks, native `WorkerThreadPool` threaded chunk generation), server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet multiplayer (hosted by player or dedicated program, solo = hidden local server, multi-world hosting/switching), per-player streaming, multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
 This repository separates **the framework from the game**:
 
 - **`addons/voxel_framework/`** — the reusable framework: data-only content packs, visual
@@ -322,7 +322,7 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   sink ([docs/GENERATION.md](docs/GENERATION.md)).
 - **Audit guide**: [docs/COMMON_FOUNDATION.md](docs/COMMON_FOUNDATION.md) — status matrix,
   how to share packs/models/prefabs between both games, what stays game-specific and the
-  remaining common gaps (pack distribution/update, gameplay data layer, C++ native pass ABI, multi-world saves).
+  remaining common gaps (pack distribution/update, gameplay data layer, C++ native pass ABI).
 
 ![Custom Biomes page in Voxel Studio](docs/screenshots/studio-biomes.png)
 
@@ -358,7 +358,12 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   [docs/GENERATION.md](docs/GENERATION.md).
 - **Save slots** (`runtime/save/voxel_save_store.gd`): JSON capture/read/list/delete of
   authoritative worlds (config, player, journal, metadata), compatible with `VoxelServer`
-  journal export/import and hidden-server `--load-save`.
+  journal export/import and hidden-server `--load-save`. Multi-world saves capture every
+  registered world (`worlds: {world_id: {config, spawn, edits, revision, game_ready,
+  game_ready_meta, meta}}`), `default_world_id`/`active_world_id`; helpers
+  `get_world_ids/config/edits/meta/spawn`, `get_world_summaries`, `select_world`,
+  `restore_world_into_server`, `restore_all_worlds_into_server`; legacy single-world saves
+  normalize transparently.
 - **Predefined spawn room** (`mods/mini_minecraft/prefabs/spawn_room.json`, placed by the generator's `spawn_prefabs` pass): laid out near spawn on the plateau — a
   large open-air hall (no ceiling, brick walls with windows: 6 high on the sides, tall north
   wall for the upper door), a west mezzanine made of upside-down `slab_planks` with low slab
@@ -425,17 +430,20 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   world streaming, native `WorkerThreadPool` threaded generation (identical output, main-thread
   marker events) and the demo pipeline (mods generation profile + prefab spawn room/course
   baked into chunks, prefab trees/rocks outside spawn, buffer/marker stats).
-- `tests/multiplayer_test.gd` — **55 real ENet assertions**: dedicated server subprocess +
+- `tests/multiplayer_test.gd` — **56 real ENet assertions**: dedicated server subprocess +
   two client subprocesses at different areas (handshake/game_ready, 30-chunk per-player
   streaming union + remote-player auto observers, bidirectional edits, events, player table,
   live server stats/journal, pack hash mismatch, launcher kill); in-process player-hosted
   (listen) server with remote client (host edits, client edits, host state, events, per-peer
   observers, journal), and a multi-world dedicated server (parallel default/dungeon worlds,
   isolated journals/cells, client world switch with target config/chunks/journal transfer and
-  post-switch authoritative edit).
-- `tests/save_load_test.gd` — **45 assertions**: save store capture/JSON/list/delete/corrupt
-  handling/compatibility, journal export/import into loaded chunks and replay-on-load, full
-  demo solo flow (edit + move → client-requested server save → `--load-save` fresh hidden
+  post-switch authoritative edit, world_infos catalogue).
+- `tests/save_load_test.gd` — **56 assertions**: save store capture/JSON/list/delete/corrupt
+  handling/compatibility, multi-world capture (per-world config/spawn/edits/revision/ready
+  meta/custom meta, active/default ids), world summaries/`select_world`, slot listing world
+  ids, legacy single-world normalization, `restore_all_worlds_into_server` /
+  `restore_world_into_server` with config-driven restored worlds, journal export/import into
+  loaded chunks and replay-on-load, full demo solo flow (edit + move → client-requested server save → `--load-save` fresh hidden
   server → restored edits/player + regenerated spawn-room prefab blocks → return to main menu
   with listed slot), and real player-hosted main + client subprocess (remote edit/geometry
   replication, proxies, host local save with player/client edit journal).
@@ -457,9 +465,9 @@ scripts/build.sh
 GODOT=/path/to/godot scripts/test.sh
 ```
 
-The full suite currently runs **781 headless assertions** (208 contract + 32 occlusion + 58
-streaming + 117 extensibility + 46 shared foundation + 44 visual entities + 94 generator + 55
-real ENet multiplayer + 45 save/load + 23 walkability + 59 studio integration).
+The full suite currently runs **793 headless assertions** (208 contract + 32 occlusion + 58
+streaming + 117 extensibility + 46 shared foundation + 44 visual entities + 94 generator + 56
+real ENet multiplayer + 56 save/load + 23 walkability + 59 studio integration).
 
 ## Repository layout
 
@@ -522,9 +530,9 @@ work:
   `WorkerThreadPool` (`worker_threads`), but pass logic is still GDScript with main-thread
   preparation and mutex-protected shared state; a native C++ pass ABI, biome-distribution
   helpers, dependency/mask graph and generator descriptors in saves are future work.
-- **Multi-world saves & game integration**: one server hosts/switches multiple worlds with
-  per-world journals/chunks; `VoxelSaveStore` still captures the default world only and Erelia
-  will need per-world save descriptors/selection and host-side world switching UX.
+- **World-selection UX in games**: save/world APIs, `world_infos` catalogues and
+  `select_world`/`join_data.world_id`/`world_switch` are ready; Erelia will provide its own
+  world-selection/host-switching UI and generator descriptors/presets per world.
 - **Prefab gameplay layer**: `PrefabRuntime` places blocks and returns transformed markers;
   game-specific marker behaviours (spawns, NPC/model placement, chests, doors, lights) remain
   per game or a shared schema.
