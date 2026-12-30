@@ -42,8 +42,8 @@ edited in Voxel Studio or written by tools. The framework provides schemas and r
 | **Part** | Partie | A reusable 3D piece: CSG boxes/prisms, articulation **slots**, baked mesh + generated 512×512 PNG texture. Arms, legs, heads, weapons, armour pieces, machine parts are all parts; a "new arm type" is a part with its own slots/texture. | `VoxelModelPart` in snapshot. |
 | **Model** | Modèle | Hierarchy of parts attached through slots (rigid articulation tree). | `VoxelModelInstance.setup_from_snapshot(snapshot, model_id, cache)`. |
 | **Animation** | Animation | Sparkle-style rigid transform clips: joint rotations `(parent node, slot)`, node translation/scale, easing, duration/loop. | `VoxelModelInstance.play/seek`, shared by all entities using the model. |
-| **Entity visuelle** | Entités | Generic visual entity definition: `model`, `scale`, role→animation map (`animation_idle/walk/run/attack/hurt/death`), `walk_threshold`/`run_threshold`, optional looping aura `effect_id` + `effect_offset`. **No gameplay**. | `VoxelVisualEntity`: `setup_from_snapshot`, `set_move_velocity`, `play_idle/walk/run/attack/hurt/death`, signal `role_changed`, open subclass hook. |
-| **Effet visuel** | Effets | Data-only effect recipe: `kind` (`pulse` additive sphere, `burst` GPUParticles3D, `model` animated shared model), colours, `size`→`end_size`, `lifetime`, `loop`, `emissive_energy`, particle fields, dynamic light (`light_enabled/energy/range`), `model_id`/`animation_id`/`spin`. | `VoxelVisualEffect.spawn(parent, snapshot, effect_id, position, options)`; `effect_finished`, loop/restart/stop. |
+| **Entity visuelle** | Entités | Pure visual entity definition: `model`, `scale`, role→animation map (`animation_idle/walk/run/attack/hurt/death`), `walk_threshold`/`run_threshold`. **No gameplay and no pre-attached effect.** | `VoxelVisualEntity`: `setup_from_snapshot`, `set_move_velocity`, `play_idle/walk/run/attack/hurt/death`, signal `role_changed`, open subclass hook. |
+| **Effet visuel** | Effets | Data-only effect recipe, never auto-attached: `kind` (`pulse` additive sphere, `particles` GPUParticles3D burst or continuous with `continuous=true`, `model` animated shared model), colours, `size`→`end_size`, default `duration`, `emissive_energy`, particle fields (`particle_count`, `explosiveness`, `speed`, `gravity`, `spread`), dynamic light (`light_enabled/energy/range`), `model_id`/`animation_id`/`spin`. | Played explicitly by game code: `VoxelVisualEffect.spawn(...)`, `play_between(parent, snapshot, id, from_t, to_t, N, options)`, `play(parent, snapshot, id, P, R, S, P2, R2, S2, N, options)`; `effect_finished`, `restart`, `stop`, `advance`. |
 | **Custom types** | Game pages | Game-specific data: `biome` (example), future `monster`, `feat`, `equipment`, `recipe`... registered by the game via `VoxelContentPack.register_content_type` + `VoxelStudio.register_content_page`. | Snapshot `custom`, generic CRUD/validation/build, hash/zip/save. |
 
 Studio pages added by the visual kit (live 3D previews + data-only editing):
@@ -69,6 +69,43 @@ decides which entities/effects to seed or lets authors create them in Studio. De
 be saved into the pack (`entities/*.json`, `effects/*.json`) and then travel with the shared
 pack hash, zip export, network handshake and saves.
 
+### Explicit effect playback (no hidden attachment)
+
+An effect exists only when game code plays it. The generic playback API covers projectiles,
+moving trails, impacts and particle emitters:
+
+```gdscript
+# 1) Sequential transform playback: from (P, R, S) to (P2, R2, S2) over N seconds.
+#    Rotation is Euler radians; position is lerped, rotation slerped, scale component-lerped.
+VoxelVisualEffect.play(parent, snapshot, "arcane_trail",
+    Vector3(6.0, 12.0, 12.6), Vector3.ZERO, Vector3.ONE,
+    Vector3(3.8, 12.5, 7.0), Vector3(0.0, deg_to_rad(180.0), 0.0), Vector3.ONE * 1.2,
+    2.2)
+
+# 2) Transform3D endpoints (useful for bones, markers, prefab markers...) + easing.
+VoxelVisualEffect.play_between(parent, snapshot, "fireball", from_t, to_t, 1.5,
+    {"easing": "smoothstep"})   # linear | smoothstep | ease_in | ease_out
+
+# 3) Fixed pose for the definition duration (or options.duration override).
+VoxelVisualEffect.spawn(parent, snapshot, "hit_spark", hit_position)
+
+# 4) Just play a particle effect: one-shot burst (continuous=false) or continuous emitter.
+VoxelVisualEffect.spawn(parent, snapshot, "hit_spark", hit_position)
+VoxelVisualEffect.play_between(parent, snapshot, "smoke_stream", from_t, to_t, 3.0)
+```
+
+The playback duration `N` drives the motion interpolation **and** the effect's lifetime
+(pulse expansion/fade, particle emission duration, light fade, model effect scale/spin). A
+`duration` of `0`/omitted falls back to the definition's default `duration`. Options:
+`easing`, `loop` (replay the motion/effect cycle), `free_on_finish` (default true), `duration`.
+Per-instance control: `advance(delta)`, `restart()`, `stop(remove)`, `finished`,
+`effect_finished` signal, `has_motion`, `motion_from`, `motion_to`.
+
+Definitions remain data-only: an `effect` describes *what* is seen (particles burst/stream,
+pulse, model, light), while *when/where/how it moves* belongs to the game code that calls the
+playback API. This is why entities do not reference effects at all: a sword swing, projectile
+or spell can spawn any effect from any pose without the framework assuming an "aura".
+
 ### Examples: adding a new visual
 
 **New block form** — open Studio → *Forme* → new shape (CSG polygons), save; open *Voxel* →
@@ -81,14 +118,14 @@ it in *Modèle* on a parent's shoulder slot; animate joints in *Animation*. Decl
 using the model (and optionally attach effect definitions).
 
 **New enemy / ally type** — declare an `entity` definition (`model` = shared model,
-`scale`, animation roles, optional `aura effect`) in *Entités*; add a game-specific content
-type (e.g. Vaylora's `monster` with HP/feats/AI parameters) that references the visual entity
-id. Spawn `VoxelVisualEntity` from the visual def and drive gameplay in your own script or
-subclass.
+`scale`, animation roles) in *Entités*; add a game-specific content type (e.g. Vaylora's
+`monster` with HP/feats/AI parameters) that references the visual entity id. Spawn
+`VoxelVisualEntity` from the visual def and drive gameplay in your own script or subclass.
 
-**New visual effect** — declare an `effect` in *Effets* (`pulse`, `burst`, or `model`), test
-it in the live 3D preview, then spawn it from code:
-`VoxelVisualEffect.spawn(get_tree().current_scene, snapshot, "hit_spark", hit_position)`.
+**New visual effect** — declare an `effect` in *Effets* (`pulse`, `particles` burst/continuous,
+or `model`), test it in the live 3D preview, then play it from code. For a projectile or
+moving trail, pass the start pose `(P, R, S)`, end pose `(P2, R2, S2)` and duration `N`:
+`VoxelVisualEffect.play(parent, snapshot, id, P, R, S, P2, R2, S2, N)`.
 
 **New animation** — Studio → *Animation*: pick a model, add rotation tracks on joints or
 translation/scale tracks, keyframes and easing; map it to an entity role.
@@ -101,7 +138,7 @@ The framework exposes extension points instead of hard-coding anyone's gameplay:
 | --- | --- |
 | `VoxelGenerationPass` (+ built-ins) / `VoxelGenerator` | Add world passes: override `apply(ctx)` (or `generate(ctx)`, or `VoxelCallablePass`) and insert them in the pipeline. A Vaylora pass can place monster spawn prefabs; an Erelia pass can carve roads/dungeons. Passes remain deterministic and server-side. |
 | `VoxelVisualEntity` | Subclass and override `_on_definition_applied` to attach a gameplay controller (stats, AI, inventory, equipment slots, feat triggers). Visual definition still comes from data. |
-| `VoxelVisualEffect` | Use as-is with data recipes, or subclass/instantiate for custom motion; gameplay decides triggers/damage while visuals stay in the pack. |
+| `VoxelVisualEffect` | Explicitly play data recipes at a fixed pose or along a `(P,R,S) -> (P2,R2,S2)` motion over N seconds; subclass/instantiate for custom motion; gameplay decides triggers/damage while visuals stay in the pack. |
 | `VoxelCreatorSchemaPage` / `VoxelCreatorPage` | Add data-only content types with CRUD/validation/previews: biome, recipe, `monster`, `feat`, `equipment`... `VoxelContentPack.register_content_type` handles folders/hash/zip/snapshot. |
 | `VoxelServer` hooks | `edit_validator`, `event_policy`, signals `event_received`, `message_received`, `peer_joined/left`, `player_state_updated`; custom `event`/`message` payloads for interactions, inventory or feat-board actions. Client mirrors `send_event`/`send_message` + signals. |
 | `VoxelSaveStore` + `save_game` message | Save authoritative world/journal plus game metadata (`meta`). Game services persist their own state in their content/event layer or additional save files. |
@@ -131,10 +168,11 @@ creator pages and gameplay modules.
 ## Example game layer (`examples/mini_minecraft/`)
 
 `examples/mini_minecraft/` is the small Minecraft-like game built **from** the framework:
-solo via hidden local dedicated server, host/join multiplayer, data-only saves, a stone
-sentinel entity using the shared golem model + aura, a statue guardian + arcane pulse, an
-impact burst, the pass generator (caves, ores, waystone ruins), the Biomes example page, the
-predefined room/course and the FPS/TPS controller. It is intentionally a demo: copy it as a
+solo via hidden local dedicated server, host/join multiplayer, data-only saves, pure visual
+entities (stone sentinel using the shared golem model, statue guardian), explicitly played
+effects (one-shot arcane pulse, impact particle burst, a continuous particle trail moved from
+P/R/S to P2/R2/S2), the pass generator (caves, ores, waystone ruins), the Biomes example page,
+the predefined room/course and the FPS/TPS controller. It is intentionally a demo: copy it as a
 template, strip what you do not need, and keep `addons/voxel_framework/` untouched.
 
 See [PROJECT_SKELETON.md](PROJECT_SKELETON.md), [GENERATION.md](GENERATION.md),

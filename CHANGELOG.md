@@ -2,6 +2,63 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.11.0] — 2026-12-30
+
+Explicit visual effect playback replaces the non-generic pre-attached "aura"; pure visual entities + moving/particle effects.
+
+### Removed
+
+- **Pre-attached effect/aura on visual entities**: removed `effect_id` / `effect_offset` from the
+  `entity` content type, its validator, builder, Studio Entités page, 3D preview, snapshot output
+  and `VoxelVisualEntity` runtime (`aura_effect` no longer exists; an entity only owns its
+  shared model). Removed the example `blue_aura` effect. Aura was not part of either target
+  game's design and therefore was not a generic framework feature.
+
+### Added
+
+- **Explicit effect playback API** (`VoxelVisualEffect`):
+  - `play(parent, snapshot, effect_id, from_position, from_rotation, from_scale,
+    to_position, to_rotation, to_scale, duration = 0.0, options = {})`: plays an effect while
+    moving/interpolating from `(P, R, S)` to `(P2, R2, S2)` over N seconds (position lerp,
+    quaternion rotation slerp, scale component lerp; Euler rotation in radians for the pose
+    variant; transform local to `parent`).
+  - `play_between(parent, snapshot, effect_id, from_transform, to_transform, duration = 0.0,
+    options = {})` for Transform3D endpoints and `transform_from_pose(position, rotation, scale)`.
+  - `spawn(parent, snapshot, effect_id, position, options = {})` for a static pose.
+  - Duration `0`/omitted falls back to the definition's default `duration`; options:
+    `easing` (`linear`/`smoothstep`/`ease_in`/`ease_out`), `loop`, `free_on_finish`, `duration`.
+  - `restart()`, `stop(remove)`, `advance(delta)`, `has_motion`, `motion_from/motion_to`,
+    `effect_finished`; motion duration drives pulse expansion/fade, particle emission, light
+    fade and model-effect scale/spin, then the node frees itself by default.
+- **Particle effects**: effect kind `particles` (replaces `burst`, kept as legacy alias) with
+  `continuous` emission mode (one-shot burst vs stream) and `explosiveness`; particle system
+  lifetime follows the playback duration. Pulse sphere and animated-model effects remain
+  generic recipes; definitions now use default `duration` (no `loop` field — looping is a
+  playback option).
+- **Example updates**: `MiniVoxelVisuals` now seeds pure entities (`golem_sentinel`,
+  `statue_guardian`) and effects `arcane_pulse`, `hit_spark` (particle burst) and `arcane_trail`
+  (continuous particle stream); showcase plays `arcane_trail` explicitly from
+  `(P,R,S)` to `(P2,R2,S2)` over 2.2 s next to the statue, plus one-shot pulse/burst. No effect
+  is attached to an entity.
+- **Docs**: VISUAL_CONTENT/README/PROJECT_SKELETON/COMMON_FOUNDATION/ARCHITECTURE updated to
+  describe pure visual entities and explicit effect playback (projectile/trail/particle use
+  cases); Studio screenshots recaptured.
+
+### Tests
+
+- `tests/visual_test.gd` expanded to **85 assertions**: pure entities (no effect/aura fields or
+  child nodes, validators unaffected by effects), pulse, particle burst, continuous particles,
+  model effect, loop option, restart/stop, duration override, `play` P/R/S→P2/R2/S2 motion
+  (start/mid/end position, quaternion slerp, scale lerp, internal model scale, finish/free),
+  `play_between` with Transform3D + smoothstep easing and exact end transform, fallback to
+  definition duration, static spawn, previews and Studio pages (`duration`/`continuous`, no
+  `loop`/effect fields).
+- Full suite: 757 assertions green (208+26+58+117+46+85+49+44+45+23+56).
+
+### Changed
+
+- Versions bumped to 0.11.0.
+
 ## [0.10.0] — 2026-12-30
 
 Framework/example separation and generic visual catalogue (data-only visual entities, effects, 3D Studio previews, open runtime classes).

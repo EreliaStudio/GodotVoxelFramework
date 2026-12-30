@@ -42,7 +42,10 @@ func _populate() -> void:
 	stage.clear_content()
 	var display_name := str(definition.get("name", preview_id))
 	if preview_kind == "effect":
-		info_label.text = "Effet · %s\nType : %s · durée %.2fs%s" % [display_name, str(definition.get("kind", "pulse")), float(definition.get("lifetime", 1.0)), " · boucle" if bool(definition.get("loop", false)) else ""]
+		var kind_value := str(definition.get("kind", "pulse"))
+		var kind_label := "particules" if kind_value == "particles" or kind_value == "burst" else kind_value
+		var extra := " · continu" if bool(definition.get("continuous", false)) else ""
+		info_label.text = "Effet · %s\nType : %s · durée %.2fs%s" % [display_name, kind_label, float(definition.get("duration", definition.get("lifetime", 1.0))), extra]
 		stage.target = Vector3(0.0, 0.6, 0.0)
 		stage.distance = 6.5
 		stage.yaw = deg_to_rad(32.0)
@@ -53,7 +56,7 @@ func _populate() -> void:
 		var entity := VoxelVisualEntity.new()
 		stage.get_content_root().add_child(entity)
 		var ok := entity.setup_definition(definition, snapshot, {})
-		info_label.text = "Entité visuelle · %s\nModèle : %s%s" % [display_name, str(definition.get("model", "?")), " · effet " + str(definition.get("effect_id", "")) if str(definition.get("effect_id", "")) != "" else ""]
+		info_label.text = "Entité visuelle · %s\nModèle : %s" % [display_name, str(definition.get("model", "?"))]
 		if not ok:
 			info_label.text += "  (modèle introuvable)"
 		var scale_value := maxf(0.25, float(definition.get("scale", 1.0)))

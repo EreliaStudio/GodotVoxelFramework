@@ -499,12 +499,19 @@ func _spawn_showcase() -> void:
 		if guardian.setup_from_snapshot(snapshot, MiniVoxelVisuals.ENTITY_STATUE, showcase_mesh_cache):
 			guardian.position = Vector3(6.4, PredefinedRoom.HALL_FLOOR_TOP + 0.02, 13.6)
 			guardian.rotation_degrees = Vector3(0.0, 205.0, 0.0)
-			# One-shot arcane pulse example; its looping aura is already attached by the entity.
-			VoxelVisualEffect.spawn(showcase_root, snapshot, MiniVoxelVisuals.FX_ARCANE_PULSE, guardian.position + Vector3(0.0, 0.3, 0.0))
+			# Effects are never auto-attached: game code plays them explicitly.
+			VoxelVisualEffect.spawn(showcase_root, snapshot, MiniVoxelVisuals.FX_ARCANE_PULSE, guardian.position + Vector3(0.0, 0.4, 0.0))
 		else:
 			guardian.queue_free()
 		if custom.has(MiniVoxelVisuals.FX_HIT_SPARK):
 			VoxelVisualEffect.spawn(showcase_root, snapshot, MiniVoxelVisuals.FX_HIT_SPARK, Vector3(4.6, PredefinedRoom.HALL_FLOOR_TOP + 0.9, 8.2))
+		if custom.has(MiniVoxelVisuals.FX_ARCANE_TRAIL):
+			# Explicit play from (P, R, S) to (P2, R2, S2) over N seconds: a moving particle trail.
+			var floor_y := PredefinedRoom.HALL_FLOOR_TOP + 1.0
+			VoxelVisualEffect.play(showcase_root, snapshot, MiniVoxelVisuals.FX_ARCANE_TRAIL,
+				Vector3(6.0, floor_y, 12.6), Vector3.ZERO, Vector3.ONE,
+				Vector3(3.8, floor_y + 0.5, 7.0), Vector3(0.0, deg_to_rad(180.0), 0.0), Vector3.ONE * 1.2,
+				2.2)
 		return
 	# Fallback when the game-layer visual definitions are absent (e.g. stripped pack).
 	var model: VoxelModel = models["golem"]

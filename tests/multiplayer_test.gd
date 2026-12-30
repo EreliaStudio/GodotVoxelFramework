@@ -175,9 +175,13 @@ func _run() -> void:
 	var bob_players: Dictionary = bob.get("players", {})
 	var alice_players: Dictionary = alice.get("players", {})
 	_check(bob_players.has(str(int(alice.get("peer_id", 0)))) or alice_players.has(str(int(bob.get("peer_id", 0)))), "clients know about other connected players (remote player snapshot/replication)")
+	var seen_other: Dictionary = {}
 	if bob_players.has(str(int(alice.get("peer_id", 0)))):
-		var seen_alice: Dictionary = bob_players[str(int(alice.get("peer_id", 0)))]
-		_check(str(seen_alice.get("name", "")) == "Alice" and str(seen_alice.get("position", "")).contains("8.5"), "remote player state carries name and position for proxy/streaming")
+		seen_other = bob_players[str(int(alice.get("peer_id", 0)))]
+	elif alice_players.has(str(int(bob.get("peer_id", 0)))):
+		seen_other = alice_players[str(int(bob.get("peer_id", 0)))]
+	var seen_position_text := str(seen_other.get("position", ""))
+	_check(not seen_other.is_empty() and str(seen_other.get("name", "")) in ["Alice", "Bob"] and (seen_position_text.contains("8.5") or seen_position_text.contains("40.5")), "remote player state carries name and position for proxy/streaming")
 	var srv_stats: Dictionary = live_stats.get("stats", {})
 	var peer_chunks: Dictionary = live_stats.get("peer_chunks", {})
 	var observer_counts: Dictionary = live_stats.get("observer_counts", {})

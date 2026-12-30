@@ -16,7 +16,7 @@ Godot project and use the example as a session/menu template.
 | `examples/mini_minecraft/main.gd`, `examples/mini_minecraft/main.tscn` | Example game entry scene: main menu, session modes, room/course build, player, HUD, proxies, pause menu, save requests, Studio wiring. Copy/replace it for your game. |
 | `examples/mini_minecraft/mini_world_generator.gd` | Example pass pipeline (native terrain + caves + ores + prefab ruins). Replace with your own `VoxelGenerator` subclass or use `terrain_profile`. |
 | `examples/mini_minecraft/mini_game_content.gd` | Example custom content type (`biome`) and custom creator page (`Biomes`) installed in Studio. |
-| `examples/mini_minecraft/mini_game_visuals.gd` | Example visual seeds using the framework catalogue: `golem_sentinel` + looping aura, `statue_guardian` + arcane pulse, impact burst. |
+| `examples/mini_minecraft/mini_game_visuals.gd` | Example visual seeds using the framework catalogue: pure entities `golem_sentinel`/`statue_guardian`, effects `arcane_pulse` (pulse), `hit_spark` (particle burst) and `arcane_trail` (continuous particles played from P/R/S to P2/R2/S2). |
 | `examples/mini_minecraft/player.gd`, `predefined_room.gd`, `physics_course.gd` | Demo FPS/TPS controller and demo structures. |
 | `starter_pack/` | Seed data-only content pack (JSON + PNG). Copied into `user://pack` on first launch. |
 | `tests/`, `tools/`, `scripts/` | Headless test suites, validators, screenshot capture helper and build/test scripts. |
@@ -31,10 +31,13 @@ Everything visual lives in the data-only pack and is edited in Voxel Studio:
   models assembled through articulation slots, rigid transform animation clips.
 - **Entités visuelles** / **Effets visuels** (generic visual kit): `VoxelVisualKit.install(pack,
   studio)` registers `entity` and `effect` content types + Studio pages with 3D previews. An
-  entity definition references a shared model, scale, animation roles (`idle`, `walk`, `run`,
-  `attack`, `hurt`, `death`) and an optional looping aura; an effect definition is a `pulse`,
-  `burst` or `model` recipe with colours, particles, light, lifetime and loop. Runtime classes
-  are `VoxelVisualEntity` and `VoxelVisualEffect`; they contain no game rules.
+  entity definition is a pure visual: shared model, scale, animation roles (`idle`, `walk`,
+  `run`, `attack`, `hurt`, `death`), walk/run thresholds — **no attached effects, no gameplay**.
+  An effect definition is a `pulse`, `particles` (burst or continuous) or `model` recipe with
+  colours, particles, light and default duration. Effects are **only played explicitly** by
+  game code, e.g. `VoxelVisualEffect.play(parent, snapshot, id, P, R, S, P2, R2, S2, N)` for a
+  projectile/trail moving from one pose to another over N seconds, or
+  `VoxelVisualEffect.spawn(parent, snapshot, id, position)` for a fixed pose.
 - **Game content types/pages**: `biome` in the example; future `monster`, `feat`, `equipment`,
   `recipe`... registered by your game scripts with `VoxelContentPack.register_content_type`
   and `VoxelStudio.register_content_page`.

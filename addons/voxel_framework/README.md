@@ -9,8 +9,10 @@ It provides:
 - shapes, voxels, model parts, models, rigid animations and the occlusion mesher (C++ GDExtension);
 - shared model/material caches (`VoxelModelInstance`);
 - generic visual catalogue (`runtime/visual/`): `VoxelVisualKit` (`entity` / `effect` content
-  types + Studio pages), `VoxelVisualEntity` (roles/animations/aura, open subclass hook) and
-  `VoxelVisualEffect` (pulse/burst/model recipes, light, loop);
+  types + Studio pages), `VoxelVisualEntity` (pure visual model/scale/roles, open subclass hook,
+  no auto-attached effects) and `VoxelVisualEffect` (explicit playback: `spawn`, `play_between`,
+  `play(parent, snapshot, id, P, R, S, P2, R2, S2, N, options)` for pulse/particles/model
+  recipes with light and easing);
 - pass-based world generator (`VoxelGenerator`, `VoxelGenerationPass`, built-in passes, callables);
 - `VoxelWorld` streaming (per-player observers, remote-source client chunks, native/edits signals);
 - authoritative ENet multiplayer (`VoxelServer`, `VoxelClient`, `VoxelNetworkChannel`,

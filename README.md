@@ -1,6 +1,6 @@
 # Godot Voxel Framework
 
-**v0.10.0 — generic voxel framework (addon) + separate example game layer: generic visual catalogue (shapes, voxels, parts/models/animations, data-only visual entities and effects with 3D Studio pages), pass-based world generator, authoritative ENet multiplayer (hosted by player or dedicated program, solo = hidden local server), per-player streaming, data-only saves, shared prefab runtime, occlusion mesher and in-game Voxel Studio.**
+**v0.11.0 — generic voxel framework (addon) + separate example game layer: generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities, explicit effect playback from P/R/S to P2/R2/S2 over N seconds, pulse/particles/model effects with 3D Studio pages), pass-based world generator, authoritative ENet multiplayer (hosted by player or dedicated program, solo = hidden local server), per-player streaming, data-only saves, shared prefab runtime, occlusion mesher and in-game Voxel Studio.**
 This repository separates **the framework from the game**:
 
 - **`addons/voxel_framework/`** — the reusable framework: data-only content packs, visual
@@ -14,8 +14,9 @@ This repository separates **the framework from the game**:
 A Godot 4.8 addon built on a C++23 GDExtension (`godot-cpp` 10.0.1-stable) plus runtime GDScript.
 Visual content is declared **before gameplay**, as data-only JSON + PNG in the pack: shapes,
 voxels, free-form parts (arms, legs, weapons...), models assembled through slots, rigid
-animations, visual entities (model + animation roles + aura) and effects (pulse, particle burst,
-animated model, light). The **ready-made in-game Voxel Studio** edits all of it with an
+animations, pure visual entities (model + animation roles, no pre-attached effects) and
+effects (pulse sphere, particle burst/continuous stream, animated model, light) played
+explicitly by game code. The **ready-made in-game Voxel Studio** edits all of it with an
 open-files bar, 3D previews and prefab documents (empty 1×1 grid at `y=0`, creative fly,
 inventory + shortcut bar, oriented blocks, tagged markers). See
 **[docs/VISUAL_CONTENT.md](docs/VISUAL_CONTENT.md)** for the full architecture and how to add
@@ -25,7 +26,7 @@ shapes, arms, enemies, effects and animations, and where Erelia/Vaylora gameplay
 
 ![Project-skeleton main menu](docs/screenshots/main-menu.png)
 
-**Generic visual catalogue in Voxel Studio** — data-only visual entities (shared model + animation roles + aura) and visual effects (pulse / burst / model + light), with live 3D previews:
+**Generic visual catalogue in Voxel Studio** — data-only visual entities (shared model + animation roles, no auto-attached effects) and visual effects (pulse / particles / model + light), with live 3D previews:
 
 | Studio — Entités visuelles | Studio — Effets visuels |
 | --- | --- |
@@ -141,7 +142,7 @@ addons/voxel_framework/        THE FRAMEWORK (library, zero game rules, no impor
 examples/mini_minecraft/       EXAMPLE GAME LAYER (consumer, template to copy)
   main.gd / main.tscn          menu, solo/host/join/dedicated session boot, HUD, pause, saves, proxies
   mini_world_generator.gd      game pass pipeline (base + caves + ores + waystone ruins)
-  mini_game_visuals.gd         game-seeded visual entities/effects (golem sentinel + aura, statue guardian + pulse, impact burst)
+  mini_game_visuals.gd         game-seeded visual entities/effects (golem/statue entities, pulse, particle burst, continuous moving trail)
   mini_game_content.gd         game custom content type + page example (`biome` / Biomes)
   player.gd, predefined_room.gd, physics_course.gd   demo gameplay/content
 ```
@@ -151,20 +152,36 @@ examples/mini_minecraft/       EXAMPLE GAME LAYER (consumer, template to copy)
 `VoxelVisualKit.install(pack, studio)` adds two game-agnostic content types and their Studio
 pages with live 3D previews:
 
-- **`entity`** (`entities/*.json`) — a generic visual entity: shared model, scale, role →
-  animation mapping (`idle`, `walk`, `run`, `attack`, `hurt`, `death`), walk/run thresholds,
-  optional looping aura effect + offset. Runtime: `VoxelVisualEntity` (`setup_from_snapshot`,
-  `set_move_velocity`, `play_idle/walk/run/attack/hurt/death`, `role_changed`,
-  `_on_definition_applied` hook for gameplay subclasses). **No gameplay stats/AI/loot.**
-- **`effect`** (`effects/*.json`) — a visual effect recipe: `pulse` additive sphere, `burst`
-  GPUParticles3D, or `model` animated shared model; colours, size/end_size, lifetime, loop,
-  emission, particle count/speed/gravity/spread, optional dynamic light, model/animation/spin.
-  Runtime: `VoxelVisualEffect.spawn(parent, snapshot, effect_id, position, options)`.
+- **`entity`** (`entities/*.json`) — a pure visual entity: shared model, scale, role →
+  animation mapping (`idle`, `walk`, `run`, `attack`, `hurt`, `death`), walk/run thresholds.
+  **No automatic effect attachment and no gameplay stats/AI/loot.** Runtime:
+  `VoxelVisualEntity` (`setup_from_snapshot`, `set_move_velocity`,
+  `play_idle/walk/run/attack/hurt/death`, `role_changed`, `_on_definition_applied` hook for
+  gameplay subclasses).
+- **`effect`** (`effects/*.json`) — a visual effect recipe: `pulse` additive sphere,
+  `particles` (GPUParticles3D, one-shot burst by default or continuous emission with
+  `continuous = true`), or `model` animated shared model; colours, size/end_size, default
+  `duration`, emission, particle count/explosiveness/speed/gravity/spread, optional dynamic
+  light, model/animation/spin. Playback is **always explicit**:
 
-Example game seeds (`examples/mini_minecraft/mini_game_visuals.gd`): `golem_sentinel` (shared
-golem model + looping blue aura), `statue_guardian` (statue + arcane pulse), `arcane_pulse`,
-`blue_aura`, `hit_spark`. The framework ships no visual definitions itself: Erelia/Vaylora/your
-game decides what to declare/seed.
+```gdscript
+# Play effect at a fixed position for the definition duration (or options.duration):
+VoxelVisualEffect.spawn(parent, snapshot, "hit_spark", hit_position)
+
+# Play effect from (P, R, S) to (P2, R2, S2) over N seconds (Euler rotation in radians):
+VoxelVisualEffect.play(parent, snapshot, "arcane_trail",
+    Vector3(0, 1, 0), Vector3.ZERO, Vector3.ONE,
+    Vector3(8, 1, 0), Vector3(0, PI * 0.5, 0), Vector3.ONE * 0.5, 1.5)
+
+# Transform3D variant + easing ("linear", "smoothstep", "ease_in", "ease_out"):
+VoxelVisualEffect.play_between(parent, snapshot, "fireball", from_t, to_t, 2.0, {"easing": "smoothstep"})
+```
+
+Example game seeds (`examples/mini_minecraft/mini_game_visuals.gd`): entities `golem_sentinel`
+and `statue_guardian` (pure visuals), effects `arcane_pulse` (one-shot pulse), `hit_spark`
+(particle burst) and `arcane_trail` (continuous particle emission played from P/R/S to P2/R2/S2
+in the showcase). The framework ships no visual definitions itself: Erelia/Vaylora/your game
+decides what to declare/seed.
 
 ### Open classes for game business logic
 
@@ -172,7 +189,7 @@ game decides what to declare/seed.
 | --- | --- |
 | `VoxelGenerationPass` / `VoxelCallablePass` / `VoxelGenerator` | Add deterministic world passes (spawns, roads, strata, dungeons...) without touching the framework. |
 | `VoxelVisualEntity` subclass | Attach gameplay (AI, health, feat board, equipment) around a data-defined visual entity. |
-| `VoxelVisualEffect` | Spawn data-defined effects on hits, spawns, auras; subclass for custom motion if needed. |
+| `VoxelVisualEffect` | Explicitly play data-defined effects at a pose or along a motion `(P,R,S) -> (P2,R2,S2)` over N seconds (projectiles, trails, impacts, bursts); subclass for custom motion if needed. |
 | `VoxelContentPack.register_content_type` + `VoxelCreatorSchemaPage` / `VoxelCreatorPage` | Declare game data types (`monster`, `feat`, `equipment`, `biome`...) with Studio CRUD/validation/previews. |
 | `VoxelServer` hooks (`edit_validator`, `event_policy`, `message_received`, peer/state signals) + client events/messages | Replicate game actions (feat board, equipment, interactions) over the generic authoritative session. |
 | `VoxelSaveStore` + save `meta` | Save the authoritative world/journal; game modules persist their own business state. |
@@ -390,11 +407,13 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   identical two-game packs/models/animations, snapshot spawning + shared mesh/material cache,
   prefab runtime rotation/placement/markers/`apply_to_world`, configurable terrain profile
   (layers, trees, plateau, reload).
-- `tests/visual_test.gd` — **63 assertions** on the generic visual catalogue: `VoxelVisualKit`
-  content types/validators/pages, data-only save/reload of entity/effect definitions, runtime
-  `VoxelVisualEffect` (pulse/loop/burst/model/light/lifetime), `VoxelVisualEntity` (roles,
-  velocity mapping, aura, shared cache, subclass hook), 3D previews, Studio pages CRUD and the
-  example seeds.
+- `tests/visual_test.gd` — **85 assertions** on the generic visual catalogue: `VoxelVisualKit`
+  content types/validators/pages, data-only save/reload of entity/effect definitions, pure
+  `VoxelVisualEntity` (roles, velocity mapping, shared cache, subclass hook, **no auto-attached
+  effect**), `VoxelVisualEffect` (pulse, particle burst, continuous particles, model, light,
+  loop/restart) and the explicit motion API (`spawn`, `play_between`, `play` from P/R/S to
+  P2/R2/S2 over N seconds with position lerp, rotation slerp, scale lerp, easing, default
+  duration), 3D previews, Studio pages CRUD and the example seeds.
 - `tests/generator_test.gd` — **49 assertions** on the pass generator: context buffers/hashes/
   noise, pass ordering/insert/remove/move/enable/alias, native base fidelity, caves/ores/
   replace passes, cross-chunk prefab scatter (four chunks compared with `PrefabRuntime`),
@@ -428,8 +447,8 @@ scripts/build.sh
 GODOT=/path/to/godot scripts/test.sh
 ```
 
-The full suite currently runs **735 headless assertions** (208 contract + 26 occlusion + 58
-streaming + 117 extensibility + 46 shared foundation + 63 visual catalogue + 49 generator + 44
+The full suite currently runs **757 headless assertions** (208 contract + 26 occlusion + 58
+streaming + 117 extensibility + 46 shared foundation + 85 visual catalogue + 49 generator + 44
 real ENet multiplayer + 45 save/load + 23 walkability + 56 studio integration).
 
 ## Repository layout

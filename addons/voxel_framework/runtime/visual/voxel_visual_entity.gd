@@ -1,12 +1,13 @@
 class_name VoxelVisualEntity
 extends Node3D
 ## Generic visual entity built from a data-only `entity` definition
-## (`snapshot["custom"]["entity"][id]`): shared model (`VoxelModelInstance`), scale, role ->
-## animation mapping (idle / walk / run / attack / hurt / death) and an optional looping aura
-## `VoxelVisualEffect`. It contains **no gameplay** (health, AI, loot, feat board, equipment):
-## games either drive it from their own gameplay scripts or subclass it and override
-## `_on_definition_applied` / role calls. New enemy/ally visuals can therefore be declared as
-## data (model + animations + effect + scale) and reused across Erelia/Vaylora.
+## (`snapshot["custom"]["entity"][id]`): shared model (`VoxelModelInstance`), scale and role ->
+## animation mapping (idle / walk / run / attack / hurt / death). It contains **no gameplay**
+## (health, AI, loot, feat board, equipment) and attaches **no effect automatically**: games
+## drive animations from their own gameplay scripts, subclass it and override
+## `_on_definition_applied` if useful, and call `VoxelVisualEffect.play(...)` explicitly when
+## they want a visual effect at a position/transform. New enemy/ally visuals are therefore
+## pure data (model + scale + animations) and reusable across Erelia/Vaylora.
 
 signal role_changed(role: String, animation_id: String)
 signal animation_finished(animation_id: String)
@@ -24,7 +25,6 @@ var entity_id: String = ""
 var definition: Dictionary = {}
 var snapshot: Dictionary = {}
 var model_instance: VoxelModelInstance
-var aura_effect: VoxelVisualEffect
 var current_role: String = ""
 var mesh_cache: Dictionary = {}
 
@@ -32,15 +32,6 @@ var mesh_cache: Dictionary = {}
 func _ready() -> void:
 	pass
 
-
-static func _read_vec3(value, fallback: Vector3 = Vector3.ZERO) -> Vector3:
-	if value is Vector3:
-		return value
-	if value is Vector3i:
-		return Vector3(value)
-	if value is Array and value.size() >= 3:
-		return Vector3(float(value[0]), float(value[1]), float(value[2]))
-	return fallback
 
 
 ## Looks up `entity_id` in `snapshot["custom"]["entity"]` and builds the visual entity.
@@ -72,10 +63,6 @@ func setup_definition(p_definition: Dictionary, p_snapshot: Dictionary, p_mesh_c
 	model_instance.scale = Vector3.ONE * scale_factor
 	if not model_instance.animation_finished.is_connected(_on_model_animation_finished):
 		model_instance.animation_finished.connect(_on_model_animation_finished)
-	var effect_id := str(definition.get("effect_id", "")).strip_edges()
-	if effect_id != "":
-		var offset := _read_vec3(definition.get("effect_offset", [0.0, 0.0, 0.0]))
-		aura_effect = VoxelVisualEffect.spawn(self, snapshot, effect_id, offset, {"loop": true})
 	_on_definition_applied(definition, snapshot)
 	if get_role_animation("idle") != "":
 		play_role("idle")
@@ -92,7 +79,6 @@ func clear() -> void:
 		remove_child(child)
 		child.queue_free()
 	model_instance = null
-	aura_effect = null
 	current_role = ""
 	definition = {}
 	snapshot = {}

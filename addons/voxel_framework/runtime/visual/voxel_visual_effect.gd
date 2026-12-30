@@ -1,33 +1,52 @@
 class_name VoxelVisualEffect
 extends Node3D
 ## Generic data-driven visual effect instance (content type `effect`, installed by
-## `VoxelVisualKit`). Definitions are data-only pack entries:
-##   kind = "pulse"  -> expanding/fading emissive sphere from `size` to `end_size`
-##   kind = "burst"  -> one-shot GPUParticles burst (amount, speed, gravity, spread, size)
-##   kind = "model"  -> spawns a VoxelModelInstance, plays `animation_id`, scales from
-##                      `size` to `end_size` and optionally spins (`spin` deg/s)
-## Any kind can enable a fading `OmniLight3D` (`light_enabled`) and loop (`loop`). The effect is
-## purely visual and framework-generic: games decide when/where to spawn it (hit sparks,
-## spawn aura, projectile trail, ...). `spawn(parent, snapshot, effect_id, position, options)`
-## is the usual entry point; subclass and override hooks if a game needs custom motion.
+## `VoxelVisualKit`). An effect definition describes **what** is played:
+##   kind = "pulse"      -> additive sphere from `size` to `end_size`
+##   kind = "particles"  -> GPUParticles3D (one-shot burst by default, continuous emission
+##                          when `continuous = true`; `burst` is accepted as a legacy alias)
+##   kind = "model"      -> spawns a VoxelModelInstance, plays `animation_id`, scales from
+##                          `size` to `end_size`, optional `spin` (deg/s)
+## Any kind can enable a fading `OmniLight3D`. Nothing is attached automatically to entities:
+## game code decides when and how to play an effect.
+##
+## Playback API (explicit, no implicit attachment):
+##   VoxelVisualEffect.spawn(parent, snapshot, effect_id, position, options = {})
+##       -> plays the effect at a fixed transform (uses the definition's `duration`).
+##   VoxelVisualEffect.play_between(parent, snapshot, effect_id, from_t, to_t, duration = 0.0, options = {})
+##       -> moves/interpolates the effect from Transform3D `from_t` to `to_t` over N seconds.
+##   VoxelVisualEffect.play(parent, snapshot, effect_id,
+##       from_position, from_rotation, from_scale,
+##       to_position, to_rotation, to_scale, duration = 0.0, options = {})
+##       -> same with explicit position, Euler rotation (radians) and scale for both ends.
+## Options: `easing` ("linear"|"smoothstep"|"ease_in"|"ease_out"), `loop` (bool),
+## `free_on_finish` (bool), `duration` (float override when calling spawn/setup).
+## `duration = 0` (or omitted) uses `definition["duration"]`.
+## Signals: `effect_finished`. `advance(delta)` is public for deterministic tests/cutscenes.
 
 signal effect_finished
 
 const KIND_PULSE := "pulse"
-const KIND_BURST := "burst"
+const KIND_PARTICLES := "particles"
 const KIND_MODEL := "model"
+const KIND_BURST_ALIAS := "burst"
 
 var effect_id: String = ""
 var definition: Dictionary = {}
 var snapshot: Dictionary = {}
 var elapsed: float = 0.0
+var duration: float = 1.0
 var finished: bool = false
 var loop: bool = false
 var free_on_finish: bool = true
+## True when this instance interpolates between a start and an end transform.
+var has_motion: bool = false
+var motion_from: Transform3D = Transform3D.IDENTITY
+var motion_to: Transform3D = Transform3D.IDENTITY
+var easing: String = "linear"
 
 var _active: bool = false
 var _mode: String = KIND_PULSE
-var _lifetime: float = 1.0
 var _start_size: float = 0.5
 var _end_size: float = 1.6
 var _base_color: Color = Color(0.35, 0.8, 1.0, 1.0)
@@ -36,6 +55,12 @@ var _emissive: float = 1.5
 var _spin: float = 0.0
 var _light_energy: float = 0.0
 var _cycle_index: int = 0
+var _from_position: Vector3 = Vector3.ZERO
+var _to_position: Vector3 = Vector3.ZERO
+var _from_rotation: Quaternion = Quaternion.IDENTITY
+var _to_rotation: Quaternion = Quaternion.IDENTITY
+var _from_scale: Vector3 = Vector3.ONE
+var _to_scale: Vector3 = Vector3.ONE
 var _pulse_node: MeshInstance3D
 var _pulse_material: StandardMaterial3D
 var _particles: GPUParticles3D
@@ -43,6 +68,12 @@ var _model_instance: VoxelModelInstance
 var _light: OmniLight3D
 
 
+# ---------------------------------------------------------------------------
+# Static playback API
+# ---------------------------------------------------------------------------
+
+## Plays `effect_id` at a fixed transform (`position`) using the definition duration or
+## `options.duration`. Returns the instance (or null when the effect id is unknown).
 static func spawn(parent: Node, p_snapshot: Dictionary, p_effect_id: String, position: Vector3 = Vector3.ZERO, options: Dictionary = {}) -> VoxelVisualEffect:
 	if parent == null:
 		return null
@@ -50,11 +81,59 @@ static func spawn(parent: Node, p_snapshot: Dictionary, p_effect_id: String, pos
 	effect.name = "VisualEffect_" + p_effect_id
 	parent.add_child(effect)
 	effect.position = position
-	if not effect.setup(p_snapshot, p_effect_id, options):
+	var merged := options.duplicate(true)
+	# A static spawn does not move by default, even if a caller reuses a motion options dict.
+	merged.erase("from_transform")
+	merged.erase("to_transform")
+	if not effect.setup(p_snapshot, p_effect_id, merged):
 		effect.queue_free()
 		return null
 	return effect
 
+
+## Plays `effect_id` while interpolating from `from_transform` to `to_transform` over
+## `p_duration` seconds (position lerp, rotation slerp, scale component lerp). Transforms are
+## local to `parent`. Pass `p_duration <= 0` to use `definition["duration"]`.
+static func play_between(parent: Node, p_snapshot: Dictionary, p_effect_id: String, from_transform: Transform3D, to_transform: Transform3D, p_duration: float = 0.0, options: Dictionary = {}) -> VoxelVisualEffect:
+	if parent == null:
+		return null
+	var effect := VoxelVisualEffect.new()
+	effect.name = "VisualEffect_" + p_effect_id
+	parent.add_child(effect)
+	var merged := options.duplicate(true)
+	merged["from_transform"] = from_transform
+	merged["to_transform"] = to_transform
+	if p_duration > 0.0:
+		merged["duration"] = p_duration
+	if not effect.setup(p_snapshot, p_effect_id, merged):
+		effect.queue_free()
+		return null
+	return effect
+
+
+## Plays `effect_id` from `(from_position, from_rotation, from_scale)` (Euler rotation in
+## radians) to `(to_position, to_rotation, to_scale)` over `p_duration` seconds.
+## Example:
+##   VoxelVisualEffect.play(root, snapshot, "fireball",
+##       Vector3(0, 1, 0), Vector3.ZERO, Vector3.ONE,
+##       Vector3(8, 1, 0), Vector3(0, PI * 0.5, 0), Vector3.ONE * 0.4, 1.5)
+static func play(parent: Node, p_snapshot: Dictionary, p_effect_id: String,
+		from_position: Vector3, from_rotation: Vector3, from_scale: Vector3,
+		to_position: Vector3, to_rotation: Vector3, to_scale: Vector3,
+		p_duration: float = 0.0, options: Dictionary = {}) -> VoxelVisualEffect:
+	var from_transform := transform_from_pose(from_position, from_rotation, from_scale)
+	var to_transform := transform_from_pose(to_position, to_rotation, to_scale)
+	return play_between(parent, p_snapshot, p_effect_id, from_transform, to_transform, p_duration, options)
+
+
+## Builds a Transform3D from position, Euler rotation (radians) and scale.
+static func transform_from_pose(position: Vector3, rotation: Vector3, scale_value: Vector3) -> Transform3D:
+	return Transform3D(Basis.from_euler(rotation) * Basis.from_scale(scale_value), position)
+
+
+# ---------------------------------------------------------------------------
+# Setup
+# ---------------------------------------------------------------------------
 
 static func _read_color(value, fallback: Color) -> Color:
 	if value is Color:
@@ -90,6 +169,8 @@ func _def_bool(key: String, fallback: bool) -> bool:
 
 
 ## Looks up `effect_id` in `snapshot["custom"]["effect"]` and builds the runtime effect.
+## Options may override `duration`, `loop`, `free_on_finish`, `easing` and provide
+## `from_transform` / `to_transform` (or the individual from_*/to_* pose fields).
 func setup(p_snapshot: Dictionary, p_effect_id: String, options: Dictionary = {}) -> bool:
 	snapshot = p_snapshot if p_snapshot != null else {}
 	var defs: Dictionary = snapshot.get("custom", {}).get("effect", {})
@@ -105,20 +186,67 @@ func setup_definition(p_definition: Dictionary, p_snapshot: Dictionary = {}, opt
 	snapshot = p_snapshot if p_snapshot != null else {}
 	effect_id = p_effect_id if p_effect_id != "" else str(definition.get("id", ""))
 	_mode = str(definition.get("kind", KIND_PULSE))
-	if not [KIND_PULSE, KIND_BURST, KIND_MODEL].has(_mode):
+	if _mode == KIND_BURST_ALIAS:
+		_mode = KIND_PARTICLES
+	if not [KIND_PULSE, KIND_PARTICLES, KIND_MODEL].has(_mode):
 		_mode = KIND_PULSE
-	_lifetime = maxf(0.05, _def_float("lifetime", 1.0))
+	var fallback_duration := _def_float("duration", _def_float("lifetime", 1.0))
+	var option_duration := float(options.get("duration", 0.0)) if (options.get("duration") is float or options.get("duration") is int) else 0.0
+	duration = maxf(0.01, option_duration if option_duration > 0.0 else fallback_duration)
 	_start_size = maxf(0.005, _def_float("size", 0.5))
 	_end_size = maxf(0.0, _def_float("end_size", 1.6))
 	_base_color = _read_color(definition.get("color", null), Color(0.35, 0.8, 1.0, 1.0))
 	_secondary_color = _read_color(definition.get("secondary_color", null), Color(1.0, 1.0, 1.0, 1.0))
 	_emissive = maxf(0.0, _def_float("emissive_energy", 1.5))
 	_spin = _def_float("spin", 90.0)
-	loop = bool(options.get("loop", _def_bool("loop", false)))
+	loop = bool(options.get("loop", false))
 	free_on_finish = bool(options.get("free_on_finish", true))
+	easing = str(options.get("easing", "linear"))
+	_configure_motion(options)
 	_build_visuals()
-	play()
+	restart()
 	return true
+
+
+func _configure_motion(options: Dictionary) -> void:
+	has_motion = false
+	motion_from = Transform3D.IDENTITY
+	motion_to = Transform3D.IDENTITY
+	var from_value = options.get("from_transform")
+	var to_value = options.get("to_transform")
+	if from_value is Transform3D and to_value is Transform3D:
+		motion_from = from_value
+		motion_to = to_value
+		has_motion = true
+	elif options.has("from_position") or options.has("to_position") or options.has("from_rotation") or options.has("to_rotation") or options.has("from_scale") or options.has("to_scale"):
+		var from_pos: Vector3 = _vec3_option(options, "from_position", Vector3.ZERO)
+		var to_pos: Vector3 = _vec3_option(options, "to_position", from_pos)
+		var from_rot: Vector3 = _vec3_option(options, "from_rotation", Vector3.ZERO)
+		var to_rot: Vector3 = _vec3_option(options, "to_rotation", from_rot)
+		var from_scale: Vector3 = _vec3_option(options, "from_scale", Vector3.ONE)
+		var to_scale: Vector3 = _vec3_option(options, "to_scale", from_scale)
+		motion_from = transform_from_pose(from_pos, from_rot, from_scale)
+		motion_to = transform_from_pose(to_pos, to_rot, to_scale)
+		has_motion = true
+	if has_motion:
+		_from_position = motion_from.origin
+		_to_position = motion_to.origin
+		_from_rotation = motion_from.basis.get_rotation_quaternion()
+		_to_rotation = motion_to.basis.get_rotation_quaternion()
+		_from_scale = motion_from.basis.get_scale()
+		_to_scale = motion_to.basis.get_scale()
+		_apply_motion(0.0)
+
+
+static func _vec3_option(options: Dictionary, key: String, fallback: Vector3) -> Vector3:
+	var value = options.get(key)
+	if value is Vector3:
+		return value
+	if value is Vector3i:
+		return Vector3(value)
+	if value is Array and value.size() >= 3:
+		return Vector3(float(value[0]), float(value[1]), float(value[2]))
+	return fallback
 
 
 func _clear_visuals() -> void:
@@ -136,8 +264,8 @@ func _build_visuals() -> void:
 	match _mode:
 		KIND_PULSE:
 			_build_pulse()
-		KIND_BURST:
-			_build_burst()
+		KIND_PARTICLES:
+			_build_particles()
 		KIND_MODEL:
 			_build_model()
 	if _def_bool("light_enabled", false):
@@ -174,15 +302,16 @@ func _build_pulse() -> void:
 	add_child(_pulse_node)
 
 
-func _build_burst() -> void:
+func _build_particles() -> void:
+	var continuous := _def_bool("continuous", false)
 	_particles = GPUParticles3D.new()
-	_particles.name = "Burst"
+	_particles.name = "Particles"
 	_particles.amount = clampi(_def_int("particle_count", 24), 1, 4096)
-	_particles.lifetime = _lifetime
-	_particles.one_shot = not loop
-	_particles.explosiveness = 0.95
+	_particles.lifetime = duration
+	_particles.one_shot = not continuous
+	_particles.explosiveness = clampf(_def_float("explosiveness", 0.95 if not continuous else 0.0), 0.0, 1.0)
 	_particles.randomness = 0.35
-	_particles.visibility_aabb = AABB(Vector3(-40.0, -40.0, -40.0), Vector3(80.0, 80.0, 80.0))
+	_particles.visibility_aabb = AABB(Vector3(-60.0, -60.0, -60.0), Vector3(120.0, 120.0, 120.0))
 	var process := ParticleProcessMaterial.new()
 	process.direction = Vector3.UP
 	process.spread = clampf(_def_float("spread", 70.0), 0.0, 180.0)
@@ -226,8 +355,12 @@ func _build_model() -> void:
 		_model_instance = null
 
 
-## Restarts the effect from t = 0.
-func play() -> void:
+# ---------------------------------------------------------------------------
+# Playback
+# ---------------------------------------------------------------------------
+
+## Restarts the effect from t = 0 (keeping its definition, duration and motion).
+func restart() -> void:
 	elapsed = 0.0
 	finished = false
 	_active = true
@@ -236,14 +369,11 @@ func play() -> void:
 	if _pulse_node != null:
 		_pulse_node.visible = true
 	if _particles != null:
+		_particles.lifetime = duration
 		_particles.emitting = true
-		if not loop and is_inside_tree():
+		if not loop and _particles.one_shot and is_inside_tree():
 			_particles.restart()
 	_apply_visual(0.0, 0.0)
-
-
-func restart() -> void:
-	play()
 
 
 ## Stops processing; `remove` also frees the node.
@@ -266,18 +396,18 @@ func advance(delta: float) -> void:
 		return
 	elapsed += delta
 	if loop:
-		var cycle := int(elapsed / _lifetime)
+		var cycle := int(elapsed / duration)
 		if cycle != _cycle_index:
 			_cycle_index = cycle
-			if _particles != null and _mode == KIND_BURST and is_inside_tree():
+			if _particles != null and _particles.one_shot and is_inside_tree():
 				_particles.restart()
 				_particles.emitting = true
-		var t := fposmod(elapsed, _lifetime) / _lifetime
+		var t := fposmod(elapsed, duration) / duration
 		_apply_visual(t, delta)
 		return
-	var progress := clampf(elapsed / _lifetime, 0.0, 1.0)
+	var progress := clampf(elapsed / duration, 0.0, 1.0)
 	_apply_visual(progress, delta)
-	if elapsed >= _lifetime:
+	if elapsed >= duration:
 		finished = true
 		_active = false
 		if _particles != null:
@@ -287,7 +417,30 @@ func advance(delta: float) -> void:
 			queue_free()
 
 
+func _eased(progress: float) -> float:
+	match easing:
+		"smoothstep":
+			return progress * progress * (3.0 - 2.0 * progress)
+		"ease_in":
+			return progress * progress
+		"ease_out":
+			return 1.0 - (1.0 - progress) * (1.0 - progress)
+		_:
+			return progress
+
+
+func _apply_motion(progress: float) -> void:
+	if not has_motion:
+		return
+	var t := _eased(clampf(progress, 0.0, 1.0))
+	var position_value := _from_position.lerp(_to_position, t)
+	var rotation_value := _from_rotation.slerp(_to_rotation, t)
+	var scale_value := _from_scale.lerp(_to_scale, t)
+	transform = Transform3D(Basis(rotation_value) * Basis.from_scale(scale_value), position_value)
+
+
 func _apply_visual(progress: float, delta: float) -> void:
+	_apply_motion(progress)
 	if _pulse_node != null and _pulse_material != null:
 		var diameter := lerpf(_start_size, _end_size, progress)
 		_pulse_node.scale = Vector3.ONE * diameter

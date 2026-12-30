@@ -2,13 +2,13 @@ class_name MiniVoxelVisuals
 extends RefCounted
 ## Example game-layer visual catalogue. The framework (`VoxelVisualKit`) provides the generic
 ## `entity` / `effect` content types and Studio pages; this example game decides which visual
-## definitions to seed (a stone sentinel using the shared golem model, a statue guardian, an
-## arcane pulse, a looping aura and an impact spark burst). A real game (Erelia, Vaylora...)
-## replaces this with its own enemy/equipment/feat visuals and gameplay.
+## definitions to seed. Entities are pure visuals (shared model + animations, no attached
+## effect); effects are played explicitly by game code, e.g. a moving arcane wisp/trail via
+## `VoxelVisualEffect.play(...)`, an impact particle burst or a one-shot pulse.
 
 const FX_ARCANE_PULSE := "arcane_pulse"
-const FX_BLUE_AURA := "blue_aura"
 const FX_HIT_SPARK := "hit_spark"
+const FX_ARCANE_TRAIL := "arcane_trail"
 const ENTITY_GOLEM := "golem_sentinel"
 const ENTITY_STATUE := "statue_guardian"
 
@@ -33,44 +33,49 @@ static func _seed_visuals(pack: VoxelContentPack) -> void:
 			"secondary_color": [0.62, 0.42, 1.0, 1.0],
 			"size": 0.25,
 			"end_size": 2.8,
-			"lifetime": 0.9,
-			"loop": false,
+			"duration": 0.9,
 			"emissive_energy": 2.4,
 			"light_enabled": true,
 			"light_energy": 2.2,
 			"light_range": 6.0,
-			"description": "Onde d'énergie cyan/violette avec flash lumineux (exemple pulse).",
-		})
-		pack.set_content_def(VoxelVisualKit.EFFECT_TYPE, FX_BLUE_AURA, {
-			"name": "Aura bleue",
-			"kind": "pulse",
-			"color": [0.2, 0.52, 1.0, 0.42],
-			"secondary_color": [0.6, 0.85, 1.0, 1.0],
-			"size": 0.75,
-			"end_size": 1.45,
-			"lifetime": 2.1,
-			"loop": true,
-			"emissive_energy": 1.2,
-			"light_enabled": true,
-			"light_energy": 0.7,
-			"light_range": 3.5,
-			"description": "Halo en boucle attaché à une entité visuelle (exemple aura).",
+			"description": "Onde d'énergie cyan/violette avec flash lumineux (exemple pulse one-shot).",
 		})
 		pack.set_content_def(VoxelVisualKit.EFFECT_TYPE, FX_HIT_SPARK, {
 			"name": "Étincelles d'impact",
-			"kind": "burst",
+			"kind": "particles",
 			"color": [1.0, 0.72, 0.25, 1.0],
 			"secondary_color": [1.0, 0.86, 0.45, 1.0],
 			"size": 0.35,
 			"end_size": 0.1,
-			"lifetime": 0.65,
-			"loop": false,
+			"duration": 0.65,
 			"particle_count": 28,
+			"continuous": false,
+			"explosiveness": 0.95,
 			"speed": 4.5,
 			"gravity": 7.0,
 			"spread": 78.0,
 			"emissive_energy": 2.0,
-			"description": "Burst de particules dorées (exemple burst).",
+			"description": "Burst de particules dorées (exemple effet de particules ponctuel).",
+		})
+		pack.set_content_def(VoxelVisualKit.EFFECT_TYPE, FX_ARCANE_TRAIL, {
+			"name": "Traînée de wisp arcanique",
+			"kind": "particles",
+			"color": [0.3, 0.8, 1.0, 1.0],
+			"secondary_color": [0.45, 0.92, 1.0, 1.0],
+			"size": 0.22,
+			"end_size": 0.08,
+			"duration": 1.8,
+			"particle_count": 36,
+			"continuous": true,
+			"explosiveness": 0.0,
+			"speed": 0.35,
+			"gravity": 0.0,
+			"spread": 35.0,
+			"emissive_energy": 2.2,
+			"light_enabled": true,
+			"light_energy": 1.2,
+			"light_range": 3.5,
+			"description": "Émission continue de particules : jouée en déplacement de P à P2 via VoxelVisualEffect.play(...).",
 		})
 	if pack.get_content_defs(VoxelVisualKit.ENTITY_TYPE).is_empty():
 		pack.set_content_def(VoxelVisualKit.ENTITY_TYPE, ENTITY_GOLEM, {
@@ -85,9 +90,7 @@ static func _seed_visuals(pack: VoxelContentPack) -> void:
 			"animation_death": "",
 			"walk_threshold": 0.15,
 			"run_threshold": 99.0,
-			"effect_id": FX_BLUE_AURA,
-			"effect_offset": [0.0, 0.1, 0.0],
-			"description": "Exemple d'entité visuelle générique (modèle golem partagé + aura). La gameplay reste au jeu.",
+			"description": "Exemple d'entité visuelle générique (modèle golem partagé + rôles d'animation). La gameplay reste au jeu.",
 		})
 		pack.set_content_def(VoxelVisualKit.ENTITY_TYPE, ENTITY_STATUE, {
 			"name": "Gardien de pierre",
@@ -101,8 +104,6 @@ static func _seed_visuals(pack: VoxelContentPack) -> void:
 			"animation_death": "",
 			"walk_threshold": 0.15,
 			"run_threshold": 4.0,
-			"effect_id": FX_ARCANE_PULSE,
-			"effect_offset": [0.0, 0.4, 0.0],
-			"description": "Exemple d'entité sans animation mais avec effet d'aura.",
+			"description": "Exemple d'entité visuelle sans animation : le jeu peut jouer un effet à sa position quand il le souhaite.",
 		})
 	pack.invalidate()

@@ -3,11 +3,13 @@ extends RefCounted
 ## Installs the framework's generic visual catalogue into a data-only content pack and
 ## Voxel Studio:
 ##   * content type `entity`  (folder `entities/`) — generic visual entity: shared model id,
-##     scale, role -> animation mapping (idle/walk/run/attack/hurt/death), thresholds, optional
-##     looping aura effect and effect offset. No gameplay stats: Erelia/Vaylora/game modules
-##     add their own content types (`monster`, `feat`, `equipment`, ...) or extend the runtime.
+##     scale, role -> animation mapping (idle/walk/run/attack/hurt/death), thresholds. No
+##     gameplay stats and **no automatically attached effect**: games call
+##     `VoxelVisualEffect.play(...)` explicitly when they want an effect. Erelia/Vaylora/game
+##     modules add their own content types (`monster`, `feat`, `equipment`, ...) or extend the
+##     runtime.
 ##   * content type `effect`  (folder `effects/`) — generic visual effect recipe: pulse sphere,
-##     particle burst or animated model, color/emissive/light/lifetime/loop/spin...
+##     particle burst/continuous emission or animated model, color/emissive/light/duration...
 ##   * Two declarative VoxelCreatorSchemaPage pages (`entities`, `effects`) with live 3D
 ##     previews (`VoxelVisualPreview`) when a VoxelStudio is passed.
 ## Nothing is seeded by the framework itself: games decide which visual definitions to add
@@ -18,8 +20,8 @@ const ENTITY_TYPE := "entity"
 const EFFECT_TYPE := "effect"
 const ENTITY_PAGE_ID := "entities"
 const EFFECT_PAGE_ID := "effects"
-const EFFECT_KINDS := ["pulse", "burst", "model"]
-const EFFECT_KIND_LABELS := {"pulse": "Onde / halo (sphère additive)", "burst": "Burst de particules", "model": "Modèle animé"}
+const EFFECT_KINDS := ["pulse", "particles", "model"]
+const EFFECT_KIND_LABELS := {"pulse": "Sphère additive (onde / flash)", "particles": "Particules (burst ou continu)", "model": "Modèle animé"}
 
 
 ## Registers the `entity`/`effect` content types on `pack` and (when `studio != null`) their
@@ -54,7 +56,7 @@ static func entity_content_schema() -> Dictionary:
 		"folder": "entities",
 		"label": "Entité visuelle",
 		"plural": "Entités visuelles",
-		"description": "Entité visuelle générique : modèle, échelle, animations par rôle et effet d'aura. La gameplay reste dans le jeu.",
+		"description": "Entité visuelle générique : modèle, échelle et animations par rôle. Aucun effet attaché automatiquement ; la gameplay reste dans le jeu.",
 		"validate": func(data: Dictionary, pack: VoxelContentPack, _id: String) -> Array:
 			return validate_entity(data, pack),
 		"build": func(_pack: VoxelContentPack, id: String, data: Dictionary) -> Dictionary:
@@ -68,7 +70,7 @@ static func effect_content_schema() -> Dictionary:
 		"folder": "effects",
 		"label": "Effet visuel",
 		"plural": "Effets visuels",
-		"description": "Effet visuel générique data-only : pulse, burst de particules ou modèle animé, avec lumière et boucle optionnelles.",
+		"description": "Effet visuel générique data-only : sphère pulse, particules burst/continues ou modèle animé, avec lumière optionnelle. Joué explicitement par le jeu.",
 		"validate": func(data: Dictionary, pack: VoxelContentPack, _id: String) -> Array:
 			return validate_effect(data, pack),
 		"build": func(_pack: VoxelContentPack, id: String, data: Dictionary) -> Dictionary:
@@ -92,9 +94,6 @@ static func validate_entity(data: Dictionary, pack: VoxelContentPack) -> Array:
 		var animation_id := str(data.get(field, "")).strip_edges()
 		if animation_id != "" and pack != null and not pack.anim_defs.has(animation_id):
 			errors.append("Animation introuvable (%s) : %s." % [field, animation_id])
-	var effect_id := str(data.get("effect_id", "")).strip_edges()
-	if effect_id != "" and pack != null and not pack.get_content_defs(EFFECT_TYPE).has(effect_id):
-		errors.append("Effet d'aura introuvable : %s." % effect_id)
 	for field in ["walk_threshold", "run_threshold"]:
 		if data.has(field) and (not _is_number(data[field]) or float(data[field]) < 0.0):
 			errors.append("Seuil invalide (%s)." % field)
@@ -106,13 +105,16 @@ static func validate_effect(data: Dictionary, pack: VoxelContentPack) -> Array:
 	if str(data.get("name", "")).strip_edges() == "":
 		errors.append("Le nom est obligatoire.")
 	var kind := str(data.get("kind", "pulse"))
-	if not EFFECT_KINDS.has(kind):
-		errors.append("Type d'effet invalide : %s (attendu pulse, burst ou model)." % kind)
-	if not _is_number(data.get("lifetime", 1.0)) or float(data.get("lifetime", 1.0)) <= 0.0:
-		errors.append("La durée de vie doit être strictement positive.")
-	for field in ["size", "end_size", "speed", "gravity", "spread", "emissive_energy", "light_energy", "light_range"]:
+	if not EFFECT_KINDS.has(kind) and kind != "burst":
+		errors.append("Type d'effet invalide : %s (attendu pulse, particles ou model)." % kind)
+	var duration_value = data.get("duration", data.get("lifetime", 1.0))
+	if not _is_number(duration_value) or float(duration_value) <= 0.0:
+		errors.append("La durée doit être strictement positive.")
+	for field in ["size", "end_size", "speed", "gravity", "spread", "emissive_energy", "light_energy", "light_range", "explosiveness"]:
 		if data.has(field) and not _is_number(data[field]):
 			errors.append("Valeur numérique invalide (%s)." % field)
+	if data.has("explosiveness") and _is_number(data["explosiveness"]) and (float(data["explosiveness"]) < 0.0 or float(data["explosiveness"]) > 1.0):
+		errors.append("L'explosivité doit être entre 0 et 1.")
 	if data.has("particle_count"):
 		var count_value = data["particle_count"]
 		if not _is_number(count_value) or int(count_value) < 1 or int(count_value) > 4096:
@@ -152,8 +154,6 @@ static func build_entity(id: String, data: Dictionary) -> Dictionary:
 		result[field] = str(data.get(field, "idle" if field == "animation_idle" else ""))
 	result["walk_threshold"] = float(data.get("walk_threshold", 0.15))
 	result["run_threshold"] = float(data.get("run_threshold", 4.0))
-	result["effect_id"] = str(data.get("effect_id", ""))
-	result["effect_offset"] = data.get("effect_offset", [0.0, 0.0, 0.0])
 	result["description"] = str(data.get("description", ""))
 	return result
 
@@ -162,14 +162,18 @@ static func build_effect(id: String, data: Dictionary) -> Dictionary:
 	var result := data.duplicate(true)
 	result["id"] = id
 	result["name"] = str(data.get("name", id))
-	result["kind"] = str(data.get("kind", "pulse"))
+	var kind := str(data.get("kind", "pulse"))
+	result["kind"] = "particles" if kind == "burst" else kind
 	result["color"] = data.get("color", [0.35, 0.8, 1.0, 1.0])
 	result["secondary_color"] = data.get("secondary_color", [1.0, 1.0, 1.0, 1.0])
 	result["size"] = float(data.get("size", 0.5))
 	result["end_size"] = float(data.get("end_size", 1.6))
-	result["lifetime"] = float(data.get("lifetime", 1.0))
-	result["loop"] = bool(data.get("loop", false))
+	result["duration"] = float(data.get("duration", data.get("lifetime", 1.0)))
+	result.erase("lifetime")
+	result.erase("loop")
 	result["particle_count"] = int(data.get("particle_count", 24))
+	result["continuous"] = bool(data.get("continuous", false))
+	result["explosiveness"] = float(data.get("explosiveness", 0.95))
 	result["speed"] = float(data.get("speed", 3.0))
 	result["gravity"] = float(data.get("gravity", 4.0))
 	result["spread"] = float(data.get("spread", 70.0))
@@ -192,15 +196,13 @@ static func entity_page_spec() -> Dictionary:
 	return {
 		"id": ENTITY_PAGE_ID,
 		"title": "Entités",
-		"tooltip": "Catalogue visuel générique : entités (modèle + animations par rôle + aura)",
+		"tooltip": "Catalogue visuel générique : entités (modèle + échelle + animations par rôle)",
 		"script": VoxelCreatorSchemaPage,
 		"config": {
 			"content_type": ENTITY_TYPE,
 			"fields": [
 				{"key": "model", "label": "Modèle", "type": "content_ref", "content": "model", "default": "golem", "section": "Visuel"},
 				{"key": "scale", "label": "Échelle", "type": "float", "min": 0.05, "max": 10.0, "step": 0.05, "default": 1.0},
-				{"key": "effect_id", "label": "Effet d'aura (boucle)", "type": "content_ref", "content": EFFECT_TYPE, "default": "", "empty_label": "(aucun effet)"},
-				{"key": "effect_offset", "label": "Décalage de l'aura", "type": "vec3", "default": [0.0, 0.0, 0.0]},
 				{"key": "animation_idle", "label": "Animation — repos", "type": "content_ref", "content": "animation", "default": "idle", "empty_label": "(aucune)", "section": "Animations par rôle"},
 				{"key": "animation_walk", "label": "Animation — marche", "type": "content_ref", "content": "animation", "default": "walk", "empty_label": "(aucune)"},
 				{"key": "animation_run", "label": "Animation — course", "type": "content_ref", "content": "animation", "default": "", "empty_label": "(aucune)"},
@@ -211,7 +213,7 @@ static func entity_page_spec() -> Dictionary:
 				{"key": "run_threshold", "label": "Seuil course (vitesse)", "type": "float", "min": 0.0, "max": 40.0, "step": 0.1, "default": 4.0},
 				{"key": "description", "label": "Description", "type": "text", "default": "", "section": "Note"},
 			],
-			"hint": "Une entité visuelle = modèle partagé + échelle + animations par rôle + aura optionnelle. La gameplay (PV, IA, équipement, feat board) s'ajoute dans le jeu, pas ici.",
+			"hint": "Une entité visuelle = modèle partagé + échelle + animations par rôle. Aucun effet n'est attaché automatiquement : le jeu joue ses effets explicitement avec VoxelVisualEffect.play(...). La gameplay (PV, IA, équipement, feat board) s'ajoute dans le jeu, pas ici.",
 			"default_name": "Nouvelle entité",
 			"id_prefix": "entity",
 			"preview": func(page, id: String, data: Dictionary) -> Control:
@@ -227,7 +229,7 @@ static func effect_page_spec() -> Dictionary:
 	return {
 		"id": EFFECT_PAGE_ID,
 		"title": "Effets",
-		"tooltip": "Catalogue visuel générique : effets (pulse, burst de particules, modèle animé)",
+		"tooltip": "Catalogue visuel générique : effets (pulse, particules burst/continues, modèle animé)",
 		"script": VoxelCreatorSchemaPage,
 		"config": {
 			"content_type": EFFECT_TYPE,
@@ -237,13 +239,14 @@ static func effect_page_spec() -> Dictionary:
 				{"key": "secondary_color", "label": "Couleur secondaire (particules)", "type": "color", "default": [1.0, 1.0, 1.0, 1.0]},
 				{"key": "size", "label": "Taille initiale", "type": "float", "min": 0.01, "max": 20.0, "step": 0.05, "default": 0.5},
 				{"key": "end_size", "label": "Taille finale", "type": "float", "min": 0.0, "max": 30.0, "step": 0.05, "default": 1.6},
-				{"key": "lifetime", "label": "Durée de vie (s)", "type": "float", "min": 0.05, "max": 30.0, "step": 0.05, "default": 1.0},
-				{"key": "loop", "label": "Boucle (aura)", "type": "bool", "default": false},
+				{"key": "duration", "label": "Durée par défaut (s)", "type": "float", "min": 0.05, "max": 30.0, "step": 0.05, "default": 1.0},
 				{"key": "emissive_energy", "label": "Émission lumineuse", "type": "float", "min": 0.0, "max": 10.0, "step": 0.1, "default": 1.5, "section": "Rendu"},
-				{"key": "particle_count", "label": "Particules (burst)", "type": "int", "min": 1, "max": 4096, "step": 1, "default": 24},
-				{"key": "speed", "label": "Vitesse (burst)", "type": "float", "min": 0.01, "max": 40.0, "step": 0.1, "default": 3.0},
-				{"key": "gravity", "label": "Gravité (burst)", "type": "float", "min": -20.0, "max": 40.0, "step": 0.1, "default": 4.0},
-				{"key": "spread", "label": "Ouverture (burst, degrés)", "type": "float", "min": 0.0, "max": 180.0, "step": 1.0, "default": 70.0},
+				{"key": "particle_count", "label": "Particules", "type": "int", "min": 1, "max": 4096, "step": 1, "default": 24, "section": "Particules"},
+				{"key": "continuous", "label": "Émission continue (sinon burst unique)", "type": "bool", "default": false},
+				{"key": "explosiveness", "label": "Explosivité (burst, 0..1)", "type": "float", "min": 0.0, "max": 1.0, "step": 0.05, "default": 0.95},
+				{"key": "speed", "label": "Vitesse", "type": "float", "min": 0.01, "max": 40.0, "step": 0.1, "default": 3.0},
+				{"key": "gravity", "label": "Gravité", "type": "float", "min": -20.0, "max": 40.0, "step": 0.1, "default": 4.0},
+				{"key": "spread", "label": "Ouverture (degrés)", "type": "float", "min": 0.0, "max": 180.0, "step": 1.0, "default": 70.0},
 				{"key": "model_id", "label": "Modèle (type model)", "type": "content_ref", "content": "model", "default": "", "empty_label": "(aucun)"},
 				{"key": "animation_id", "label": "Animation (type model)", "type": "content_ref", "content": "animation", "default": "", "empty_label": "(aucune)"},
 				{"key": "spin", "label": "Rotation (deg/s, type model)", "type": "float", "min": -720.0, "max": 720.0, "step": 5.0, "default": 90.0},
@@ -252,7 +255,7 @@ static func effect_page_spec() -> Dictionary:
 				{"key": "light_range", "label": "Portée lumineuse", "type": "float", "min": 0.5, "max": 30.0, "step": 0.5, "default": 4.0},
 				{"key": "description", "label": "Description", "type": "text", "default": "", "section": "Note"},
 			],
-			"hint": "Les effets sont des recettes visuelles déclaratives, spawnées par le jeu via VoxelVisualEffect.spawn(parent, snapshot, effect_id, position).",
+			"hint": "Recettes visuelles déclaratives, jamais attachées automatiquement : le jeu appelle VoxelVisualEffect.play(parent, snapshot, id, P, R, S, P2, R2, S2, N) ou play_between(...) / spawn(...).",
 			"default_name": "Nouvel effet",
 			"id_prefix": "fx",
 			"preview": func(page, id: String, data: Dictionary) -> Control:
