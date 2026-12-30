@@ -11,6 +11,10 @@ var enabled: bool = true
 ## Set to true by passes that define the terrain surface height (for example
 ## `VoxelNoiseTerrainPass`). Later passes can then query `context.height_at(wx, wz)`.
 var provides_height: bool = false
+## Set to true by passes that populate `VoxelGenerationColumn` data (height, fields,
+## biome/rule ids, ...). Populated columns are cached once per (x, z) by the generator and
+## shared by all passes/chunks; later passes read them with `context.column(wx, wz)`.
+var provides_columns: bool = false
 
 
 func apply(_context: VoxelGenerationContext) -> void:
@@ -21,6 +25,12 @@ func apply(_context: VoxelGenerationContext) -> void:
 ## highest solid cell Y at `(world_x, world_z)` for a given world seed.
 func sample_height(_world_x: int, _world_z: int, _p_seed: int) -> int:
 	return 0
+
+
+## Column population hook called once per cached column for passes with `provides_columns`.
+## Passes add fields/data to `column` (height, climate/noise fields, biome/rule ids, ...).
+func populate_column(_column: VoxelGenerationColumn, _p_seed: int) -> void:
+	pass
 
 
 ## Optional alias so passes can implement either `apply` or `generate`.

@@ -2,6 +2,64 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.14.0] — 2026-12-30
+
+Data-only world generation profiles, generation columns, server-only mods, negative-Y chunks
+and translucent voxels.
+
+### Added
+
+- **Generation columns** (`VoxelGenerationColumn` + generator column cache): height, sampled
+  fields, biome/rule/layer data and pass decisions are computed once per world column (x, z)
+  and reused by every chunk/pass; bounded FIFO cache (`column_cache_limit`, default 32768),
+  `get_column()`, `clear_column_cache()`, `column_stats()`, `context.column()`. Passes can
+  expose `provides_columns` + `populate_column(column, seed)`.
+- **Data-only generation profiles** (`VoxelGenerationData`): JSON fields (`noise2d` with
+  Perlin/simplex/cellular/value + `constant`), `height_field`/min/max, `flat_regions` with
+  blend, `min_y`, ordered biome/surface `rules` (`when` range conditions, default rule) using
+  voxel content names resolved through the pack/voxel map; validation + reusable file loading.
+- **`VoxelDataTerrainPass`**: column-providing terrain pass driven by a profile (JSON file,
+  dictionary or loaded object), filling layers from `min_y` to column height.
+- **Prefab scatter filters/variants**: `prefab_variants` (weighted pool), `biome_ids`,
+  `surface_ids`, `min_height`/`max_height`, `max_slope`, `jitter`; anchor decisions memoized
+  per column with a configuration-aware key.
+- **Generated prefab markers**: `VoxelPrefabBuffer.get_placement_markers()`,
+  `VoxelGenerator.get_generated_markers(tag)`, `clear_generated_markers()`, signal
+  `prefab_markers_generated(markers)`; markers are registered once per placement with a
+  `placement_key` (server-side).
+- **Server-only `mods/` convention**: `mods/` holds prefabs and generation data for the
+  authoritative server (never sent to clients, outside the pack hash), opposite the distributed
+  player pack (`starter_pack/` / `user://pack`). Example prefabs moved to
+  `mods/mini_minecraft/prefabs/`, example profile at
+  `mods/mini_minecraft/generation/mini_meadow.json`; `mods/README.md` added.
+- **Negative-Y chunks**: `VoxelWorld` now streams/meshes chunks below y=0; generator contexts,
+  prefab placement, data terrain `min_y`, edits/journal and saves handle negative Y. Example
+  data profile and tests cover negative-Y prefab/data generation and streaming.
+- **Translucent voxels** (water/glass): `VoxelDefinition.translucent` / voxel JSON
+  `"translucent": true`; mesher splits faces into opaque and translucent surfaces
+  (`MeshArrays.translucent_vertices`), translucent neighbours do not occlude opaque faces,
+  opaque neighbours still occlude translucent faces, adjacent translucent cells cull shared
+  faces; `VoxelWorld` builds a separate `ChunkTranslucent` mesh with alpha/double-sided
+  material; `get_chunk_info()` reports `translucent_triangles`/`has_translucent_mesh`;
+  collision includes translucent geometry.
+- Tests: `generator_test.gd` 69 → 91 (columns/cache eviction, generation data/rules/file
+  loading, data terrain pass, scatter filters/variants/jitter, generated markers, negative-Y
+  generation/streaming, spawn marker); `occlusion_test.gd` 26 → 32 (translucent surfaces,
+  occlusion rules, live world translucent mesh). Full suite: 767 assertions.
+
+### Changed
+
+- `MiniVoxelWorldGenerator` now loads its height/layers from the data-only mods profile via
+  `VoxelDataTerrainPass` and its prefabs from `mods/mini_minecraft/prefabs/`; it takes the
+  content pack for voxel-name resolution. `PredefinedRoom` / `PhysicsCourse` point at the
+  mods prefab files.
+- Docs rewritten/updated: `GENERATION.md` (columns, generation data, filters/variants/markers,
+  pack vs mods, negative Y, translucent), `VOXELS_AND_MODELS.md` (translucent voxels),
+  `MINI_MINECRAFT.md`, `ARCHITECTURE.md`, `COMMON_FOUNDATION.md`, `MULTIPLAYER.md`,
+  `PROJECT_SKELETON.md`, `VISUAL_CONTENT.md` and README; versions 0.14.0.
+- Next framework milestones (not in this release): native multithreaded pass execution and
+  multi-world/dimension hosting on one server.
+
 ## [0.13.0] — 2026-12-30
 
 Generic world generation: prefab buffer for prefabs larger than a chunk, Perlin height pass,

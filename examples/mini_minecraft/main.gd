@@ -891,7 +891,7 @@ func _run_dedicated() -> void:
 	world.set_registry(snapshot["registry"])
 	world.set_local_observer_enabled(false)
 	world.set_stream_center(spawn)
-	_world_generator = MiniVoxelWorldGenerator.new()
+	_world_generator = MiniVoxelWorldGenerator.new(pack)
 	_world_generator.attach(world)
 	add_child(world)
 	# Persistent anchor around the spawn/saved position: keeps the lobby/room/course area
@@ -1130,7 +1130,7 @@ func _start_host(port: int) -> void:
 	world.set_registry(snapshot["registry"])
 	world.clear_stream_observers()
 	if _world_generator == null:
-		_world_generator = MiniVoxelWorldGenerator.new()
+		_world_generator = MiniVoxelWorldGenerator.new(pack)
 	_world_generator.attach(world)
 	world.reload_content()
 	world.set_stream_target(player.get_path())

@@ -187,6 +187,56 @@ func _run() -> void:
 	var stairs_4: PackedVector3Array = _mesh(_single(STAIRS_PLANKS, 4)).vertices
 	_check(stairs_0 != stairs_1 and stairs_0 != stairs_4, "stairs horizontal turn and vertical flip change emitted vertex geometry")
 
+	# --- Translucent voxels (glass/water): separate surface and occlusion rules. -----
+	var glass_def := VoxelDefinition.new()
+	glass_def.set_registry_id(100)
+	glass_def.set_display_name("Glass")
+	glass_def.set_shape(_registry.get_definition(CUBE_STONE).get_shape())
+	glass_def.set_fallback_color(Color(0.7, 0.9, 1.0, 0.4))
+	glass_def.set_translucent(true)
+	var glass_defs: Array = _registry.definitions.duplicate()
+	glass_defs.append(glass_def)
+	var glass_registry := VoxelRegistry.new()
+	glass_registry.set_definitions(glass_defs)
+	glass_registry.set_atlas_texture(_registry.atlas_texture)
+	glass_registry.set_atlas_grid(_registry.atlas_grid)
+	var opaque_registry := _registry
+	_registry = glass_registry
+	var glass := _mesh(_single(100))
+	_check(glass.triangles == 0 and glass.translucent_triangles == 12 and _close(_area({"vertices": glass.translucent_vertices}), 6.0), "translucent cube is emitted only into the translucent surface (12 triangles, area 6)")
+	var glass_pair := _mesh(_volume([100, 100], [], Vector3i(2, 1, 1)))
+	_check(glass_pair.translucent_triangles == 20 and _close(_area({"vertices": glass_pair.translucent_vertices}), 10.0), "adjacent translucent cubes cull their shared face (10 faces / 20 triangles)")
+	var stone_glass := _mesh(_volume([CUBE_STONE, 100], [], Vector3i(2, 1, 1)))
+	_check(stone_glass.triangles == 12 and _close(_area(stone_glass), 6.0), "translucent neighbour does not occlude opaque faces (stone keeps all 6 faces behind glass)")
+	_check(stone_glass.translucent_triangles == 10 and _close(_area({"vertices": stone_glass.translucent_vertices}), 5.0), "opaque neighbour still hides the touching translucent face (glass keeps 5 faces)")
+
+	var trans_world := VoxelWorld.new()
+	trans_world.set_seed(2026)
+	trans_world.set_chunk_size(8)
+	trans_world.set_view_distance(0)
+	trans_world.set_vertical_radius(0)
+	trans_world.set_worker_threads(1)
+	trans_world.set_stream_center(Vector3(4.5, 4.5, 4.5))
+	trans_world.set_registry(glass_registry)
+	var trans_gen := VoxelGenerator.new()
+	trans_gen.add_pass(VoxelEmptyChunkPass.new())
+	trans_gen.attach(trans_world)
+	root.add_child(trans_world)
+	for _i in 600:
+		await process_frame
+		if trans_world.is_chunk_loaded(Vector3i.ZERO):
+			break
+	trans_world.set_voxel(Vector3i(1, 1, 1), CUBE_STONE)
+	trans_world.set_voxel(Vector3i(2, 1, 1), 100)
+	var trans_info: Dictionary = trans_world.get_chunk_info(Vector3i.ZERO)
+	_check(int(trans_info.get("translucent_triangles", 0)) == 10 and bool(trans_info.get("has_translucent_mesh", false)), "VoxelWorld builds a separate translucent chunk mesh for glass/water voxels")
+	_check(int(trans_info.get("triangles", 0)) == 22 and bool(trans_info.get("has_mesh", false)), "world chunk mesh contains opaque + translucent triangles (12 stone + 10 glass)")
+	trans_gen.detach()
+	trans_world.queue_free()
+	await process_frame
+	await process_frame
+	_registry = opaque_registry
+
 	print("[occ] RESULT passed=%d failed=%d" % [_passed, _failed])
 	print("[occ] %s" % ("PASS" if _failed == 0 else "FAIL"))
 	quit(0 if _failed == 0 else 1)

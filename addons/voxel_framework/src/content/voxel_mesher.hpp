@@ -72,6 +72,7 @@ namespace vx
 			bool isolated_built = false;
 			bool has_inner = false;
 			bool is_full_cube = false;
+			bool translucent = false;
 		};
 
 		MeshSpecPtr _spec;

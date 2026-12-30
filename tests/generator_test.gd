@@ -448,6 +448,183 @@ func _run() -> void:
 	_check(carried_id(hs_excluded, 0, 8, 0) == 0, "scatter exclusion regions skip prefab anchors inside the configured zone")
 
 	# ------------------------------------------------------------------
+	# 5d. Column cache + data-only generation profiles.
+	# ------------------------------------------------------------------
+	var noise_col_stats := noise_gen.column_stats()
+	_check(int(noise_col_stats.cached_columns) == 512 and int(noise_col_stats.column_cache_misses) == 512 and int(noise_col_stats.column_cache_hits) >= 256, "height pass computes each column once and reuses cached columns on repeated chunks %s" % str(noise_col_stats))
+	var col_a := noise_gen.get_column(6, 7)
+	var col_b := noise_gen.get_column(6, 7)
+	_check(col_a == col_b and col_a.has_height and col_a.height == noise_gen.sample_height(6, 7) and int(col_a.data.get("surface_id", 0)) == 3, "cached column exposes height/layer data and returns the same instance per (x,z)")
+	var small_col_gen := VoxelGenerator.new()
+	small_col_gen.chunk_size = 16
+	small_col_gen.seed = 42
+	small_col_gen.add_pass(noise_pass)
+	small_col_gen.column_cache_limit = 4
+	var first_h := small_col_gen.sample_height(0, 2)
+	for i in range(1, 6):
+		small_col_gen.sample_height(i, 2)
+	var first_h_again := small_col_gen.sample_height(0, 2)
+	_check(first_h == first_h_again and int(small_col_gen.column_stats().cached_columns) <= 4 and int(small_col_gen.column_stats().column_cache_misses) >= 7, "column cache is bounded (FIFO eviction) and evicted columns recompute deterministically")
+
+	var data_profile := VoxelGenerationData.new()
+	var data_profile_ok := data_profile.load_dict({
+		"format": 1,
+		"id": "test_data",
+		"name": "Test Data",
+		"fields": {
+			"height": {"type": "noise2d", "noise": "perlin", "frequency": 0.04, "octaves": 3, "gain": 0.5, "lacunarity": 2.0, "seed_salt": 5, "base": 9.0, "amplitude": 4.0},
+			"temperature": {"type": "constant", "value": 0.8},
+			"humidity": {"type": "constant", "value": 0.2},
+		},
+		"height_field": "height",
+		"min_height": 3,
+		"max_height": 14,
+		"flat_regions": [{"min_x": -4, "max_x": 4, "min_z": -4, "max_z": 4, "top": 6, "blend": 4}],
+		"rules": [
+			{"id": "desert", "when": {"temperature": {"min": 0.55}, "humidity": {"max": 0.4}}, "surface": "sand", "subsurface": "sand", "fill": "stone", "subsurface_depth": 1},
+			{"id": "meadow", "surface": "grass", "subsurface": "dirt", "fill": "stone", "subsurface_depth": 2},
+		],
+	})
+	_check(data_profile_ok and data_profile.is_valid() and data_profile.select_rule({"temperature": 0.8, "humidity": 0.2, "height": 10}).get("id", "") == "desert" and data_profile.select_rule({"temperature": 0.2, "humidity": 0.8, "height": 10}).get("id", "") == "meadow", "VoxelGenerationData loads fields/rules and selects the first matching biome rule")
+	var data_pass := VoxelDataTerrainPass.new("data_height")
+	data_pass.data = data_profile.raw
+	data_pass.pack = pack
+	var data_gen := VoxelGenerator.new()
+	data_gen.chunk_size = 16
+	data_gen.seed = 42
+	data_gen.add_pass(data_pass)
+	var data_a := data_gen.generate_chunk(Vector3i.ZERO)
+	var data_b := data_gen.generate_chunk(Vector3i.ZERO)
+	_check(data_a.ids == data_b.ids and str(data_a.hash) == str(data_b.hash), "data-only terrain pass generation is deterministic")
+	var data_flat_ok := true
+	for z in range(0, 5):
+		for x in range(0, 5):
+			if carried_id(data_a, x, 6, z) != 6 or carried_id(data_a, x, 7, z) != 0 or carried_id(data_a, x, 5, z) != 6 or carried_id(data_a, x, 4, z) != 1:
+				data_flat_ok = false
+	_check(data_flat_ok, "data terrain pass resolves voxel names from rules, fills surface/subsurface/fill layers and flattens regions")
+	var data_heights := {}
+	var data_heights_ok := true
+	for z in [1, 7, 13]:
+		for x in [6, 11, 15]:
+			var data_h := data_gen.sample_height(x, z)
+			data_heights[data_h] = true
+			if carried_id(data_a, x, data_h, z) == 0 or carried_id(data_a, x, data_h + 1, z) != 0:
+				data_heights_ok = false
+	_check(data_heights_ok and data_heights.size() >= 2, "data pass height samples match generated columns outside flat regions (%d distinct heights)" % data_heights.size())
+	var data_col := data_gen.get_column(6, 7)
+	_check(data_col.biome_id() == "desert" and data_col.surface_id() == 6 and data_col.fields.has("temperature") and data_col.fields.has("humidity") and data_col.fields.has("height") and int(data_col.data.get("fill_id", 0)) == 1, "cached column exposes sampled fields, selected biome/rule id and resolved layer ids")
+	var mods_profile := VoxelGenerationData.load_file(ProjectSettings.globalize_path("res://mods/mini_minecraft/generation/mini_meadow.json"))
+	_check(mods_profile.is_valid() and mods_profile.id == "mini_meadow" and mods_profile.fields.has("height") and mods_profile.rules.size() == 1, "generation data profiles load from data files in the server-only mods folder")
+	var profile_file_path := "user://test_generation_profile.json"
+	var profile_file := FileAccess.open(profile_file_path, FileAccess.WRITE)
+	profile_file.store_string(JSON.stringify(data_profile.raw))
+	profile_file.close()
+	var loaded_profile := VoxelGenerationData.load_file(ProjectSettings.globalize_path(profile_file_path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(profile_file_path))
+	_check(loaded_profile.is_valid() and loaded_profile.id == "test_data" and loaded_profile.sample_fields(3, -2, 42) == data_profile.sample_fields(3, -2, 42), "generation data can be supplied as a reusable JSON file with deterministic field sampling")
+	var invalid_profile := VoxelGenerationData.new()
+	var invalid_profile_ok := invalid_profile.load_dict({"format": 1, "id": "broken", "name": "Broken", "fields": {}, "height_field": "missing", "rules": []})
+	_check(not invalid_profile_ok and invalid_profile.errors.size() >= 2, "generation data validation reports missing fields/height_field/default rule")
+
+	# ------------------------------------------------------------------
+	# 5e. Scatter filters/variants + generated prefab markers.
+	# ------------------------------------------------------------------
+	var marker_a := {"id": 1, "tag": "poi", "text": "test", "position": [0.5, 1.0, 0.5]}
+	var marker_b := {"id": 1, "tag": "poi", "text": "test", "position": [0.5, 1.0, 0.5]}
+	var variant_a := {"blocks": [{"pos": [0, 0, 0], "id": 7, "turns": 0, "flip": false}], "markers": [marker_a]}
+	var variant_b := {"blocks": [{"pos": [0, 0, 0], "id": 8, "turns": 0, "flip": false}], "markers": [marker_b]}
+	var filter_gen := VoxelGenerator.new()
+	filter_gen.chunk_size = 16
+	filter_gen.seed = 42
+	var filter_height := VoxelDataTerrainPass.new("height")
+	filter_height.data = data_profile.raw
+	filter_height.pack = pack
+	filter_gen.add_pass(filter_height)
+	var filter_scatter := VoxelPrefabScatterPass.new("scatter")
+	filter_scatter.prefab_variants = [{"prefab_data": variant_a, "weight": 1.0}, {"prefab_data": variant_b, "weight": 3.0}]
+	filter_scatter.spacing = 16
+	filter_scatter.chance = 1.0
+	filter_scatter.region_min = Vector2i(0, 0)
+	filter_scatter.region_max = Vector2i(0, 0)
+	filter_scatter.seed_salt = 91
+	filter_scatter.biome_ids = ["desert"]
+	filter_scatter.surface_ids = [6]
+	filter_scatter.min_height = 6
+	filter_scatter.max_height = 6
+	filter_scatter.max_slope = 0.0
+	filter_gen.add_pass(filter_scatter)
+	var filter_a := filter_gen.generate_chunk(Vector3i.ZERO)
+	var filter_b := filter_gen.generate_chunk(Vector3i.ZERO)
+	var filter_cell := carried_id(filter_a, 0, 7, 0)
+	_check((filter_cell == 7 or filter_cell == 8) and filter_a.ids == filter_b.ids, "weighted scatter variants choose deterministic prefabs and pass column filters (%d)" % filter_cell)
+	var poi_markers := filter_gen.get_generated_markers("poi")
+	_check(poi_markers.size() == 1 and (poi_markers[0].position as Vector3).distance_to(Vector3(0.5, 8.0, 0.5)) < 0.001 and str(poi_markers[0].get("placement_key", "")).begins_with("scatter:"), "prefab markers are registered once by the generator with world-space positions and placement keys")
+	filter_scatter.biome_ids = ["meadow"]
+	var filtered_biome := filter_gen.generate_chunk(Vector3i.ZERO)
+	_check(carried_id(filtered_biome, 0, 7, 0) == 0, "scatter biome filter rejects anchors outside allowed biomes")
+	filter_scatter.biome_ids = ["desert"]
+	filter_scatter.surface_ids = [3]
+	var filtered_surface := filter_gen.generate_chunk(Vector3i.ZERO)
+	_check(carried_id(filtered_surface, 0, 7, 0) == 0, "scatter surface filter rejects anchors on disallowed surface voxels")
+	filter_scatter.surface_ids = [6]
+	filter_scatter.min_height = 7
+	var filtered_height := filter_gen.generate_chunk(Vector3i.ZERO)
+	_check(carried_id(filtered_height, 0, 7, 0) == 0, "scatter min/max height filters reject anchors outside the height range")
+	filter_scatter.min_height = 6
+	filter_scatter.max_slope = 0.0
+	filter_scatter.jitter = 1
+	filter_gen.clear_prefab_buffer()
+	filter_gen.clear_generated_markers()
+	filter_gen.generate_chunk(Vector3i.ZERO)
+	var jitter_markers := filter_gen.get_generated_markers("poi")
+	_check(jitter_markers.size() == 1 and absf((jitter_markers[0].position as Vector3).x - 0.5) <= 1.01 and absf((jitter_markers[0].position as Vector3).z - 0.5) <= 1.01, "deterministic scatter jitter offsets anchors within +/-jitter cells")
+	filter_gen.clear_generated_markers()
+	_check(filter_gen.get_generated_markers().is_empty(), "clear_generated_markers drops the server-side marker registry")
+
+	# ------------------------------------------------------------------
+	# 5f. Negative-Y generation (prefabs and data terrain).
+	# ------------------------------------------------------------------
+	var neg_prefab := {"blocks": [{"pos": [0, 0, 0], "id": 7, "turns": 0, "flip": false}]}
+	var neg_placement := VoxelPrefabPlacementPass.new()
+	neg_placement.placements = [{"prefab_data": neg_prefab, "origin": Vector3i(0, -8, 0), "turns": 0}]
+	var neg_gen := VoxelGenerator.new()
+	neg_gen.chunk_size = 8
+	neg_gen.add_pass(VoxelEmptyChunkPass.new())
+	neg_gen.add_pass(neg_placement)
+	var neg_packet := neg_gen.generate_chunk(Vector3i(0, -1, 0))
+	_check(neg_packet.coord == Vector3i(0, -1, 0) and neg_packet.ids[0] == 7, "generator passes and prefab placement work in negative-Y chunks")
+	var neg_data_pass := VoxelDataTerrainPass.new("negative_height")
+	neg_data_pass.min_y = -8
+	neg_data_pass.data = {
+		"format": 1, "id": "negative_test", "name": "Negative Test",
+		"fields": {"height": {"type": "constant", "value": -2}},
+		"height_field": "height", "min_height": -4, "max_height": 0,
+		"rules": [{"id": "stone_floor", "surface": "stone", "subsurface": "stone", "fill": "stone", "subsurface_depth": 0}],
+	}
+	neg_data_pass.pack = pack
+	var neg_data_gen := VoxelGenerator.new()
+	neg_data_gen.chunk_size = 8
+	neg_data_gen.add_pass(neg_data_pass)
+	var neg_data_packet := neg_data_gen.generate_chunk(Vector3i(0, -1, 0))
+	_check(neg_data_packet.ids[6 * 8] == 1 and neg_data_packet.ids[7 * 8] == 0, "data terrain pass fills negative-Y columns down to min_y and stops at the configured height")
+	var neg_world := VoxelWorld.new()
+	neg_world.set_seed(2026)
+	neg_world.set_chunk_size(8)
+	neg_world.set_view_distance(0)
+	neg_world.set_vertical_radius(0)
+	neg_world.set_worker_threads(1)
+	neg_world.set_stream_center(Vector3(4.5, -4.5, 4.5))
+	neg_world.set_registry(registry)
+	neg_gen.attach(neg_world)
+	root.add_child(neg_world)
+	var neg_loaded := await _wait_until(func(): return neg_world.is_chunk_loaded(Vector3i(0, -1, 0)), 8000)
+	_check(neg_loaded and neg_world.get_voxel(Vector3i(0, -8, 0)) == 7, "attached generator streams and meshes negative-Y chunks")
+	neg_gen.detach()
+	neg_world.queue_free()
+	await process_frame
+	await process_frame
+
+	# ------------------------------------------------------------------
 	# 6. Attached generator feeds VoxelWorld remote-source streaming.
 	# ------------------------------------------------------------------
 	var stream_world := VoxelWorld.new()
@@ -478,9 +655,10 @@ func _run() -> void:
 	# ------------------------------------------------------------------
 	# 7. MiniVoxelWorldGenerator pipeline (Perlin heights + spawn prefabs + tree/rock prefabs).
 	# ------------------------------------------------------------------
-	var demo := MiniVoxelWorldGenerator.new()
+	var demo := MiniVoxelWorldGenerator.new(pack)
 	_check(demo.get_pass_names() == ["height", "spawn_prefabs", "trees", "rocks"], "demo world generator registers its passes in pipeline order")
-	_check(demo.get_pass("height") is VoxelNoiseTerrainPass and (demo.get_pass("height") as VoxelNoiseTerrainPass).noise_type == FastNoiseLite.TYPE_PERLIN and demo.get_pass("spawn_prefabs") is VoxelPrefabPlacementPass and demo.get_pass("trees") is VoxelPrefabScatterPass and demo.get_pass("rocks") is VoxelPrefabScatterPass, "demo pipeline is Perlin height + fixed prefab placement + prefab tree/rock scatter passes")
+	var demo_height := demo.get_pass("height") as VoxelDataTerrainPass
+	_check(demo_height != null and demo_height.generation_data != null and demo_height.generation_data.is_valid() and demo_height.generation_data.id == "mini_meadow" and demo.get_pass("spawn_prefabs") is VoxelPrefabPlacementPass and demo.get_pass("trees") is VoxelPrefabScatterPass and demo.get_pass("rocks") is VoxelPrefabScatterPass, "demo pipeline is data-only Perlin height profile + fixed prefab placement + prefab tree/rock scatter passes")
 	var demo_world := VoxelWorld.new()
 	demo_world.set_seed(2026)
 	demo_world.set_chunk_size(16)
@@ -512,6 +690,8 @@ func _run() -> void:
 			elif v == 9:
 				far_moss += 1
 	_check(far_wood > 0 and far_leaves > 0 and far_moss > 0, "trees and rocks are generated from data-only prefabs outside spawn (%d wood, %d leaves, %d moss stone)" % [far_wood, far_leaves, far_moss])
+	var demo_spawn_markers := demo.get_generated_markers("spawn")
+	_check(demo_spawn_markers.size() == 1 and (demo_spawn_markers[0].position as Vector3).distance_to(PredefinedRoom.SPAWN_POSITION) < 0.01, "spawn room prefab marker is published once in the generator marker registry near the plateau spawn")
 	var demo_buffer := demo.prefab_buffer.stats()
 	_check(int(demo_buffer.placements) > 5 and int(demo_buffer.multi_chunk_placements) >= 1 and int(demo_buffer.spilled_placements) == 0 and int(demo_buffer.overflow_chunks) >= 1, "demo passes share the generator prefab buffer (multi-chunk room/course split into chunk buckets, none spilled)")
 	demo.detach()

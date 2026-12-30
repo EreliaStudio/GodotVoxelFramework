@@ -154,6 +154,9 @@ namespace vx
 	{
 		int32_t id = 0;
 		std::uint32_t index = 0;
+		// Translucent voxels are meshed into the translucent surface and do not occlude
+		// opaque neighbour faces (glass/water).
+		bool translucent = false;
 		// Indexed by (vertical_flip ? 4 : 0) | horizontal_turns (Sparkle convention).
 		std::array<OrientedShape, 8> orientations;
 	};
@@ -180,15 +183,25 @@ namespace vx
 	// Sequential triangle list (three vertices per triangle, no index buffer).
 	struct MeshArrays
 	{
+		// Opaque surface (default) and translucent surface (glass/water/...).
 		std::vector<MeshVertex> vertices;
+		std::vector<MeshVertex> translucent_vertices;
 
 		[[nodiscard]] int triangle_count() const noexcept
 		{
 			return static_cast<int>(vertices.size() / 3);
 		}
+		[[nodiscard]] int translucent_triangle_count() const noexcept
+		{
+			return static_cast<int>(translucent_vertices.size() / 3);
+		}
+		[[nodiscard]] int total_triangle_count() const noexcept
+		{
+			return triangle_count() + translucent_triangle_count();
+		}
 		[[nodiscard]] bool empty() const noexcept
 		{
-			return vertices.empty();
+			return vertices.empty() && translucent_vertices.empty();
 		}
 	};
 

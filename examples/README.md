@@ -5,8 +5,8 @@ Examples are **game layers** built on `addons/voxel_framework/`. They may import
 
 - `mini_minecraft/` — small Minecraft-like example game: main menu (Solo = hidden local
   dedicated server + ENet client, host/join multiplayer, save slots), data-only saves, FPS/TPS
-  player, example pass generator (Perlin heights + prefab spawn room/course + prefab
-  trees/rocks in `mini_world_generator.gd` and `prefabs/`), example Biomes page, and example
+  player, example pass generator (data-only Perlin height profile + prefab spawn room/course +
+  prefab trees/rocks; server-only data lives in `mods/mini_minecraft/`), example Biomes page, and example
   pure visual entities seeded through the generic entity catalogue (`MiniVoxelVisuals`:
   `golem_sentinel` and `statue_guardian`; no automatic effects).
 

@@ -1,27 +1,32 @@
 # Pass-based world generation
 
-World generation is **generic framework infrastructure**; a game only supplies data (prefabs)
-and configures a short pass pipeline. The framework owns:
+World generation is **generic framework infrastructure**; a game only supplies data (prefabs,
+generation profiles) and configures a short pass pipeline. The framework owns:
 
-- **World streaming** — `VoxelWorld` (C++): chunk grid, worker generation/meshing, occlusion
-  mesher, collision, DDA raycast, edits, remote chunk sink.
+- **World streaming** — `VoxelWorld` (C++): chunk grid (including negative-Y chunks), worker
+  generation/meshing, occlusion mesher, collision, DDA raycast, edits, remote chunk sink.
 - **View range around every player** — multi-observer streaming: the local observer plus one
   observer per networked player (`set_stream_observer`, radius/vertical radius/priority,
   hysteresis, `chunk_requested` / `supply_chunk_volume`). The server streams each player's
   wanted chunks; clients also observe remote players (`VoxelClient.auto_remote_observers`).
-- **Pass pipeline** — `VoxelGenerator` runs ordered `VoxelGenerationPass` objects on a shared
-  `VoxelGenerationContext` for each requested chunk, then supplies the finished volume to the
-  world. Passes are deterministic functions of world coordinates + seed.
-- **Generic pass interface** — `VoxelGenerationPass` (`apply`/`generate`, `provides_height`
-  + `sample_height`, `describe`, `enabled`, `pass_name`), `VoxelGenerationContext` buffers,
-  world/local helpers, hashes/noise, `height_at()` and `place_prefab()`.
+- **Column cache** — `VoxelGenerationColumn` + generator cache: heights, sampled fields,
+  biome/surface rules and pass anchor decisions are computed **once per world column (x, z)**
+  and shared by every chunk and pass; the cache is bounded (FIFO) and evicted columns are
+  recomputed deterministically.
+- **Data-only generation profiles** — `VoxelGenerationData` JSON (fields, height derivation,
+  flat regions, biome/surface rules) loaded from the pack or server-only `mods/`, consumed by
+  `VoxelDataTerrainPass`; reusable across generations without code changes.
+- **Generic pass interface** — `VoxelGenerationPass` (`apply`/`generate`, `provides_height` +
+  `sample_height`, `provides_columns` + `populate_column`, `describe`, `enabled`, `pass_name`),
+  `VoxelGenerationContext` buffers, world/local helpers, hashes/noise, `column()`,
+  `height_at()` and `place_prefab()`.
 - **Prefab buffer** — `VoxelPrefabBuffer`: expanded prefab placements are split into
   per-chunk buckets so a prefab larger than a chunk (or much larger) is written only where
   each generated chunk overlaps it. Very large prefabs are spilled/lazy-cached with bounded
   memory and deterministic recomputation.
-
-The example game (`examples/mini_minecraft/`) therefore only declares Perlin height passes,
-the data-only prefabs it ships (spawn room, physics course, tree, rock) and scatter passes.
+- **Generated marker registry** — prefab markers (spawns, chests, NPC points, portals, ...)
+  are registered once per placement by the generator (`get_generated_markers(tag)` /
+  `prefab_markers_generated`), server-side only.
 
 ```gdscript
 var world := VoxelWorld.new()
@@ -30,25 +35,21 @@ world.set_chunk_size(16)
 world.set_registry(snapshot["registry"])
 
 var generator := VoxelGenerator.new()
-var height := VoxelNoiseTerrainPass.new("height")     # Perlin heights + layers + flat spawn pad
-height.noise_type = FastNoiseLite.TYPE_PERLIN
-height.base_height = 8.0
-height.amplitude = 6.0
-height.surface_id = 3; height.subsurface_id = 2; height.fill_id = 1
-height.flat_regions = [{"min_x": -18, "max_x": 20, "min_z": -22, "max_z": 36, "top": 10, "blend": 8}]
+var height := VoxelDataTerrainPass.new("height")       # data-only Perlin/fields/rules profile
+height.data_path = "res://mods/erelia/generation/overworld.json"
+height.pack = pack                                      # resolves rule voxel names -> registry ids
 generator.add_pass(height)
 
 var spawn_prefabs := VoxelPrefabPlacementPass.new("spawn_prefabs")
-spawn_prefabs.prefab_dir = "res://examples/mini_minecraft/prefabs"
-spawn_prefabs.placements = [
-    {"prefab_id": "spawn_room", "origin": Vector3i.ZERO, "turns": 0},
-    {"prefab_id": "physics_course", "origin": Vector3i.ZERO, "turns": 0},
-]
+spawn_prefabs.prefab_dir = "res://mods/erelia/prefabs"
+spawn_prefabs.placements = [{"prefab_id": "spawn_room", "origin": Vector3i.ZERO, "turns": 0}]
 generator.add_pass(spawn_prefabs)
 
 var trees := VoxelPrefabScatterPass.new("trees")
 trees.prefab_id = "tree_oak"; trees.prefab_dir = spawn_prefabs.prefab_dir
 trees.spacing = 9; trees.chance = 0.55
+trees.biome_ids = ["meadow", "forest"]
+trees.max_slope = 1.25
 trees.exclusion_regions = [{"min_x": -20, "max_x": 22, "min_z": -24, "max_z": 38}]
 generator.add_pass(trees)
 
@@ -58,24 +59,109 @@ add_child(world)            # streaming -> chunk_requested -> passes -> supply_c
 
 ## How it runs
 
-1. `VoxelWorld` still owns streaming (local + networked-player observers, priorities,
-   hysteresis, occlusion meshing and remesh workers). `VoxelGenerator.attach(world)` switches
-   the world to remote-source mode: the native worker generator does not run; the world emits
+1. `VoxelWorld` owns streaming (local + networked-player observers, priorities, hysteresis,
+   occlusion meshing and remesh workers). `VoxelGenerator.attach(world)` switches the world to
+   remote-source mode: the native worker generator does not run; the world emits
    `chunk_requested(coord)` whenever a wanted chunk needs data.
 2. `VoxelGenerator` answers synchronously: it allocates a `VoxelGenerationContext`, runs every
    enabled pass in order, hashes the volume and calls
    `world.supply_chunk_volume(coord, ids, orientations)`. The world meshes/collides the chunk
    and emits `chunk_loaded` as usual.
-3. The generator runs on the **authoritative server** (dedicated process or listen host);
-   clients never execute passes, they receive chunk volumes over ENet.
-4. Authored game edits use the normal authoritative journal: player edits replay on top of
-   generated chunks whenever a chunk reloads. Prefabs placed by generator passes (spawn room,
-   course, trees, rocks) are **generated**, not journaled: saves only store actual player
-   edits, and reloading a save regenerates the same prefabs deterministically.
+3. Passes read/write **columns** (`context.column(x, z)`): the first query computes height,
+   fields, biome/rule data and pass decisions once; all other passes/chunks reuse the same
+   cached `VoxelGenerationColumn`.
+4. The generator runs on the **authoritative server** (dedicated process or listen host);
+   clients never execute passes, they receive chunk volumes over ENet. Server-only `mods/`
+   prefabs and generation profiles never need to be sent to players.
+5. Authored game edits use the normal authoritative journal: player edits replay on top of
+   generated chunks whenever a chunk reloads. Prefabs placed by generator passes and terrain
+   are **generated**, not journaled: saves only store actual player edits, and reloading a
+   save regenerates the same world deterministically.
+6. Prefab placements register their **markers** once in the generator's marker registry for
+   the server/game layer (spawns, POIs, entities, loot, ...).
 
 Chunk remesh workers (1–4 threads) remain active for boundary remeshes. GDScript passes run
 on the main thread so they can use the full engine API safely; `VoxelBaseTerrainPass`
 delegates the native legacy terrain to C++ if a game prefers `world.terrain_profile`.
+
+## Columns and generation data
+
+A `VoxelGenerationColumn` stores everything known about one world column `(x, z)`:
+
+| Member | Purpose |
+| --- | --- |
+| `x`, `z`, `seed` | World column coordinates + effective world seed. |
+| `height`, `has_height` | Highest solid cell Y (can be negative in negative-Y worlds). |
+| `fields: Dictionary` | Numeric sampled fields (`height`, `temperature`, `humidity`, ...). |
+| `data: Dictionary` | Resolved data: `biome_id`, `rule` (surface/subsurface/fill/depth), `surface_id`, ... |
+| `state: Dictionary` | Per-pass memoization (scatter anchor decisions, ...). |
+| `get_field/set_field`, `get_data/set_data`, `biome_id()`, `surface_id()`, `summary()` | Helpers. |
+
+**Rule:** column-level computation (height noise, climate fields, biome lookup, whether an
+anchor is chosen and which variant/turn it gets) happens once per column, not once per chunk
+or per pass. Chunks simply read the cached column. `VoxelGenerator.column_cache_limit` bounds
+the cache (default 32768 columns, FIFO); `clear_column_cache()` resets it after live pass
+changes; world seed changes reset it automatically. `column_stats()` reports
+`cached_columns`, `column_cache_hits`, `column_cache_misses`.
+
+### Data-only profiles (`VoxelGenerationData`)
+
+A generation profile is JSON usable by `VoxelDataTerrainPass` (or any pass reading
+`context.column()`); it can live in the distributed pack or in a server-only mod folder and
+be reused for every new world generation:
+
+```json
+{
+  "format": 1,
+  "id": "erelia_overworld",
+  "name": "Erelia — Overworld",
+  "fields": {
+    "height": {"type": "noise2d", "noise": "perlin", "frequency": 0.011, "octaves": 3,
+               "gain": 0.5, "lacunarity": 2.0, "seed_salt": 101, "base": 8.0, "amplitude": 6.0},
+    "temperature": {"type": "noise2d", "noise": "simplex", "frequency": 0.004,
+                    "seed_salt": 41, "base": 0.5, "amplitude": 0.5},
+    "humidity": {"type": "noise2d", "noise": "perlin", "frequency": 0.006,
+                 "seed_salt": 73, "base": 0.5, "amplitude": 0.5}
+  },
+  "height_field": "height",
+  "min_height": 3,
+  "max_height": 40,
+  "min_y": -32,
+  "flat_regions": [
+    {"min_x": -20, "max_x": 22, "min_z": -24, "max_z": 38, "top": 10, "blend": 8}
+  ],
+  "rules": [
+    {"id": "desert", "when": {"temperature": [0.65, 1.0], "humidity": {"max": 0.35}},
+     "surface": "sand", "subsurface": "sand", "fill": "stone", "subsurface_depth": 2},
+    {"id": "highlands", "when": {"height_min": 24},
+     "surface": "moss_stone", "subsurface": "stone", "fill": "stone", "subsurface_depth": 1},
+    {"id": "meadow", "surface": "grass", "subsurface": "dirt", "fill": "stone",
+     "subsurface_depth": 2}
+  ]
+}
+```
+
+- `fields`: each field has `type: "noise2d"` (`noise`: `perlin` default, `simplex`,
+  `simplex_smooth`, `cellular`, `value`, `value_cubic`; `frequency`, `octaves`, `gain`,
+  `lacunarity`, `seed_salt`; output `base + noise * amplitude`) or `type: "constant"`
+  (`value`). Noise seed = world seed + `seed_salt`; values are deterministic.
+- `height_field`, `min_height`, `max_height`: height = `round(field)` clamped, then
+  `flat_regions` (`{min_x, max_x, min_z, max_z, top, blend?}`) flatten rectangles and blend
+  back to the noise height.
+- `min_y`: lowest Y filled by `VoxelDataTerrainPass` (default 0; supports negative worlds).
+- `rules`: ordered list; the first matching rule wins. `when` is a dictionary of field
+  conditions: `[min, max]`, `{min, max}`, or `<field>_min` / `<field>_max` shorthand. The
+  final rule without `when` (or `default_rule`) is the fallback. Rule `id` becomes the column
+  `biome_id`; `surface`, `subsurface` and `fill` are **voxel content ids** resolved through the
+  pass's `pack` / `voxel_map` (`VoxelGenerationData.voxel_map_from_pack(pack)`), so registry
+  ids can change without rewriting data profiles.
+- `VoxelGenerationData.load_file(path)` / `load_dict(data)` produce a reusable profile;
+  `validate_data`/`errors` report missing fields, bad height field, invalid conditions or
+  missing default rule. `VoxelDataTerrainPass` exposes `ensure_loaded()`, `generation_data`,
+  `data_path`, `data`, `pack`, `voxel_map`, `min_y`.
+
+`VoxelNoiseTerrainPass` remains available for simple code-configured height passes; it also
+publishes height + default layers through the column cache.
 
 ## Generation context API
 
@@ -91,26 +177,31 @@ Each pass receives a `VoxelGenerationContext`:
 | `fill_box(from,to,id[,turns,flip])` / `fill_world_box(from,to,...)` | Clamped box fill in local/world coordinates. |
 | `column_top(lx,lz)` | Highest non-empty local cell in a column (`-1` if empty). |
 | `voxel_count()`, `count_id(id)` | Buffer stats. |
-| `state: Dictionary` | Free-form per-chunk metadata shared between passes (biome id, surface height…). |
-| `height_at(world_x, world_z)` | Surface height (highest solid cell Y) from the last height-providing pass, or the world native profile fallback. Works without a world for standalone generation. |
-| `place_prefab(prefab, origin, turns, options)` | Places a prefab via the generator's `VoxelPrefabBuffer`; writes only cells belonging to this chunk. Options: `key` (cache key), `skip_existing`. Returns cells written. |
+| `state: Dictionary` | Free-form per-chunk metadata shared between passes. |
+| `column(world_x, world_z)` | Cached `VoxelGenerationColumn` (height, fields, data, state), computed once. |
+| `height_at(world_x, world_z)` | Surface height from the cached column (or legacy/world fallback). |
+| `place_prefab(prefab, origin, turns, options)` | Places a prefab via the generator's `VoxelPrefabBuffer`; writes only cells belonging to this chunk; registers markers once. Options: `key`, `skip_existing`. |
 | `unit2(x,z,salt)`, `unit3(x,y,z,salt)` | Deterministic uniform hashes in `[0,1]`. |
 | `value_noise2`, `fbm2`, `value_noise3`, `fbm3` | Deterministic value noise/FBM on world coordinates + salt. |
 | `local_to_world(lx,ly,lz)`, `is_inside`, `index`, `cell_count` | Coordinate helpers. |
 
 **Cross-chunk rule:** passes must be deterministic functions of world coordinates + seed so
-structures spanning chunk borders match on both sides. Use world coordinates with
-`unit2/unit3/value_noise/fbm`, a height-providing pass (`context.height_at`), or iterate
-anchors on a world grid like `VoxelPrefabScatterPass`.
+structures spanning chunk borders match on both sides. Use `context.column(x, z)`,
+world coordinates with `unit2/unit3/value_noise/fbm`, or iterate anchors on a world grid like
+`VoxelPrefabScatterPass`.
 
 ## Pass interface
 
-`VoxelGenerationPass` base fields: `pass_name`, `enabled`, `provides_height`.
-Override `apply(context)` (or `generate(context)` with `generator.prefer_generate_alias =
-true`). Passes that define terrain height set `provides_height = true` and override
-`sample_height(world_x, world_z, p_seed) -> int`; `context.height_at()` and
-`generator.sample_height()` then use the last enabled height-providing pass. `describe()`
-returns debug info (name/class + pass-specific fields).
+`VoxelGenerationPass` base fields: `pass_name`, `enabled`, `provides_height`,
+`provides_columns`. Override `apply(context)` (or `generate(context)` with
+`generator.prefer_generate_alias = true`).
+
+- **Height provider**: `provides_height = true` + `sample_height(world_x, world_z, seed)`.
+- **Column provider**: `provides_columns = true` + `populate_column(column, seed)`; the
+  generator calls it once when creating a cached column (in pipeline order). Typical uses:
+  fill `column.height`, `column.fields`, `column.data` (biome/rule/layer ids). A pass may both
+  provide columns and fill chunks (`VoxelDataTerrainPass`, `VoxelNoiseTerrainPass`).
+- `describe()` returns debug info (name/class + pass-specific fields).
 
 ## Generator API
 
@@ -118,67 +209,34 @@ returns debug info (name/class + pass-specific fields).
   `remove_pass(pass_or_name)`, `move_pass(from, to)`, `clear_passes()`, `get_pass(name)`,
   `get_pass_index(pass_or_name)`, `has_pass`, `count_passes`, `get_pass_names`,
   `set_pass_enabled(name, enabled)`.
-- `prefab_buffer: VoxelPrefabBuffer`, `clear_prefab_buffer()`, `stamp_prefab(context, ...)`.
-- `sample_height(world_x, world_z)` — effective height from the pipeline / world fallback.
+- **Columns**: `get_column(world_x, world_z)`, `sample_height(world_x, world_z)`,
+  `column_cache_limit`, `clear_column_cache()`, `column_stats()`.
+- **Prefabs**: `prefab_buffer`, `clear_prefab_buffer()`, `stamp_prefab(context, ...)`,
+  `get_generated_markers(tag = "")`, `clear_generated_markers()`; signal
+  `prefab_markers_generated(markers)`.
 - `generate_chunk(coord)` returns `{coord, size, seed, ids, orientations, hash, voxel_count,
   pass_timings, pass_count, generation_ms}` without needing an attached world (uses the
   generator's `chunk_size` / `seed` when no world is attached; worlds' values when attached).
-  `last_stats` also carries `prefab_stats`.
+  `last_stats` carries `prefab_stats` and `column_stats`.
 - `generate_chunk_with_context(coord)` returns a fresh context (tests/tools).
 - `attach(world)` / `detach()` / `is_attached()`; signals `chunk_generated(coord)`,
-  `passes_changed`; `generated_chunks`, `last_stats`, `total_generation_ms`.
-- `last_stats.pass_timings` lists `{name, ms}` per executed pass; `describe()` returns pass
-  names/classes + prefab-buffer stats for debug UIs.
-
-A custom pass:
-
-```gdscript
-class_name RoadPass
-extends VoxelGenerationPass
-
-func _init() -> void:
-    pass_name = "roads"
-
-func apply(ctx: VoxelGenerationContext) -> void:
-    for lz in range(ctx.size):
-        for lx in range(ctx.size):
-            var wx := ctx.origin.x + lx
-            var wz := ctx.origin.z + lz
-            if absf(float(wz) - 12.0 - sin(float(wx) * 0.05) * 8.0) < 1.5:
-                for ly in range(ctx.size):
-                    if ctx.get_voxel(lx, ly, lz) == 1:
-                        ctx.set_voxel(lx, ly, lz, 2)   # dirt road
-```
+  `passes_changed`, `prefab_markers_generated`; `generated_chunks`, `last_stats`,
+  `total_generation_ms`.
+- `describe()` returns pass names/classes + prefab buffer/column/marker stats for debug UIs.
 
 ## Built-in passes
 
 | Class / name | What it does | Key parameters |
 | --- | --- | --- |
-| `VoxelNoiseTerrainPass` (`height`) | 2D noise terrain (Perlin by default, any `FastNoiseLite` type) filling columns from Y=0 with surface/subsurface/fill layers; optional flattened rectangles with smooth blend; exposes the height field to later passes. | `noise_type`, `seed_salt`, `frequency`, `octaves`, `gain`, `lacunarity`, `base_height`, `amplitude`, `min_height`, `max_height`, `surface_id`, `subsurface_id`, `fill_id`, `subsurface_depth`, `flat_regions` |
+| `VoxelDataTerrainPass` (`data_terrain`) | Data-only terrain pass driven by `VoxelGenerationData`: column fields, height, flat regions, rule-selected surface/subsurface/fill layers, voxel-name resolution. Populates cached columns and fills chunks. | `generation_data`, `data_path`, `data`, `pack`, `voxel_map`, `min_y` |
+| `VoxelNoiseTerrainPass` (`height`) | Code-configured 2D noise terrain (Perlin by default) with layers + flat regions; publishes height/layers through the column cache. | `noise_type`, `seed_salt`, `frequency`, `octaves`, `gain`, `lacunarity`, `base_height`, `amplitude`, `min_height`, `max_height`, `surface_id`, `subsurface_id`, `fill_id`, `subsurface_depth`, `flat_regions` |
 | `VoxelBaseTerrainPass` (`base_terrain`) | Legacy native C++ terrain profile (`world.generate_chunk_volume`: noise octaves, layers, trees, plateau). | — (uses world seed/profile/chunk size) |
 | `VoxelEmptyChunkPass` (`empty_chunk`) | Resets ids/orientations to air for fully custom worlds. | — |
 | `VoxelCavesPass` (`caves`) | Carves deterministic 3D FBM caves below the local surface, keeping `surface_margin` top layers intact. | `threshold`, `frequency`, `min_y`, `max_y`, `surface_margin`, `octaves`, `gain`, `seed_salt`, `carve_ids` |
 | `VoxelOreVeinsPass` (`ore_veins`) | Replaces host voxels with ore where a 3D noise field exceeds threshold in a Y range. | `threshold`, `frequency`, `min_y`, `max_y`, `octaves`, `seed_salt`, `with_id`, `replace_ids` |
 | `VoxelReplacePass` (`replace`) | Generic id replacement/surface patch over a Y range, optionally on a deterministic fraction (`chance`). | `from_ids`, `to_id`, `min_y`, `max_y`, `chance`, `seed_salt`, `output_turns`, `output_flip` |
-| `VoxelPrefabPlacementPass` (`prefab_placement`) | Places an explicit list of data-only prefabs (blocks + markers) at fixed origins/turns, with optional `snap_to_surface` (uses `context.height_at`). Prefabs can be larger than a chunk. | `prefab_dir`, `placements` (`prefab_id`/`prefab_data`/`prefab_dir`, `origin`, `turns`, `snap_to_surface`, `surface_offset`, `skip_existing`) |
-| `VoxelPrefabScatterPass` (`prefab_scatter`) | Scatters a data-only prefab on a world-aligned grid (unbounded by default or limited by `region_min`/`region_max`), with exclusion zones, on the height-provider surface, seam-free across chunk borders. | `prefab_id`/`prefab_data`/`prefab_dir`, `region_min`/`region_max`, `exclusion_regions`, `spacing`, `chance`, `fixed_y` (`-1` = height surface + `surface_offset`), `surface_offset`, `base_turns`, `random_turns`, `skip_existing`, `seed_salt` |
-
-`VoxelWorld.generate_chunk_volume(coord)` exposes the native base volume
-(`{size, ids, orientations, hash, voxel_count}`) for tools/tests/custom passes.
-`debug_generate_chunk(coord)` returns the native hash/count summary. Generator packets use
-their own deterministic 64-hex SHA-256 (`hash`), while native volumes use the framework's
-16-hex FNV hash; compare volumes by ids/orientations across the two APIs.
-
-### Height pass details
-
-`VoxelNoiseTerrainPass` samples `FastNoiseLite.get_noise_2d(world_x, world_z)` with
-`seed = world_seed + seed_salt`, then:
-`height = clamp(round(base_height + noise * amplitude), min_height, max_height)`.
-`flat_regions` entries `{min_x, max_x, min_z, max_z, top, blend?}` replace the height inside
-the rectangle with `top`; outside, a blend distance (cells) smoothly interpolates back to the
-noise height. `sample_height(wx, wz, seed)` uses the same formula, so any chunk or later pass
-can query the exact terrain surface. Layers: `wy == height` → `surface_id`, next
-`subsurface_depth` cells → `subsurface_id`, below → `fill_id`.
+| `VoxelPrefabPlacementPass` (`prefab_placement`) | Places an explicit ordered list of data-only prefabs at fixed origins/turns (or `snap_to_surface`). Prefabs can be larger than a chunk; markers are registered once. | `prefab_dir`, `placements` (`prefab_id`/`prefab_data`/`prefab_dir`, `origin`, `turns`, `snap_to_surface`, `surface_offset`, `skip_existing`) |
+| `VoxelPrefabScatterPass` (`prefab_scatter`) | Scatters a single prefab or weighted `prefab_variants` on a world grid, with column filters (biome, surface, height, slope), exclusion zones, jitter and per-column memoized decisions. | `prefab_id`/`prefab_data`/`prefab_variants`/`prefab_dir`, `region_min`/`region_max`, `exclusion_regions`, `biome_ids`, `surface_ids`, `min_height`/`max_height`, `max_slope`, `jitter`, `spacing`, `chance`, `fixed_y` (`-1` = height surface + `surface_offset`), `base_turns`, `random_turns`, `skip_existing`, `seed_salt` |
 
 ### Prefab placement details
 
@@ -186,20 +244,43 @@ can query the exact terrain surface. Layers: `wy == height` → `surface_id`, ne
 (`prefab_data` inline, otherwise `prefab_id` loaded from `prefab_dir`), computes the origin
 (with `snap_to_surface` → `height_at(x,z) + 1 + surface_offset`), and calls
 `context.place_prefab(data, origin, turns, ...)`. Placements are evaluated for every chunk in
-the same order, so overlapping structures always resolve deterministically. Markers stay in
-the prefab JSON for gameplay/tools (`PrefabRuntime.build_prefab(data, origin, turns).markers`).
+the same order, so overlapping structures always resolve deterministically.
 
 ### Prefab scatter details
 
 - Anchors lie on the lattice `(gx * spacing, gz * spacing)`, filtered by
   `region_min <= anchor <= region_max`, skipped by `exclusion_regions` (`Rect2i` end-exclusive
-  or `{min_x,max_x,min_z,max_z}` inclusive dictionaries), and chosen by deterministic
-  `chance`/turn hashes (world seed + grid index + `seed_salt`).
-- The pass computes the prefab's rotated horizontal reach and, for every chunk, evaluates
-  every anchor whose bounds could intersect it. Blocks crossing a chunk boundary are therefore
-  generated identically by both chunks.
-- With `fixed_y < 0`, origin Y is `context.height_at(ax, az) + 1 + surface_offset` (first air
-  cell above the surface); with `fixed_y >= 0` it is used directly.
+  or `{min_x,max_x,min_z,max_z}` inclusive dictionaries), and evaluated through the cached
+  column at `(anchor.x, anchor.z)`.
+- **Per-column decision**: anchor validity, chance, weighted variant choice, turns and jitter
+  are computed once and stored in `column.state` under a configuration-aware key. Every chunk
+  covering that anchor reuses the same decision (no repeated hashing/field work).
+- **Filters**: `biome_ids` matches `column.biome_id()` (from data rules or custom column
+  passes); `surface_ids` matches `column.surface_id()`; `min_height`/`max_height` compare
+  `column.height`; `max_slope` rejects anchors whose neighbouring column heights vary more
+  than the threshold (per cell, `< 0` disables).
+- **Variants**: `prefab_variants = [{prefab_id|prefab_data, prefab_dir?, weight?}]` picks one
+  prefab per anchor from deterministic weighted hashing; the reach used for chunk coverage is
+  the maximum over all variants.
+- **Jitter**: deterministic horizontal offset in `[-jitter, jitter]` cells; origin height is
+  sampled at the jittered column.
+- With `fixed_y < 0`, origin Y is `context.height_at(px, pz) + 1 + surface_offset`; with
+  `fixed_y >= 0` it is used directly.
+- Each placement is registered in `VoxelPrefabBuffer` and its markers in the generator's
+  marker registry (once per placement key).
+
+### Generated markers
+
+`PrefabRuntime.build_prefab()` already returns world-space markers (`id`, `tag`, `text`,
+`position`, `cell`, ...). When a prefab is placed through `context.place_prefab()`:
+
+- the buffer keeps the markers with the placement (`get_placement_markers(key)`);
+- the generator records them once per new placement (`get_generated_markers(tag = "")`), adds
+  a `placement_key`, and emits `prefab_markers_generated(markers)`;
+- `clear_generated_markers()` drops the registry (called on `attach`).
+
+Markers stay **server-side** with the prefabs: the server/game layer uses them to spawn
+entities, chests, portals, NPCs or points of interest without parsing prefab JSON itself.
 
 ## Prefab buffer — prefabs larger than a chunk
 
@@ -212,10 +293,8 @@ world's chunk size, and cleared when the generator is attached or the chunk size
   otherwise prefab hash + origin + turns identify it). Repeated calls for the same anchor/key
   reuse the cached placement.
 - **Chunk buckets**: each placement's edits are grouped by the chunk they belong to. For a
-  normal placement, all overlapping buckets are built once (a room spanning 12 chunks gets 12
-  buckets). `apply_chunk(context, key, coord, {skip_existing})` writes only the bucket of the
-  current chunk — a chunk generated later or earlier always receives exactly its overlapping
-  cells, with the prefab's composed `turns`/`flip`.
+  normal placement, all overlapping buckets are built once. `apply_chunk(context, key, coord,
+  {skip_existing})` writes only the bucket of the current chunk.
 - **Spill / too large**: a placement touching more than `spill_chunk_threshold` chunks
   (default 64) or containing more than `spill_block_threshold` blocks (default 16384) is
   flagged `spilled`: its buckets are **not** prebuilt. They are built on demand for each
@@ -226,45 +305,79 @@ world's chunk size, and cleared when the generator is attached or the chunk size
   that chunk is requested; an evicted placement is re-registered on the next pass call.
   Empty chunks (conservative scatter reach) are not cached.
 - `stats()` reports `placements`, `cached_buckets`, `cached_cells`,
-  `multi_chunk_placements`, `overflow_chunks` (extra chunks beyond the first per multi-chunk
-  placement), `spilled_placements`, `registered_placements`, `bucket_hits`, `bucket_misses`,
-  `lazy_bucket_builds`, `cache_evictions`, `placement_evictions`, `cells_written`.
-- The buffer is a cache only: output always equals `build_prefab(prefab, origin, turns)`
-  clipped to the chunk, independent of chunk generation order.
+  `multi_chunk_placements`, `overflow_chunks`, `spilled_placements`, `registered_placements`,
+  `bucket_hits`, `bucket_misses`, `lazy_bucket_builds`, `cache_evictions`,
+  `placement_evictions`, `cells_written`; `get_placement(key)` / `get_placement_markers(key)`
+  inspect a resident placement.
+
+## Distribution: player pack vs server-only `mods/`
+
+- **Pack** (`starter_pack/` seeded to `user://pack`): data-only content distributed to players
+  and hashed into the multiplayer handshake/saves — shapes, voxels, parts, models,
+  animations, visual entities, client-visible custom content.
+- **`mods/`** (repository `mods/`, e.g. `mods/<game>/prefabs/` and
+  `mods/<game>/generation/`): **server-only** resources loaded only by the authoritative
+  host/dedicated process — prefabs, generation data profiles, server gameplay data. They are
+  **not** included in the pack hash and never need to be propagated to clients. The example
+  loads `mods/mini_minecraft/prefabs/*.json` and
+  `mods/mini_minecraft/generation/mini_meadow.json`.
 
 ## Demo pipeline (`examples/mini_minecraft/mini_world_generator.gd`)
 
-`MiniVoxelWorldGenerator` is only configuration + data; it uses the generic passes above:
+`MiniVoxelWorldGenerator` is only configuration + data:
 
-1. `height` — `VoxelNoiseTerrainPass` with Perlin noise (seed salt `101`, frequency `0.011`,
-   3 octaves, base `8`, amplitude `6`, Y `3..22`), layers grass/dirt/stone (depth 2), and a
-   flat spawn plateau (`x[-18..20], z[-22..36], top 10, blend 8`).
-2. `spawn_prefabs` — `VoxelPrefabPlacementPass` loading `examples/mini_minecraft/prefabs/`:
-   `spawn_room.json` (spawn room + markers `spawn`) and `physics_course.json` (collision /
-   movement course), both at world origin around the spawn plateau.
-3. `trees` — `VoxelPrefabScatterPass` scattering the data-only `tree_oak.json` prefab
-   (spacing 9, chance 0.55, salt 1101), height surface placement, excluding the spawn clearing.
-4. `rocks` — `VoxelPrefabScatterPass` scattering the data-only `rock.json` prefab
-   (spacing 11, chance 0.32, salt 2202), same exclusion.
+1. `height` — `VoxelDataTerrainPass` loading
+   `mods/mini_minecraft/generation/mini_meadow.json` (Perlin height field, seed salt 101,
+   frequency 0.011, 3 octaves, base 8, amplitude 6, Y 3..22; grass/dirt/stone rule; flat spawn
+   plateau `x[-18..20], z[-22..36], top 10, blend 8`). Voxel names resolve via the current
+   content pack.
+2. `spawn_prefabs` — `VoxelPrefabPlacementPass` loading `mods/mini_minecraft/prefabs/`:
+   `spawn_room.json` (with a `spawn` marker) and `physics_course.json`, both at world origin.
+3. `trees` — `VoxelPrefabScatterPass` scattering `tree_oak.json` (spacing 9, chance 0.55,
+   salt 1101), height surface placement, spawn clearing excluded.
+4. `rocks` — `VoxelPrefabScatterPass` scattering `rock.json` (spacing 11, chance 0.32,
+   salt 2202), same exclusion.
 
 `predefined_room.gd` / `physics_course.gd` are thin helpers around those JSON prefabs
-(layout constants, required chunks, direct apply for tests/tools). The server no longer applies
-room/course edits: they are baked into chunks by `spawn_prefabs`, so the save journal contains
-only player edits.
+(layout constants, required chunks, direct apply for tests/tools). Spawn room/course, trees and
+rocks are baked into chunks; the save journal contains only player edits. The `spawn` marker is
+available through `generator.get_generated_markers("spawn")`.
+
+## Negative-Y chunks
+
+`VoxelWorld` streams and meshes chunks with negative Y coordinates like any other chunk
+(`_recompute_streaming` no longer skips `world_y < 0`). Generator contexts, prefab buckets,
+edits/journal and saves use floor-division chunk coordinates and work with negative Y.
+`VoxelDataTerrainPass` fills from its `min_y` (JSON or pass property) up to the column height,
+so negative terrain layers can be generated by data profiles; `VoxelNoiseTerrainPass` still
+fills from Y=0 unless a custom column pass writes below.
+
+## Translucent voxels (water, glass)
+
+Voxel definitions accept `"translucent": true` (pack voxel JSON; `VoxelDefinition.translucent`
+in C++/GDScript). The mesher emits translucent cells into a separate `MeshArrays.translucent_vertices`
+surface and `VoxelWorld` renders it with a translucent material (`TRANSPARENCY_ALPHA`,
+double-sided). Occlusion rules:
+
+- translucent neighbours (glass/water) do **not** hide opaque faces behind them;
+- opaque neighbours still hide/clip touching translucent faces;
+- adjacent translucent cells (same layer) cull their shared face like opaque cells.
+
+See [VOXELS_AND_MODELS.md](VOXELS_AND_MODELS.md#2b-translucent-voxels-water-glass).
 
 ## Tests and limitations
 
-`tests/generator_test.gd` (69 checks) covers context buffers/hashes/noise, pass ordering and
+`tests/generator_test.gd` (91 checks) covers context buffers/hashes/noise, pass ordering and
 management, callable/alias passes, native base fidelity, caves/ores/replace passes, cross-chunk
 prefab scatter, the prefab buffer (multi-chunk buckets, cache hits, `skip_existing`, spill/lazy
-buckets, eviction boundaries, placement eviction), `VoxelPrefabPlacementPass`, the Perlin
-`VoxelNoiseTerrainPass` (layers, flat regions, seam consistency, height provider), scatter on
-the height provider + exclusion zones, attached world streaming, edit compatibility and the
-demo pipeline (prefab room/course in spawn chunks, prefab trees/rocks outside spawn, buffer
-stats).
+buckets, eviction boundaries, placement eviction), `VoxelPrefabPlacementPass`, Perlin
+`VoxelNoiseTerrainPass`, column cache hits/eviction, `VoxelGenerationData` validation/rule
+selection/file loading, `VoxelDataTerrainPass` layers/flat regions, scatter filters, weighted
+variants, jitter and generated markers, negative-Y generation/streaming, attached world
+streaming and the demo pipeline.
 
-Current limits: passes execute synchronously on the main thread in GDScript (a 16³ chunk with
-the height pass + prefabs runs in a few ms); a native C++ pass ABI and off-thread GDScript
-passes are future work. Generator descriptors are not yet serialized into saves: reload saved
-worlds with the same generator/pipeline code (the example rebuilds `MiniVoxelWorldGenerator`
-deterministically in every server process).
+Current limits: passes execute synchronously on the main thread in GDScript; a native
+multithreaded pass ABI is the next framework milestone. One `VoxelWorld`/generator pair is
+attached per `VoxelServer` (multi-world/dimension routing is planned next); generator
+descriptors are not yet serialized into saves: reload saved worlds with the same pipeline and
+`mods/` generation data.

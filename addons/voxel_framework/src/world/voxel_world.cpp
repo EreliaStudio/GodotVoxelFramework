@@ -949,11 +949,13 @@ namespace vx
 		_last_mesh_stats = MeshStats{};
 		_total_mesh_stats = MeshStats{};
 		_material = default_shape_material();
+		_translucent_material = default_shape_material();
 		if (_registry.is_valid())
 		{
 			MeshSpec spec = _registry->make_mesh_spec();
 			_worker_spec = std::make_shared<MeshSpec>(std::move(spec));
 			_material = _registry->make_material();
+			_translucent_material = _registry->make_material(true);
 		}
 		else
 		{
@@ -1170,10 +1172,6 @@ namespace vx
 			for (int dy = -vertical; dy <= vertical; ++dy)
 			{
 				const int world_y = observer.center.y + dy;
-				if (world_y < 0)
-				{
-					continue;
-				}
 				for (int dz = -horizontal; dz <= horizontal; ++dz)
 				{
 					for (int dx = -horizontal; dx <= horizontal; ++dx)
@@ -1465,6 +1463,11 @@ namespace vx
 			chunk.mesh->queue_free();
 			chunk.mesh = nullptr;
 		}
+		if (chunk.mesh_translucent != nullptr)
+		{
+			chunk.mesh_translucent->queue_free();
+			chunk.mesh_translucent = nullptr;
+		}
 		if (chunk.body != nullptr)
 		{
 			chunk.body->queue_free();
@@ -1472,6 +1475,7 @@ namespace vx
 			chunk.collision = nullptr;
 		}
 		chunk.triangles = 0;
+		chunk.translucent_triangles = 0;
 		chunk.vertices = 0;
 	}
 
@@ -1483,6 +1487,11 @@ namespace vx
 			chunk.mesh->queue_free();
 			chunk.mesh = nullptr;
 		}
+		if (chunk.mesh_translucent != nullptr)
+		{
+			chunk.mesh_translucent->queue_free();
+			chunk.mesh_translucent = nullptr;
+		}
 		if (chunk.body != nullptr)
 		{
 			chunk.body->queue_free();
@@ -1490,8 +1499,9 @@ namespace vx
 			chunk.collision = nullptr;
 		}
 		chunk.triangles = 0;
+		chunk.translucent_triangles = 0;
 		chunk.vertices = 0;
-		if (arrays.vertices.empty())
+		if (arrays.empty())
 		{
 			return;
 		}
@@ -1499,14 +1509,27 @@ namespace vx
 			static_cast<float>(coord.x * _chunk_size) * _voxel_size,
 			static_cast<float>(coord.y * _chunk_size) * _voxel_size,
 			static_cast<float>(coord.z * _chunk_size) * _voxel_size);
-		godot::MeshInstance3D *mesh_instance = memnew(godot::MeshInstance3D);
-		mesh_instance->set_name("Chunk");
-		mesh_instance->set_mesh(mesh_from_arrays(arrays, _material));
-		mesh_instance->set_position(origin);
-		add_child(mesh_instance);
-		chunk.mesh = mesh_instance;
-		chunk.triangles = arrays.triangle_count();
-		chunk.vertices = static_cast<int>(arrays.vertices.size());
+		if (!arrays.vertices.empty())
+		{
+			godot::MeshInstance3D *mesh_instance = memnew(godot::MeshInstance3D);
+			mesh_instance->set_name("Chunk");
+			mesh_instance->set_mesh(mesh_from_arrays(arrays, _material, false));
+			mesh_instance->set_position(origin);
+			add_child(mesh_instance);
+			chunk.mesh = mesh_instance;
+		}
+		if (!arrays.translucent_vertices.empty())
+		{
+			godot::MeshInstance3D *translucent_instance = memnew(godot::MeshInstance3D);
+			translucent_instance->set_name("ChunkTranslucent");
+			translucent_instance->set_mesh(mesh_from_arrays(arrays, _translucent_material, true));
+			translucent_instance->set_position(origin);
+			add_child(translucent_instance);
+			chunk.mesh_translucent = translucent_instance;
+		}
+		chunk.triangles = arrays.total_triangle_count();
+		chunk.translucent_triangles = arrays.translucent_triangle_count();
+		chunk.vertices = static_cast<int>(arrays.vertices.size() + arrays.translucent_vertices.size());
 		_loaded_triangles += chunk.triangles;
 		if (_collision_enabled)
 		{
@@ -2264,10 +2287,12 @@ namespace vx
 		{
 			const LoadedChunk &chunk = it->second;
 			info["triangles"] = chunk.triangles;
+			info["translucent_triangles"] = chunk.translucent_triangles;
 			info["vertices"] = chunk.vertices;
 			info["volume_version"] = static_cast<int64_t>(chunk.volume_version);
 			info["mesh_version"] = static_cast<int64_t>(chunk.mesh_version);
-			info["has_mesh"] = chunk.mesh != nullptr;
+			info["has_mesh"] = chunk.mesh != nullptr || chunk.mesh_translucent != nullptr;
+			info["has_translucent_mesh"] = chunk.mesh_translucent != nullptr;
 			info["has_collision"] = chunk.body != nullptr;
 		}
 		return info;

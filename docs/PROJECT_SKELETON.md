@@ -18,8 +18,8 @@ build next.
 | --- | --- |
 | `addons/voxel_framework/` | Generic native voxel framework (C++ GDExtension + GDScript runtime): content packs, shapes/voxels/models/animations, generic visual entity catalogue (`runtime/visual/`: entity type, Studio page, `VoxelVisualEntity`, preview), occlusion mesher, streaming `VoxelWorld`, pass generator, ENet server/client/launcher, save store, prefab runtime/editor, Voxel Studio, creator pages. Nothing here imports example files. Visual effects are not included for now (design notes in [VISUAL_CONTENT.md](VISUAL_CONTENT.md)). |
 | `examples/mini_minecraft/main.gd`, `examples/mini_minecraft/main.tscn` | Example game entry scene: main menu, session modes, player, HUD, proxies, pause menu, save requests, Studio wiring. Copy/replace it for your game. |
-| `examples/mini_minecraft/mini_world_generator.gd` | Example pass pipeline: Perlin/noise height pass + spawn prefab placement + tree/rock prefab scatter. Replace with your own `VoxelGenerator` subclass/configuration or use `terrain_profile`. |
-| `examples/mini_minecraft/prefabs/` | Data-only example prefabs: `spawn_room.json` (with `spawn` marker), `physics_course.json`, `tree_oak.json`, `rock.json`; loaded by the generator passes. |
+| `examples/mini_minecraft/mini_world_generator.gd` | Example pass pipeline: data-only Perlin height profile + spawn prefab placement + tree/rock prefab scatter. Replace with your own `VoxelGenerator` configuration or use `terrain_profile`. |
+| `mods/` | **Server-only** data/resources (never distributed to players, not in pack hash): `mods/mini_minecraft/prefabs/` (`spawn_room.json` with `spawn` marker, `physics_course.json`, `tree_oak.json`, `rock.json`) and `mods/mini_minecraft/generation/mini_meadow.json` generation profile. |
 | `examples/mini_minecraft/mini_game_content.gd` | Example custom content type (`biome`) and custom creator page (`Biomes`) installed in Studio. |
 | `examples/mini_minecraft/mini_game_visuals.gd` | Example visual seeds using the framework entity catalogue: pure entities `golem_sentinel` and `statue_guardian` (shared models + animation roles, no effects). |
 | `examples/mini_minecraft/player.gd`, `predefined_room.gd`, `physics_course.gd` | Demo FPS/TPS controller and prefab constants/direct-apply helpers. |
@@ -146,12 +146,14 @@ stay identical on both sides.
 
 ## What is generic vs game layer
 
-- **Generic addon**: packs/hash, generation passes + `VoxelPrefabBuffer` (prefabs larger than a
-  chunk), base terrain, streaming per observer, authoritative server/client transport, edit
-  journal, save store, prefab runtime/editor,
+- **Generic addon**: packs/hash, generation passes + column cache + data-only generation
+  profiles (`VoxelGenerationData`/`VoxelDataTerrainPass`) + `VoxelPrefabBuffer` (prefabs larger
+  than a chunk) + generated markers, translucent voxels, negative-Y chunks, base terrain,
+  streaming per observer, authoritative server/client transport, edit journal, save store,
+  prefab runtime/editor,
   generic visual entity catalogue (`VoxelVisualKit`, `VoxelVisualEntity`, `VoxelVisualPreview`),
   occlusion mesher, shared model/material cache, Studio and custom creator pages.
-- **Game layer**: main menu layout, prefab JSON content (spawn room, course, trees, rocks),
+- **Game layer**: main menu layout, server-only prefab/generation JSON content in `mods/`,
   which passes/prefabs are configured, player controller, which visual entities are seeded,
   gameplay events, save metadata (e.g. `structure_built`), proxies' look. Visual effects will return later as an explicit,
   non-pre-attached system (see design notes).

@@ -78,6 +78,7 @@ namespace vx
 		godot::Ref<VoxelShape> _shape;
 		godot::Dictionary _slot_sprites;
 		godot::Color _fallback_color{0.72f, 0.78f, 0.88f, 1.0f};
+		bool _translucent = false;
 
 	protected:
 		static void _bind_methods();
@@ -93,6 +94,8 @@ namespace vx
 		[[nodiscard]] godot::Dictionary get_slot_sprites() const;
 		void set_fallback_color(const godot::Color &color);
 		[[nodiscard]] godot::Color get_fallback_color() const;
+		void set_translucent(bool translucent);
+		[[nodiscard]] bool get_translucent() const;
 	};
 
 	class VoxelRegistry : public godot::Resource
@@ -121,7 +124,7 @@ namespace vx
 		[[nodiscard]] godot::Array validate() const;
 
 		[[nodiscard]] MeshSpec make_mesh_spec() const;
-		[[nodiscard]] godot::Ref<godot::StandardMaterial3D> make_material() const;
+		[[nodiscard]] godot::Ref<godot::StandardMaterial3D> make_material(bool translucent = false) const;
 		[[nodiscard]] godot::Ref<godot::ArrayMesh> build_definition_mesh(const godot::Ref<VoxelDefinition> &definition, int orientation = 0) const;
 		// Builds a volume from {size: Vector3i, ids: PackedInt32Array, orientations: PackedByteArray}
 		// with optional neighbour volumes {"px","nx","py","ny","pz","nz"} and returns the
@@ -129,7 +132,7 @@ namespace vx
 		[[nodiscard]] godot::Dictionary debug_mesh_volume(const godot::Dictionary &volume_data, const godot::Dictionary &neighbour_volumes = godot::Dictionary()) const;
 	};
 
-	[[nodiscard]] godot::Ref<godot::ArrayMesh> mesh_from_arrays(const MeshArrays &arrays, const godot::Ref<godot::Material> &material);
+	[[nodiscard]] godot::Ref<godot::ArrayMesh> mesh_from_arrays(const MeshArrays &arrays, const godot::Ref<godot::Material> &material, bool translucent = false);
 	[[nodiscard]] godot::Ref<godot::ConcavePolygonShape3D> collision_from_arrays(const MeshArrays &arrays);
 	[[nodiscard]] godot::Ref<godot::StandardMaterial3D> default_shape_material();
 	[[nodiscard]] MeshSpec make_default_mesh_spec();

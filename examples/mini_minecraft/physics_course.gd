@@ -1,10 +1,10 @@
 class_name PhysicsCourse
 extends RefCounted
 ## Walkable physics course east of the spawn room, stored as a data-only prefab
-## (`examples/mini_minecraft/prefabs/physics_course.json`). Placed by the generator next to
+## (`mods/mini_minecraft/prefabs/physics_course.json`). Placed by the generator next to
 ## the spawn room prefab; this class keeps bounds/constants and a direct-apply helper.
 
-const PREFAB_PATH := "res://examples/mini_minecraft/prefabs/physics_course.json"
+const PREFAB_PATH := "res://mods/mini_minecraft/prefabs/physics_course.json"
 const CHUNK_SIZE := 16
 const PLATEAU_TOP_CELL := 10
 const FLOOR_TOP := 11.0

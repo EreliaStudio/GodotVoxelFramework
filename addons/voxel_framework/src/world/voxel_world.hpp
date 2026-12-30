@@ -167,9 +167,11 @@ namespace vx
 			std::uint64_t volume_version = 0;
 			std::uint64_t mesh_version = 0;
 			godot::MeshInstance3D *mesh = nullptr;
+			godot::MeshInstance3D *mesh_translucent = nullptr;
 			godot::StaticBody3D *body = nullptr;
 			godot::CollisionShape3D *collision = nullptr;
 			int triangles = 0;
+			int translucent_triangles = 0;
 			int vertices = 0;
 		};
 
@@ -219,6 +221,7 @@ namespace vx
 		// Main-thread world state.
 		std::unique_ptr<Mesher> _main_mesher;
 		godot::Ref<godot::StandardMaterial3D> _material;
+		godot::Ref<godot::StandardMaterial3D> _translucent_material;
 		std::map<ChunkCoord, LoadedChunk> _chunks;
 		std::uint64_t _next_version = 0;
 

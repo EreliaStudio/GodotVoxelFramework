@@ -1,41 +1,38 @@
 class_name MiniVoxelWorldGenerator
 extends VoxelGenerator
 ## Mini Minecraft pass pipeline built only from the generic framework generator:
-##   1. height          — Perlin (FastNoiseLite) height field + layered terrain and a flat
-##                        spawn plateau (`flat_regions`); exposes `height_at()` to later passes.
-##   2. spawn_prefabs   — explicit placement of the data-only spawn room + physics course
-##                        prefabs near spawn (`examples/mini_minecraft/prefabs/*.json`).
+##   1. height          — data-only generation profile loaded from the server mods folder
+##                        (`mods/mini_minecraft/generation/mini_meadow.json`): Perlin height
+##                        field + grass/dirt/stone layers + flat spawn plateau, sampled once
+##                        per column through `VoxelDataTerrainPass`.
+##   2. spawn_prefabs   — explicit placement of the server-only data prefabs (spawn room +
+##                        physics course) near spawn.
 ##   3. trees           — data-only oak tree prefab scattered on a deterministic world grid.
 ##   4. rocks           — data-only boulder prefab scattered on a deterministic world grid.
-## All passes use the generic `VoxelGenerator` / `VoxelPrefabBuffer`: prefabs larger than a
-## chunk are split into per-chunk buckets, and trees/rocks/structures agree across chunk borders.
+## Prefabs and generation data live in `res://mods/` (server-only, never sent to clients);
+## the distributed content pack only carries shapes/voxels/models/animations/entities.
 
-const PREFAB_DIR := "res://examples/mini_minecraft/prefabs"
-const SPAWN_PLATEAU := {"min_x": -18, "max_x": 20, "min_z": -22, "max_z": 36, "top": 10, "blend": 8}
+const MODS_DIR := "res://mods/mini_minecraft"
+const PREFAB_DIR := "res://mods/mini_minecraft/prefabs"
+const GENERATION_PATH := "res://mods/mini_minecraft/generation/mini_meadow.json"
 const SPAWN_CLEARING := {"min_x": -20, "max_x": 22, "min_z": -24, "max_z": 38}
 
+var _voxel_pack: VoxelContentPack
 
-func _init() -> void:
+
+func _init(p_pack: VoxelContentPack = null) -> void:
+	_voxel_pack = p_pack
+	if _voxel_pack == null:
+		_voxel_pack = VoxelContentPack.new()
+		_voxel_pack.load_dir(ProjectSettings.globalize_path("res://starter_pack"))
 	_build_pipeline()
 
 
-static func create_height_pass() -> VoxelNoiseTerrainPass:
-	var height := VoxelNoiseTerrainPass.new("height")
-	height.noise_type = FastNoiseLite.TYPE_PERLIN
-	height.seed_salt = 101
-	height.frequency = 0.011
-	height.octaves = 3
-	height.gain = 0.5
-	height.lacunarity = 2.0
-	height.base_height = 8.0
-	height.amplitude = 6.0
-	height.min_height = 3
-	height.max_height = 22
-	height.surface_id = 3
-	height.subsurface_id = 2
-	height.fill_id = 1
-	height.subsurface_depth = 2
-	height.flat_regions = [SPAWN_PLATEAU.duplicate(true)]
+static func create_height_pass(p_pack: VoxelContentPack = null) -> VoxelDataTerrainPass:
+	var height := VoxelDataTerrainPass.new("height")
+	height.data_path = GENERATION_PATH
+	height.pack = p_pack
+	height.ensure_loaded()
 	return height
 
 
@@ -50,7 +47,7 @@ static func create_spawn_prefabs_pass() -> VoxelPrefabPlacementPass:
 
 
 func _build_pipeline() -> void:
-	add_pass(create_height_pass())
+	add_pass(create_height_pass(_voxel_pack))
 	add_pass(create_spawn_prefabs_pass())
 	var trees := VoxelPrefabScatterPass.new("trees")
 	trees.prefab_id = "tree_oak"

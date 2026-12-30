@@ -88,6 +88,7 @@ func place(prefab: Dictionary, origin: Vector3i = Vector3i.ZERO, turns: int = 0,
 	var normalized_turns := posmod(turns, 4)
 	var built := PrefabRuntime.build_prefab(prefab, origin, normalized_turns)
 	var edits: Array = built.get("edits", [])
+	var markers: Array = built.get("markers", [])
 	var touched: Dictionary = {}
 	for edit_variant in edits:
 		var edit: Dictionary = edit_variant
@@ -99,6 +100,7 @@ func place(prefab: Dictionary, origin: Vector3i = Vector3i.ZERO, turns: int = 0,
 		"origin": origin,
 		"turns": normalized_turns,
 		"edits": edits,
+		"markers": markers,
 		"blocks": edits.size(),
 		"chunk_coords": touched.keys(),
 		"spilled": spilled,
@@ -235,9 +237,19 @@ func get_placement(placement_key: String) -> Dictionary:
 		"origin": record.get("origin", Vector3i.ZERO),
 		"turns": int(record.get("turns", 0)),
 		"blocks": int(record.get("blocks", 0)),
+		"markers": (record.get("markers", []) as Array).size(),
 		"chunk_coords": (record.get("chunk_coords", []) as Array).duplicate(),
 		"spilled": bool(record.get("spilled", false)),
 	}
+
+
+## World-space markers (rotated + translated by the placement origin) for a registered
+## placement; empty array when the prefab has no markers or the placement was evicted.
+func get_placement_markers(placement_key: String) -> Array:
+	if not _placements.has(placement_key):
+		return []
+	var record: Dictionary = _placements[placement_key]
+	return (record.get("markers", []) as Array).duplicate(true)
 
 
 func has_placement(placement_key: String) -> bool:

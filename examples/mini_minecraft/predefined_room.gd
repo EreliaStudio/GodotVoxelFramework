@@ -1,10 +1,10 @@
 class_name PredefinedRoom
 extends RefCounted
-## Spawn room stored as a data-only prefab (`examples/mini_minecraft/prefabs/spawn_room.json`).
+## Spawn room stored as a data-only prefab (`mods/mini_minecraft/prefabs/spawn_room.json`).
 ## `MiniVoxelWorldGenerator` places it near spawn through `VoxelPrefabPlacementPass`; this
 ## class keeps the layout constants/chunk bounds and a direct-apply helper for tests/tools.
 
-const PREFAB_PATH := "res://examples/mini_minecraft/prefabs/spawn_room.json"
+const PREFAB_PATH := "res://mods/mini_minecraft/prefabs/spawn_room.json"
 const CHUNK_SIZE := 16
 const PLATEAU_TOP_CELL := 10
 const HALL_FLOOR_TOP := 11.0

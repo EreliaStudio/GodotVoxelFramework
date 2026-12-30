@@ -814,6 +814,7 @@ func build_registry() -> VoxelRegistry:
 		definition.set_display_name(str(def.get("name", id)))
 		definition.set_shape(shape)
 		definition.set_fallback_color(color_of(def.get("fallback_color", [0.7, 0.76, 0.86, 1.0])))
+		definition.set_translucent(bool(def.get("translucent", false)))
 		var sprites: Dictionary = {}
 		var raw_sprites: Dictionary = def.get("slot_sprites", {})
 		for slot in raw_sprites:

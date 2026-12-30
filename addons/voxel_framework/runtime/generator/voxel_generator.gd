@@ -11,6 +11,9 @@ extends RefCounted
 
 signal chunk_generated(coord: Vector3i)
 signal passes_changed
+## Emitted once per newly registered prefab placement that carries markers (server-side
+## marker registry: spawns, chests, NPC points, portals, ...).
+signal prefab_markers_generated(markers: Array)
 
 var passes: Array[VoxelGenerationPass] = []
 var world: VoxelWorld
@@ -24,8 +27,17 @@ var total_generation_ms: float = 0.0
 ## Shared prefab placement cache: passes call `context.place_prefab()`; placements larger
 ## than a chunk are split into chunk buckets and very large ones are spilled/lazy-cached.
 var prefab_buffer: VoxelPrefabBuffer = VoxelPrefabBuffer.new()
+## Maximum number of cached world columns (FIFO eviction; recomputed deterministically).
+var column_cache_limit: int = 32768
 
 var _attached: bool = false
+var _columns: Dictionary = {}
+var _column_order: Array = []
+var _column_seed: int = -2147483648
+var _column_cache_hits: int = 0
+var _column_cache_misses: int = 0
+var _generated_markers: Array = []
+var _marker_keys: Dictionary = {}
 
 
 func add_pass(generation_pass: VoxelGenerationPass, at: int = -1) -> VoxelGenerationPass:
@@ -35,6 +47,7 @@ func add_pass(generation_pass: VoxelGenerationPass, at: int = -1) -> VoxelGenera
 		passes.append(generation_pass)
 	else:
 		passes.insert(at, generation_pass)
+	clear_column_cache()
 	passes_changed.emit()
 	return generation_pass
 
@@ -50,6 +63,7 @@ func remove_pass(pass_or_name) -> bool:
 	if index < 0:
 		return false
 	passes.remove_at(index)
+	clear_column_cache()
 	passes_changed.emit()
 	return true
 
@@ -79,12 +93,14 @@ func move_pass(from: int, to: int) -> bool:
 	var generation_pass := passes[from]
 	passes.remove_at(from)
 	passes.insert(to, generation_pass)
+	clear_column_cache()
 	passes_changed.emit()
 	return true
 
 
 func clear_passes() -> void:
 	passes.clear()
+	clear_column_cache()
 	passes_changed.emit()
 
 
@@ -92,14 +108,69 @@ func clear_prefab_buffer() -> void:
 	prefab_buffer.clear()
 
 
+## Clears cached columns (height, fields, biome/rule data, pass decisions). Call this after
+## mutating pass parameters on a live generator; attached/seed changes clear it automatically.
+func clear_column_cache() -> void:
+	_columns.clear()
+	_column_order.clear()
+	_column_seed = -2147483648
+	_column_cache_hits = 0
+	_column_cache_misses = 0
+
+
+func clear_generated_markers() -> void:
+	_generated_markers.clear()
+	_marker_keys.clear()
+
+
+func column_stats() -> Dictionary:
+	return {
+		"cached_columns": _columns.size(),
+		"column_cache_hits": _column_cache_hits,
+		"column_cache_misses": _column_cache_misses,
+		"column_cache_limit": column_cache_limit,
+	}
+
+
+func _ensure_column_seed() -> void:
+	var effective_seed := _effective_seed()
+	if effective_seed != _column_seed:
+		_column_seed = effective_seed
+		_columns.clear()
+		_column_order.clear()
+
+
+## Returns the cached column for a world (x, z), computing it once on first access. Enabled
+## passes with `provides_columns` populate it in pipeline order; if no pass set a height, the
+## last `provides_height` pass (or the world native terrain profile) provides the fallback.
+func get_column(world_x: int, world_z: int) -> VoxelGenerationColumn:
+	_ensure_column_seed()
+	var key := Vector2i(world_x, world_z)
+	if _columns.has(key):
+		_column_cache_hits += 1
+		return _columns[key]
+	_column_cache_misses += 1
+	var column := VoxelGenerationColumn.new(world_x, world_z, _column_seed)
+	for generation_pass in passes:
+		if generation_pass == null or not generation_pass.enabled or not generation_pass.provides_columns:
+			continue
+		generation_pass.populate_column(column, _column_seed)
+	if not column.has_height:
+		column.height = _sample_height_legacy(world_x, world_z, _column_seed)
+		column.has_height = true
+	_columns[key] = column
+	_column_order.append(key)
+	while _columns.size() > maxi(1, column_cache_limit) and not _column_order.is_empty():
+		var oldest = _column_order.pop_front()
+		_columns.erase(oldest)
+	return column
+
+
 func count_passes() -> int:
 	return passes.size()
 
 
-## Highest terrain surface from the last enabled pass that provides height, falling back to
-## the attached world's native terrain profile. Used by `VoxelGenerationContext.height_at()`.
-func sample_height(world_x: int, world_z: int) -> int:
-	var effective_seed := _effective_seed()
+func _sample_height_legacy(world_x: int, world_z: int, effective_seed: int) -> int:
 	for i in range(passes.size() - 1, -1, -1):
 		var generation_pass := passes[i]
 		if generation_pass != null and generation_pass.enabled and generation_pass.provides_height:
@@ -107,6 +178,12 @@ func sample_height(world_x: int, world_z: int) -> int:
 	if world != null:
 		return world.get_terrain_height_at(world_x, world_z)
 	return 0
+
+
+## Highest terrain surface from the cached column (computed once per column, shared by all
+## passes/chunks), with legacy `sample_height` pass / native world fallback.
+func sample_height(world_x: int, world_z: int) -> int:
+	return get_column(world_x, world_z).height
 
 
 ## Registers a prefab placement in the shared buffer and applies its bucket for `context`'s
@@ -120,7 +197,28 @@ func stamp_prefab(context: VoxelGenerationContext, prefab: Dictionary, origin: V
 	var key := prefab_buffer.place(prefab, origin, turns, options)
 	if key == "":
 		return 0
+	if not _marker_keys.has(key):
+		_marker_keys[key] = true
+		var markers := prefab_buffer.get_placement_markers(key)
+		if not markers.is_empty():
+			for marker_variant in markers:
+				if marker_variant is Dictionary:
+					var marker: Dictionary = (marker_variant as Dictionary).duplicate(true)
+					marker["placement_key"] = key
+					_generated_markers.append(marker)
+			prefab_markers_generated.emit(markers.duplicate(true))
 	return prefab_buffer.apply_chunk(context, key, context.coord, options)
+
+
+## Server-side prefab markers registered by generation (all markers, or only `tag`).
+func get_generated_markers(tag: String = "") -> Array:
+	if tag == "":
+		return _generated_markers.duplicate(true)
+	var result: Array = []
+	for marker_variant in _generated_markers:
+		if marker_variant is Dictionary and str((marker_variant as Dictionary).get("tag", "")) == tag:
+			result.append((marker_variant as Dictionary).duplicate(true))
+	return result
 
 
 func get_pass_names() -> Array:
@@ -135,6 +233,7 @@ func set_pass_enabled(pass_name: String, enabled: bool) -> bool:
 	if generation_pass == null:
 		return false
 	generation_pass.enabled = enabled
+	clear_column_cache()
 	passes_changed.emit()
 	return true
 
@@ -155,6 +254,7 @@ func _effective_seed() -> int:
 ## voxel_count, pass_timings, pass_count}`. Does not require an attached world.
 func generate_chunk(coord: Vector3i) -> Dictionary:
 	var size := maxi(8, _effective_chunk_size())
+	_ensure_column_seed()
 	if prefab_buffer.chunk_size != size:
 		prefab_buffer.clear()
 		prefab_buffer.chunk_size = size
@@ -174,7 +274,7 @@ func generate_chunk(coord: Vector3i) -> Dictionary:
 		executed += 1
 	var elapsed_ms := float(Time.get_ticks_usec() - started) / 1000.0
 	total_generation_ms += elapsed_ms
-	last_stats = {"coord": coord, "size": size, "seed": context.seed, "pass_count": executed, "pass_timings": timings, "generation_ms": elapsed_ms, "prefab_stats": prefab_buffer.stats()}
+	last_stats = {"coord": coord, "size": size, "seed": context.seed, "pass_count": executed, "pass_timings": timings, "generation_ms": elapsed_ms, "prefab_stats": prefab_buffer.stats(), "column_stats": column_stats()}
 	var result := {
 		"coord": coord,
 		"size": Vector3i(size, size, size),
@@ -213,6 +313,8 @@ func attach(p_world: VoxelWorld) -> void:
 	world = p_world
 	world.set_remote_source(true)
 	prefab_buffer.clear()
+	clear_column_cache()
+	clear_generated_markers()
 	if not world.chunk_requested.is_connected(_on_chunk_requested):
 		world.chunk_requested.connect(_on_chunk_requested)
 	_attached = true
@@ -244,4 +346,4 @@ func describe() -> Dictionary:
 	for generation_pass in passes:
 		if generation_pass != null:
 			pass_descriptions.append(generation_pass.describe())
-	return {"passes": pass_descriptions, "attached": is_attached(), "generated_chunks": generated_chunks, "last_stats": last_stats, "prefab_buffer": prefab_buffer.stats()}
+	return {"passes": pass_descriptions, "attached": is_attached(), "generated_chunks": generated_chunks, "last_stats": last_stats, "prefab_buffer": prefab_buffer.stats(), "columns": column_stats(), "generated_markers": _generated_markers.size()}

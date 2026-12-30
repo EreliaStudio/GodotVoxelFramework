@@ -115,12 +115,14 @@ func _run() -> void:
 			observer_101 = entry
 	_check(int(observer_101.get("priority", 0)) == 50 and int(observer_101.get("view_distance", -1)) == 1 and int(observer_101.get("wanted_chunks", 0)) == 9, "observer descriptor exposes radius, priority, center and wanted chunk count")
 
-	# Negative-Y chunks are never requested.
-	_check(world.set_stream_observer(104, Vector3(8.5, -4.0, 8.5), 0, 0, 0), "observer below the world registers")
+	# Negative-Y chunks stream like any other vertical chunk.
+	_check(world.set_stream_observer(104, Vector3(648.5, -4.0, 648.5), 0, 0, 0), "observer below the world registers")
 	await process_frame
 	await process_frame
-	_check(world.get_observer_chunks(104).is_empty() and world.get_stats().wanted_chunks == 11, "observers below y=0 request no negative chunks")
+	_check(world.get_observer_chunks(104) == [Vector3i(40, -1, 40)] and world.is_chunk_loaded(Vector3i(40, -1, 40)) and world.get_stats().wanted_chunks == 12, "observers below y=0 stream negative-Y chunks")
 	world.remove_stream_observer(104)
+	await process_frame
+	await process_frame
 
 	# Moving a remote observer unloads its exclusive chunks and loads the new area.
 	unloaded_count[0] = 0

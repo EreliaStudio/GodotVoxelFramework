@@ -990,6 +990,9 @@ namespace vx
 		godot::ClassDB::bind_method(godot::D_METHOD("set_fallback_color", "color"), &VoxelDefinition::set_fallback_color);
 		godot::ClassDB::bind_method(godot::D_METHOD("get_fallback_color"), &VoxelDefinition::get_fallback_color);
 		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::COLOR, "fallback_color"), "set_fallback_color", "get_fallback_color");
+		godot::ClassDB::bind_method(godot::D_METHOD("set_translucent", "translucent"), &VoxelDefinition::set_translucent);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_translucent"), &VoxelDefinition::get_translucent);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::BOOL, "translucent"), "set_translucent", "get_translucent");
 	}
 
 	void VoxelDefinition::set_registry_id(int id)
@@ -1045,6 +1048,17 @@ namespace vx
 	godot::Color VoxelDefinition::get_fallback_color() const
 	{
 		return _fallback_color;
+	}
+
+	void VoxelDefinition::set_translucent(bool translucent)
+	{
+		_translucent = translucent;
+		emit_changed();
+	}
+
+	bool VoxelDefinition::get_translucent() const
+	{
+		return _translucent;
 	}
 
 	// ==================================================================
@@ -1228,6 +1242,7 @@ namespace vx
 
 			ShapeDefinition definition_spec;
 			definition_spec.id = definition->get_registry_id();
+			definition_spec.translucent = definition->get_translucent();
 			if (shape.is_valid() && !shape->is_full_cube())
 			{
 				const std::vector<CsgPolygon> base = shape->csg_polygons();
@@ -1283,7 +1298,7 @@ namespace vx
 		return spec;
 	}
 
-	godot::Ref<godot::StandardMaterial3D> VoxelRegistry::make_material() const
+	godot::Ref<godot::StandardMaterial3D> VoxelRegistry::make_material(bool translucent) const
 	{
 		godot::Ref<godot::StandardMaterial3D> material;
 		material.instantiate();
@@ -1298,6 +1313,11 @@ namespace vx
 		else
 		{
 			material->set_flag(godot::BaseMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR, true);
+		}
+		if (translucent)
+		{
+			material->set_transparency(godot::BaseMaterial3D::TRANSPARENCY_ALPHA);
+			material->set_cull_mode(godot::BaseMaterial3D::CULL_DISABLED);
 		}
 		return material;
 	}
@@ -1357,6 +1377,28 @@ namespace vx
 		result["uvs"] = uvs;
 		result["colors"] = colors;
 		result["triangles"] = arrays.triangle_count();
+		const int64_t tcount = static_cast<int64_t>(arrays.translucent_vertices.size());
+		godot::PackedVector3Array tvertices;
+		godot::PackedVector3Array tnormals;
+		godot::PackedVector2Array tuvs;
+		godot::PackedColorArray tcolors;
+		tvertices.resize(tcount);
+		tnormals.resize(tcount);
+		tuvs.resize(tcount);
+		tcolors.resize(tcount);
+		for (int64_t i = 0; i < tcount; ++i)
+		{
+			const MeshVertex &vertex = arrays.translucent_vertices[static_cast<std::size_t>(i)];
+			tvertices[i] = vertex.position;
+			tnormals[i] = vertex.normal;
+			tuvs[i] = vertex.uv;
+			tcolors[i] = vertex.color;
+		}
+		result["translucent_vertices"] = tvertices;
+		result["translucent_normals"] = tnormals;
+		result["translucent_uvs"] = tuvs;
+		result["translucent_colors"] = tcolors;
+		result["translucent_triangles"] = arrays.translucent_triangle_count();
 		result["stats"] = mesh_stats_to_dict(stats);
 		return result;
 	}
@@ -1366,11 +1408,17 @@ namespace vx
 		godot::Ref<godot::ConcavePolygonShape3D> shape;
 		shape.instantiate();
 		godot::PackedVector3Array faces;
-		const int64_t count = static_cast<int64_t>(arrays.vertices.size());
+		const int64_t opaque_count = static_cast<int64_t>(arrays.vertices.size());
+		const int64_t translucent_count = static_cast<int64_t>(arrays.translucent_vertices.size());
+		const int64_t count = opaque_count + translucent_count;
 		faces.resize(count);
-		for (int64_t i = 0; i < count; ++i)
+		for (int64_t i = 0; i < opaque_count; ++i)
 		{
 			faces[i] = arrays.vertices[static_cast<std::size_t>(i)].position;
+		}
+		for (int64_t i = 0; i < translucent_count; ++i)
+		{
+			faces[opaque_count + i] = arrays.translucent_vertices[static_cast<std::size_t>(i)].position;
 		}
 		shape->set_faces(faces);
 		return shape;
@@ -1392,7 +1440,7 @@ namespace vx
 		single->set_atlas_texture(_atlas_texture);
 		single->set_atlas_grid(_atlas_grid);
 		const MeshSpec spec = single->make_mesh_spec();
-		const godot::Ref<godot::StandardMaterial3D> material = single->make_material();
+		const godot::Ref<godot::StandardMaterial3D> material = single->make_material(definition.is_valid() && definition->get_translucent());
 		Volume volume;
 		volume.allocate(Vector3i(1, 1, 1));
 		volume.set_oriented(0, 0, 0, definition->get_registry_id(), static_cast<std::uint8_t>(orientation & 7));
@@ -1404,15 +1452,16 @@ namespace vx
 		return mesh_from_arrays(arrays, material);
 	}
 
-	godot::Ref<godot::ArrayMesh> mesh_from_arrays(const MeshArrays &arrays, const godot::Ref<godot::Material> &material)
+	godot::Ref<godot::ArrayMesh> mesh_from_arrays(const MeshArrays &arrays, const godot::Ref<godot::Material> &material, bool translucent)
 	{
 		godot::Ref<godot::ArrayMesh> mesh;
 		mesh.instantiate();
-		if (arrays.vertices.empty())
+		const std::vector<MeshVertex> &source = translucent ? arrays.translucent_vertices : arrays.vertices;
+		if (source.empty())
 		{
 			return mesh;
 		}
-		const int64_t count = static_cast<int64_t>(arrays.vertices.size());
+		const int64_t count = static_cast<int64_t>(source.size());
 		godot::PackedVector3Array vertices;
 		godot::PackedVector3Array normals;
 		godot::PackedVector2Array uvs;
@@ -1423,7 +1472,7 @@ namespace vx
 		colors.resize(count);
 		for (int64_t i = 0; i < count; ++i)
 		{
-			const MeshVertex &vertex = arrays.vertices[static_cast<std::size_t>(i)];
+			const MeshVertex &vertex = source[static_cast<std::size_t>(i)];
 			vertices[i] = vertex.position;
 			normals[i] = vertex.normal;
 			uvs[i] = vertex.uv;

@@ -128,6 +128,9 @@ forwarded to `VoxelServer.message_received`; unknown server→client messages to
 
 ### Events, players and game-ready
 
+- Generator data (prefabs, generation profiles) lives in server-only `mods/`; clients only
+  receive chunk volumes/edits and never need those server resources. Negative-Y chunks are
+  streamed like any other vertical chunk.
 - `VoxelServer.broadcast_event(name, data, sender=0)` emits `event_received` locally and sends
   `event` to authenticated clients; `VoxelClient.send_event(name, data)` is validated by the
   optional `event_policy(peer_id, name, data) -> bool` and relayed to all clients + the server

@@ -102,6 +102,26 @@ occlusion-aware cross-chunk remeshing. Clients use `set_remote_source(true)` and
 from the authoritative server. World generation is configured with `terrain_profile` and/or a
 `VoxelGenerator` pass pipeline ([GENERATION.md](GENERATION.md)).
 
+## 2b. Translucent voxels (water, glass)
+
+Add `"translucent": true` to a voxel definition (`voxels/water.json`, `voxels/glass.json`, ...).
+The C++ `VoxelDefinition` exposes `translucent`; `VoxelContentPack.build_registry()` forwards
+it from the pack JSON, and `VoxelRegistry.build_definition_mesh()` uses a translucent material
+for previews.
+
+- The mesher emits translucent cells into a separate surface (`MeshArrays.translucent_vertices`);
+  `VoxelWorld` builds a second `ChunkTranslucent` mesh with `make_material(true)`
+  (`TRANSPARENCY_ALPHA`, double-sided) next to the opaque chunk mesh. `get_chunk_info()` reports
+  `translucent_triangles` and `has_translucent_mesh`; chunk statistics count both surfaces.
+- Occlusion rules: translucent neighbours do **not** hide opaque faces behind them; opaque
+  neighbours still hide the touching translucent face; adjacent translucent cells cull their
+  shared face (no internal water/glass faces).
+- Transparency comes from the atlas sprite alpha (or the fallback colour alpha when no atlas
+  is present). Collision currently includes translucent geometry (glass is solid; water is
+  solid until swimming/fluid gameplay is added).
+- Tests: `tests/occlusion_test.gd` covers translucent cube surfaces, adjacent culling,
+  stone-behind-glass visibility and a live `VoxelWorld` translucent chunk mesh.
+
 ## 3. Model parts — free CSG pieces (arms, legs, heads, weapons...)
 
 A part (`parts/<id>.json`) is a reusable 3D piece:

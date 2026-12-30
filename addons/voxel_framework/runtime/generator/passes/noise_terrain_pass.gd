@@ -35,6 +35,7 @@ var _noise_signature: String = ""
 func _init(p_name: String = "height") -> void:
 	pass_name = p_name
 	provides_height = true
+	provides_columns = true
 
 
 func _configure_noise(p_seed: int) -> FastNoiseLite:
@@ -98,6 +99,19 @@ func sample_height(world_x: int, world_z: int, p_seed: int) -> int:
 	return _flatten(_raw_height(world_x, world_z, p_seed), world_x, world_z)
 
 
+## Populates the cached column once: height + default layer ids in `column.data`.
+func populate_column(column: VoxelGenerationColumn, p_seed: int) -> void:
+	var height := sample_height(column.x, column.z, p_seed)
+	column.height = height
+	column.has_height = true
+	column.fields["height"] = float(height)
+	column.data["biome_id"] = "default"
+	column.data["surface_id"] = surface_id
+	column.data["subsurface_id"] = subsurface_id
+	column.data["fill_id"] = fill_id
+	column.data["subsurface_depth"] = subsurface_depth
+
+
 func apply(context: VoxelGenerationContext) -> void:
 	var origin := context.origin
 	var p_seed := context.seed
@@ -106,16 +120,21 @@ func apply(context: VoxelGenerationContext) -> void:
 		var wz := origin.z + lz
 		for lx in range(context.size):
 			var wx := origin.x + lx
-			var height := _flatten(_raw_height(wx, wz, p_seed), wx, wz)
+			var column := context.column(wx, wz)
+			var height := column.height
+			var layer_surface := int(column.data.get("surface_id", surface_id))
+			var layer_subsurface := int(column.data.get("subsurface_id", subsurface_id))
+			var layer_fill := int(column.data.get("fill_id", fill_id))
+			var depth := int(column.data.get("subsurface_depth", subsurface_depth))
 			for ly in range(context.size):
 				var wy := origin.y + ly
 				if wy < 0 or wy > height:
 					continue
-				var id := fill_id
+				var id := layer_fill
 				if wy == height:
-					id = surface_id
-				elif subsurface_depth > 0 and wy >= height - subsurface_depth:
-					id = subsurface_id
+					id = layer_surface
+				elif depth > 0 and wy >= height - depth:
+					id = layer_subsurface
 				var index := context.index(lx, ly, lz)
 				context.ids[index] = id
 				context.orientations[index] = 0

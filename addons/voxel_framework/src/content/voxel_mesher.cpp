@@ -160,6 +160,7 @@ namespace vx
 			entry.orientation = orientation & 7u;
 			entry.has_inner = oriented.has_inner;
 			entry.is_full_cube = oriented.is_full_cube;
+			entry.translucent = shape.translucent;
 			entry.fully_occludes.fill(-1);
 			for (int direction = 0; direction < kDirectionCount; ++direction)
 			{
@@ -398,6 +399,7 @@ namespace vx
 		}
 
 		arrays.vertices.reserve(static_cast<std::size_t>(std::min<std::uint64_t>(st->occupied_cells, 1024)) * 24);
+		arrays.translucent_vertices.reserve(static_cast<std::size_t>(std::min<std::uint64_t>(st->occupied_cells, 256)) * 24);
 		for (int z = 0; z < dz; ++z)
 		{
 			for (int y = 0; y < y_limit; ++y)
@@ -412,6 +414,7 @@ namespace vx
 						continue;
 					}
 					CellTemplate &cell = *entry;
+					std::vector<MeshVertex> &out_vertices = cell.translucent ? arrays.translucent_vertices : arrays.vertices;
 					const Vector3 origin(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
 					// Isolated interior cells cannot be clipped by a neighbour and cannot
 					// have a closed inner shell: copy their full prebuilt surface at once.
@@ -424,7 +427,7 @@ namespace vx
 						cell_templates[index + stride_z] == nullptr)
 					{
 						_ensure_isolated(cell);
-						append_translated(arrays.vertices, cell.isolated, origin);
+						append_translated(out_vertices, cell.isolated, origin);
 						st->isolated_cells += 1;
 						continue;
 					}
@@ -452,6 +455,12 @@ namespace vx
 						{
 							blocker = const_cast<CellTemplate *>(_neighbour_template(neighbours, x, y, z, direction, st));
 						}
+						// Translucent neighbours (glass/water) do not hide opaque faces behind them;
+						// translucent faces themselves are still occluded/clipped normally.
+						if (blocker != nullptr && !cell.translucent && blocker->translucent)
+						{
+							blocker = nullptr;
+						}
 						if (blocker != nullptr)
 						{
 							const std::size_t opposite = static_cast<std::size_t>(opposite_dir(direction));
@@ -473,13 +482,13 @@ namespace vx
 								}
 								else if (!can_occlude)
 								{
-									append_translated(arrays.vertices, face, origin);
+									append_translated(out_vertices, face, origin);
 									st->outer_faces_emitted += 1;
 								}
 								else
 								{
 									const OcclusionResult &visible = _occlusion(cell, *blocker, direction, st);
-									append_occlusion(arrays.vertices, visible, origin);
+									append_occlusion(out_vertices, visible, origin);
 									st->outer_faces_clipped += 1;
 								}
 							}
@@ -492,7 +501,7 @@ namespace vx
 							}
 							if (has_face)
 							{
-								append_translated(arrays.vertices, face, origin);
+								append_translated(out_vertices, face, origin);
 								st->outer_faces_emitted += 1;
 							}
 						}
@@ -505,14 +514,14 @@ namespace vx
 						}
 						else
 						{
-							append_translated(arrays.vertices, cell.inner, origin);
+							append_translated(out_vertices, cell.inner, origin);
 							st->inner_emitted += 1;
 						}
 					}
 				}
 			}
 		}
-		st->triangles = arrays.vertices.size() / 3;
+		st->triangles = (arrays.vertices.size() + arrays.translucent_vertices.size()) / 3;
 		return arrays;
 	}
 
