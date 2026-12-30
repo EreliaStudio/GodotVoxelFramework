@@ -7,8 +7,12 @@ extends SceneTree
 ##     to save (client message -> save_result), load the slot into a fresh hidden server
 ##     (`--load-save`), verify edits/room/player restored, then return to the main menu.
 
+const TestTerrain = preload("res://tests/fixtures/test_terrain.gd")
 const SAVE_DIR := "user://test_save_store"
 const DEMO_SLOT := "mp_test_slot"
+
+var _pack: VoxelContentPack
+var _terrain_generators: Array = []
 
 var _passed := 0
 var _failed := 0
@@ -75,7 +79,7 @@ func _all_wanted_loaded(world: VoxelWorld) -> bool:
 	for coord in wanted:
 		if not world.is_chunk_loaded(coord):
 			return false
-	return int(world.get_stats().get("queued_chunks", 0)) == 0 and int(world.get_stats().get("pending_remesh", 0)) == 0
+	return int(world.get_stats().get("requested_chunks", 0)) == 0 and int(world.get_stats().get("pending_remesh", 0)) == 0
 
 
 func _make_world(registry: VoxelRegistry, config: Dictionary = {}) -> VoxelWorld:
@@ -88,13 +92,15 @@ func _make_world(registry: VoxelRegistry, config: Dictionary = {}) -> VoxelWorld
 	world.set_worker_threads(1)
 	world.set_stream_center(Vector3(8.5, 8.5, 20.5))
 	world.set_registry(registry)
-	if config.get("terrain_profile") is Dictionary:
-		world.set_terrain_profile(config["terrain_profile"])
+	var terrain_gen: VoxelGenerator = TestTerrain.attach_flat(world, _pack, 10)
+	terrain_gen.chunk_size = world.get_chunk_size()
+	_terrain_generators.append(terrain_gen)
 	return world
 
 
 func _run() -> void:
-	var pack := _load_pack()
+	_pack = _load_pack()
+	var pack := _pack
 	var snapshot: Dictionary = pack.build_snapshot(true)
 	var registry: VoxelRegistry = snapshot["registry"]
 	var pack_hash := VoxelContentPack.hash_directory(pack.pack_dir)
@@ -122,7 +128,7 @@ func _run() -> void:
 	_check(int(data.get("format", 0)) == VoxelSaveStore.FORMAT and str(data.get("pack_hash", "")) == pack_hash and data.get("meta", {}).get("game", "") == "test_game", "capture stores format, pack hash and game metadata")
 	var world_cfg: Dictionary = data.get("world", {})
 	_check(int(world_cfg.get("seed", 0)) == 2026 and int(world_cfg.get("chunk_size", 0)) == 16 and is_equal_approx(float(world_cfg.get("voxel_size", 0.0)), 1.0), "capture stores world configuration (seed, chunk size, voxel size)")
-	_check((world_cfg.get("terrain_profile", {}) as Dictionary).has("height") and (world_cfg.get("terrain_profile", {}) as Dictionary).has("plateau"), "capture stores the configurable terrain profile")
+	_check(int(world_cfg.get("view_distance", -1)) == 0 and int(world_cfg.get("vertical_radius", -1)) == 0 and not world_cfg.has("terrain_profile"), "capture stores streaming config and no legacy terrain profile")
 	var encoded: Dictionary = data.get("player", {})
 	_check(encoded.get("position") is Array and (encoded.get("position", []) as Array).size() == 3 and is_equal_approx(float(encoded["position"][0]), 4.5), "player position is encoded as a JSON-safe array")
 	var edits: Array = data.get("edits", [])
@@ -233,9 +239,11 @@ func _run() -> void:
 	legacy_data.erase("active_world_id")
 	if legacy_data.get("player") is Dictionary:
 		(legacy_data["player"] as Dictionary).erase("world_id")
+	(legacy_data["world"] as Dictionary)["terrain_profile"] = {"height": {"base": 4.0}, "plateau": {"enabled": true}}
 	var legacy_written := VoxelSaveStore.write_slot("legacy_save", legacy_data, SAVE_DIR)
 	var legacy_read := VoxelSaveStore.read_slot("legacy_save", SAVE_DIR)
 	_check(bool(legacy_written.get("ok", false)) and VoxelSaveStore.get_world_ids(legacy_read) == ["default"] and VoxelSaveStore.get_world_edits(legacy_read).size() == 1 and VoxelSaveStore.get_active_world_id(legacy_read) == "default", "legacy single-world saves are normalized as a default world on read")
+	_check(not (legacy_read.get("world", {}) as Dictionary).has("terrain_profile") and not VoxelSaveStore.get_world_config(legacy_read, "default").has("terrain_profile"), "legacy terrain_profile fields are dropped when old saves are normalized")
 	var mw_restore_a := _make_world(registry, VoxelSaveStore.get_world_config(mw_read, "default"))
 	var mw_restore_b := _make_world(registry, VoxelSaveStore.get_world_config(mw_read, "dungeon"))
 	root.add_child(mw_restore_a)

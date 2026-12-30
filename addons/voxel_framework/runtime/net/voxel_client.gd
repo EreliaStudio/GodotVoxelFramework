@@ -1,6 +1,6 @@
 class_name VoxelClient
 extends Node
-## Multiplayer client for a remote-source `VoxelWorld`. Performs the pack-hash handshake,
+## Multiplayer client for a `VoxelWorld` supplied by the authoritative server. Performs the pack-hash handshake,
 ## applies streamed chunk volumes (`supply_chunk_volume`), requests missing chunks, buffers
 ## and applies authoritative edit broadcasts (also for unloaded chunks via `chunk_loaded`),
 ## relays player states/events, and (by default) registers remote players as extra stream
@@ -171,7 +171,6 @@ func _bind_world() -> void:
 		world.chunk_requested.connect(_on_chunk_requested)
 	if not world.chunk_loaded.is_connected(_on_chunk_loaded):
 		world.chunk_loaded.connect(_on_chunk_loaded)
-	world.set_remote_source(true)
 	_world_bound = true
 
 
@@ -479,7 +478,6 @@ func _apply_world_config(world_info: Dictionary) -> void:
 		world.set_view_distance(int(world_info["view_distance"]))
 	if world_info.has("vertical_radius"):
 		world.set_vertical_radius(int(world_info["vertical_radius"]))
-	world.set_remote_source(true)
 
 
 func _handle_world_changed(payload: Dictionary) -> void:

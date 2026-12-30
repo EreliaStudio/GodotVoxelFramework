@@ -17,7 +17,7 @@ It provides:
   pipeline/column cache/prefab buffer/markers/threading, and header-only native C++ pass
   interface (`src/world/voxel_generation_pass.hpp`). No concrete generation pass (noise,
   profiles, rules, caves, prefabs) is implemented in the addon; games implement them.
-- `VoxelWorld` streaming (per-player observers, remote-source client chunks, native/edits signals);
+- `VoxelWorld` streaming/meshing container (per-player observers, external chunk source `chunk_requested` / `supply_chunk_volume`, edits signals; no built-in chunk generation);
 - authoritative ENet multiplayer (`VoxelServer`, `VoxelClient`, `VoxelNetworkChannel`,
   `VoxelServerLauncher`, `VoxelRemotePlayerProxy`);
 - data-only save slots + journal export/import (`VoxelSaveStore`);

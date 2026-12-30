@@ -141,23 +141,21 @@ func count_id(id: int) -> int:
 
 ## Cached world column for `(world_x, world_z)` (height, sampled fields, biome/rule data and
 ## pass decisions), computed once by the generator's column-providing passes and shared by
-## every pass/chunk. Without a generator, returns a fresh column with the world height.
+## every pass/chunk. Without a generator, returns a fresh column with height 0.
 func column(world_x: int, world_z: int) -> VoxelGenerationColumn:
 	if generator != null:
 		return generator.get_column(world_x, world_z, seed)
 	var fallback := VoxelGenerationColumn.new(world_x, world_z, seed)
-	fallback.height = world.get_terrain_height_at(world_x, world_z) if world != null else 0
+	fallback.height = 0
 	fallback.has_height = true
 	return fallback
 
 
 ## Highest solid cell Y at a world column, read from the cached column (height-providing
-## passes, falling back to the last legacy `sample_height` pass or the world native profile).
+## passes, falling back to the last `sample_height` pass, or 0 when none provides height).
 func height_at(world_x: int, world_z: int) -> int:
 	if generator != null:
 		return column(world_x, world_z).height
-	if world != null:
-		return world.get_terrain_height_at(world_x, world_z)
 	return 0
 
 

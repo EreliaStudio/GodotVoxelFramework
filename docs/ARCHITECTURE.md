@@ -36,12 +36,12 @@ VoxelStudio (runtime/studio) ──► VoxelCreator (content document)
 | `VoxelModelPart` | Free geometric forms (`box` / `prism`, add/subtract, position/rotation/size) baked through CSG, articulation slots, deterministic UV-atlas unwrap, `build_mesh()`, `generate_texture(size)`. |
 | `VoxelModel` | Editable model description: array of node dictionaries `{name, part_id, parent, slot, position, rotation, scale}` with validation. |
 | `VoxelAnimation` | Reusable clip: duration, loop, tracks `{target: rotation|translation|scale, node, slot, keys}` with keyframe validation. |
-| `VoxelWorld` | 3D chunk grid (`16³` default, 8–32, negative-Y chunks supported), worker pool (`worker_threads`, 1–4) for terrain generation (`seed`, configurable `terrain_profile`: height octaves, layer ids/depth, trees, plateau) and occlusion meshing from immutable snapshots, multi-observer streaming (local target — can be disabled with `local_observer_enabled` for dedicated servers — + extra networked-player observers with radii/priority/hysteresis), `MeshInstance3D` + `StaticBody3D` per chunk, DDA voxel raycast, `set_voxel` / `set_voxel_oriented` / `apply_voxel_edits` with neighbour-aware synchronous remesh plus normalised `edits_applied(edits)` signal, remote chunk source (`chunk_requested` / `export_chunk_volume` / `supply_chunk_volume`), native `generate_chunk_volume(coord)` helper, stats and `get_chunk_info`. |
+| `VoxelWorld` | 3D chunk grid (`16³` default, 8–32, negative-Y chunks supported), pure streaming/meshing/edits container with **no built-in chunk generation**; worker pool (`worker_threads`, 1–4) only for occlusion meshing/remeshing from immutable snapshots, multi-observer streaming (local target — can be disabled with `local_observer_enabled` for dedicated servers — + extra networked-player observers with radii/priority/hysteresis), external chunk source (`chunk_requested` / `export_chunk_volume` / `supply_chunk_volume`), `MeshInstance3D` + `StaticBody3D` per chunk, DDA voxel raycast, `set_voxel` / `set_voxel_oriented` / `apply_voxel_edits` with neighbour-aware synchronous remesh plus normalised `edits_applied(edits)` signal, stats and `get_chunk_info`. |
 | Native pass interface (`src/world/voxel_generation_pass.hpp`) | Header-only generic C++ contract: `vx::NativeGenerationPass` (chunk `apply`, optional `provides_columns`/`populate_column`), `vx::NativeGenerationColumn`, `vx::NativeGenerationContext`; no concrete implementation in the addon (games implement native passes in their own C++ modules). |
-| `VoxelGenerator` + pass interfaces (`runtime/generator/`) | Generic engine + interfaces only (no built-in generation algorithms; concrete passes live in games): ordered pass pipeline on a shared `VoxelGenerationContext` (ids/orientations, deterministic hash/noise, box/world helpers, `column()`, `height_at`, `place_prefab`, per-pass timings): bounded per-column cache (`VoxelGenerationColumn`: height, fields, biome/rule/layer ids, pass decisions computed once per (x,z)), column-pass interface (`provides_columns`/`populate_column`), callable/custom passes, `VoxelPrefabBuffer` (prefabs larger than a chunk split into per-chunk buckets; spilled/lazy buckets + bounded caches) and generated marker registry (`get_generated_markers`, `prefab_markers_generated`). `attach(world)` feeds the world's remote-source sink synchronously (or asynchronously through Godot's native `WorkerThreadPool` when `worker_threads > 1`, with mutex-protected columns/prefab buffer/markers and main-thread delivery); clients never run it. Server-only `mods/` hold prefabs/generation profiles. Demo pipeline in `examples/mini_minecraft/mini_world_generator.gd`. See [GENERATION.md](GENERATION.md). |
-| Multiplayer (`runtime/net/`) | `VoxelNetworkChannel` at `/root/VoxelNetworkChannel` (reliable + unreliable-ordered RPC relays), `VoxelServer` (multi-world registry by `world_id` with per-world journals/revisions/game-ready/observers, pack hash handshake, peer table, throttled chunk requests, edit intent validation + world-scoped broadcasts, player states/world, world switching, events, save journal export/import), `VoxelClient` (remote-source world, chunk requests/supply with world id, buffered edit replay, journal import on `world_changed`, active-world remote observers), `VoxelServerLauncher` (hidden local dedicated process + ready-file), `VoxelRemotePlayerProxy`. Solo = hidden `--voxel-server` child on loopback; listen host keeps local observer 0 + host player id 1; dedicated sets `local_observer_enabled=false` + anchor/peer observers. See [MULTIPLAYER.md](MULTIPLAYER.md). |
+| `VoxelGenerator` + pass interfaces (`runtime/generator/`) | Generic engine + interfaces only (no built-in generation algorithms; concrete passes live in games): ordered pass pipeline on a shared `VoxelGenerationContext` (ids/orientations, deterministic hash/noise, box/world helpers, `column()`, `height_at`, `place_prefab`, per-pass timings): bounded per-column cache (`VoxelGenerationColumn`: height, fields, biome/rule/layer ids, pass decisions computed once per (x,z)), column-pass interface (`provides_columns`/`populate_column`), callable/custom passes, `VoxelPrefabBuffer` (prefabs larger than a chunk split into per-chunk buckets; spilled/lazy buckets + bounded caches) and generated marker registry (`get_generated_markers`, `prefab_markers_generated`). `attach(world)` answers the world's external `chunk_requested` stream synchronously (or asynchronously through Godot's native `WorkerThreadPool` when `worker_threads > 1`, with mutex-protected columns/prefab buffer/markers and main-thread delivery); clients never run it. Server-only `mods/` hold prefabs/generation profiles. Demo pipeline in `examples/mini_minecraft/mini_world_generator.gd`. See [GENERATION.md](GENERATION.md). |
+| Multiplayer (`runtime/net/`) | `VoxelNetworkChannel` at `/root/VoxelNetworkChannel` (reliable + unreliable-ordered RPC relays), `VoxelServer` (multi-world registry by `world_id` with per-world journals/revisions/game-ready/observers, pack hash handshake, peer table, throttled chunk requests, edit intent validation + world-scoped broadcasts, player states/world, world switching, events, save journal export/import), `VoxelClient` (external-chunk client world, chunk requests/supply with world id, buffered edit replay, journal import on `world_changed`, active-world remote observers), `VoxelServerLauncher` (hidden local dedicated process + ready-file), `VoxelRemotePlayerProxy`. Solo = hidden `--voxel-server` child on loopback; listen host keeps local observer 0 + host player id 1; dedicated sets `local_observer_enabled=false` + anchor/peer observers. See [MULTIPLAYER.md](MULTIPLAYER.md). |
 | Visual entities (`runtime/visual/`) | `VoxelVisualKit` registers the generic data-only `entity` content type + Studio page **Entités** with a 3D preview. `VoxelVisualEntity` builds pure visual entities from shared models, maps roles (idle/walk/run/attack/hurt/death) to animations, picks movement roles via velocity thresholds and exposes `_on_definition_applied` for gameplay subclasses. No gameplay rules and no attached effects. Visual effects are not part of the framework right now; future design notes (static/mobile, child effects, textures/shaders) live in [VISUAL_CONTENT.md](VISUAL_CONTENT.md). |
-| Saves (`runtime/save/voxel_save_store.gd`) | JSON slots in `user://saves`: primary world config/terrain profile mirror + `worlds: {id: {config, spawn, edits, revision, game_ready, game_ready_meta, meta}}`, `default_world_id`/`active_world_id`, encoded primary player with `world_id`, metadata, compatibility by format + pack hash; capture/read/list/delete; world selection helpers (`get_world_ids/config/edits/meta/spawn`, `get_world_summaries`, `select_world`, `apply_world_config`, `restore_world_into_server`, `restore_all_worlds_into_server`); legacy single-world saves normalized; paired with `VoxelServer.export/import_journal_edits`. Dedicated/host `save_game` messages and `--load-save` hidden server. See [PROJECT_SKELETON.md](PROJECT_SKELETON.md). |
+| Saves (`runtime/save/voxel_save_store.gd`) | JSON slots in `user://saves`: primary world config mirror + `worlds: {id: {config, spawn, edits, revision, game_ready, game_ready_meta, meta}}`, `default_world_id`/`active_world_id`, encoded primary player with `world_id`, metadata, compatibility by format + pack hash; capture/read/list/delete; world selection helpers (`get_world_ids/config/edits/meta/spawn`, `get_world_summaries`, `select_world`, `apply_world_config`, `restore_world_into_server`, `restore_all_worlds_into_server`); legacy single-world saves normalized and legacy `terrain_profile` fields stripped; paired with `VoxelServer.export/import_journal_edits`. Dedicated/host `save_game` messages and `--load-save` hidden server. See [PROJECT_SKELETON.md](PROJECT_SKELETON.md). |
 
 `src/content/voxel_mesh.*` holds `Volume` (voxel IDs + per-cell orientation byte), the baked
 shape specification (`MeshSpec`: per-definition 8 `OrientedShape`s with `outer[6]` boundary
@@ -138,11 +138,12 @@ Sparkle shapes.
   id/name, quarter-turn transforms using the Sparkle Y-turn convention, block edit generation,
   world-space marker transform/tag lookup, `apply_to_world` with `applied`/`missing`).
 
-### Demo game (`game/`)
+### Demo game (`examples/mini_minecraft/`)
 
 `main.gd` is the cloneable skeleton game: it builds the main menu (Solo/Multiplayer/Save
-slots), environment, lights, `VoxelWorld` (seed 2026, remote source for clients, demo pass
-generator for authoritative servers), a `CharacterBody3D` player
+slots), environment, lights, `VoxelWorld` (seed 2026; pure external chunk source, supplied by
+the demo game-layer pass generator on authoritative servers and by the network client on
+clients), a `CharacterBody3D` player
 (`player.gd`), HUD/hotbar (10 slots, keys `1`–`0`), pause menu and the reusable Voxel Studio.
 `MiniVoxelWorldGenerator` runs the generic pass pipeline: a Perlin height pass with a flat
 spawn plateau, a prefab placement pass for the spawn room + physics course, and prefab tree/rock
@@ -245,10 +246,10 @@ through `opened`/`closed` (the studio handles mouse capture and cameras itself).
 
 `VoxelWorld` runs `worker_threads` (1–4, default 2) C++ workers. Each worker owns a persistent
 `Mesher` (template cache + local occlusion cache) sharing the world's thread-safe
-`OcclusionCache` and immutable `MeshSpec`. Pending jobs sit in a priority heap ordered by
-observer-weighted chunk cost (remesh jobs first). A generation job creates a `Volume`, captures
-shared `shared_ptr<const Volume>` neighbour snapshots under a short mutex and meshes with
-cross-chunk occlusion; a remesh job receives captured target/neighbour snapshots. The main
+`OcclusionCache` and immutable `MeshSpec`. Pending jobs are occlusion remeshes; they sit in a
+priority heap ordered by observer-weighted chunk cost. Each remesh job receives captured
+shared `shared_ptr<const Volume>` target/neighbour snapshots under a short mutex and meshes with
+cross-chunk occlusion. The main
 thread drains completed results, discards stale results by mesh revision, creates
 `MeshInstance3D`/`StaticBody3D` nodes and reconciles border interactions with loaded
 neighbours (queuing an asynchronous neighbour remesh only when both boundary layers contain
@@ -260,15 +261,17 @@ when an observer changes chunk center, radius, priority or target configuration;
 position updates (e.g. many networked players) are cheap. Content reload stops and joins the
 workers, frees chunk nodes, clears snapshots/cache and restarts with the new registry spec.
 Prefab editors remain on the main thread (interactive edits rebuild MultiMeshes
-synchronously). `VoxelGenerator.attach(world)` switches the world to remote-source streaming:
-wanted chunks are generated synchronously on the server's main thread by the pass pipeline
-(Perlin height pass + prefab placement/scatter passes, or native C++ base pass + GDScript
-passes) and supplied through `supply_chunk_volume`; clients only mesh received volumes.
-Prefabs larger than a chunk are expanded once in `VoxelPrefabBuffer` and split into per-chunk
-buckets (very large ones are spilled and lazily cached, evicted deterministically when the
-cache is full). Remesh/boundary jobs still use the worker pool. Saves replay authoritative
-journal edits (player edits) on top of freshly generated chunks via `chunk_loaded`; generated
-prefabs are regenerated deterministically instead of being journaled.
+synchronously). `VoxelWorld` always streams from an external chunk source: it emits
+`chunk_requested` for wanted chunks and never generates volumes itself. `VoxelGenerator.attach(world)`
+connects the pass pipeline as the request handler; the server runs it (synchronously on the main
+thread or through `WorkerThreadPool` when configured) and supplies volumes through
+`supply_chunk_volume`. A network client supplies volumes received from the server, or game code
+can supply arbitrary chunks directly. Prefabs larger than a chunk are expanded once in
+`VoxelPrefabBuffer` and split into per-chunk buckets (very large ones are spilled and lazily
+cached, evicted deterministically when the cache is full). All worker-pool jobs are
+occlusion remeshes. Saves replay authoritative journal edits (player edits) on top of freshly
+supplied chunks via `chunk_loaded`; generated prefabs are regenerated deterministically instead
+of being journaled.
 
 ## Testing
 
@@ -291,14 +294,15 @@ chunk source request/supply flow and cross-chunk occlusion reconciliation/edit/c
 `tests/extensibility_test.gd` (117 checks) covers custom content types (registration, CRUD,
 validation, builders, snapshot, hash/zip, reload, file helpers), the VoxelCreator page registry
 and `VoxelCreatorPage` lifecycle, `VoxelCreatorSchemaPage` field types/CRUD/signals, studio
-custom page registration and the demo "Biomes" page; `tests/shared_foundation_test.gd` (46
+custom page registration and the demo "Biomes" page; `tests/shared_foundation_test.gd` (41
 checks) covers the Erelia/Vaylora shared base (two-game pack/model/animation sharing, model
-cache and snapshot spawning, prefab runtime transforms/placement/markers, configurable terrain
-profile); `tests/visual_test.gd` (44 checks) covers the generic visual entity catalogue/pages/previews; `tests/generator_test.gd` (94 checks) covers the generic pass pipeline and example game passes (context, passes, column cache/eviction, example game-layer passes (`MiniDataTerrainPass` profiles/rules, `MiniPrefabPlacementPass`/`MiniPrefabScatterPass` filters/variants/jitter/markers, `MiniCavesPass`/`MiniOreVeinsPass`/`MiniReplacePass`), prefab buffer buckets/spill/eviction, negative-Y generation/streaming, attached streaming, demo pipeline); `tests/multiplayer_test.gd` (56
+cache and snapshot spawning, prefab runtime transforms/placement/markers, game-layer
+data-driven terrain supplied through the external generator and removal of legacy VoxelWorld
+terrain APIs); `tests/visual_test.gd` (44 checks) covers the generic visual entity catalogue/pages/previews; `tests/generator_test.gd` (92 checks) covers the generic pass pipeline and example game passes (context, passes, column cache/eviction, example game-layer passes (`MiniDataTerrainPass` profiles/rules, `MiniPrefabPlacementPass`/`MiniPrefabScatterPass` filters/variants/jitter/markers, `MiniCavesPass`/`MiniOreVeinsPass`/`MiniReplacePass`), prefab buffer buckets/spill/eviction, negative-Y generation/streaming, attached streaming, demo pipeline); `tests/multiplayer_test.gd` (56
 checks) runs real ENet dedicated/listen-server integration with client subprocesses,
 including a multi-world dedicated server (parallel worlds, per-world journals/cells, client
 world switch with config/chunks/journal transfer);
-`tests/save_load_test.gd` (56 checks) covers save slots, multi-world capture/selection/restore, journal replay, the full demo solo
+`tests/save_load_test.gd` (57 checks) covers save slots, multi-world capture/selection/restore, legacy save migration, journal replay, the full demo solo
 save→load→menu flow and a player-hosted main + client subprocess (replication, proxies, host
 save). `tools/validate.gd` validates the
 bundled starter pack; `tools/capture.gd` renders screenshots of the game, content pages and

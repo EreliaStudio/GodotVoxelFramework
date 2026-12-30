@@ -1,6 +1,8 @@
 extends SceneTree
-## Multi-observer streaming, priority/radius configuration, remote chunk source flow and
+## Multi-observer streaming, priority/radius configuration, external chunk source flow and
 ## cross-chunk occlusion reconciliation (load, unload, synchronous edits).
+
+const TestTerrain = preload("res://tests/fixtures/test_terrain.gd")
 
 var _passed := 0
 var _failed := 0
@@ -28,7 +30,7 @@ func _all_wanted_loaded(world: VoxelWorld) -> bool:
 		if not world.is_chunk_loaded(coord):
 			return false
 	var stats: Dictionary = world.get_stats()
-	return int(stats.get("queued_chunks", 0)) == 0 and int(stats.get("pending_remesh", 0)) == 0
+	return int(stats.get("requested_chunks", 0)) == 0 and int(stats.get("pending_remesh", 0)) == 0
 
 
 func _wait_local_settled(world: VoxelWorld, max_frames: int = 900) -> int:
@@ -46,7 +48,7 @@ func _wait_workers_idle(world: VoxelWorld, min_remeshed: int = 0, max_frames: in
 	for _frame in max_frames:
 		await process_frame
 		var stats: Dictionary = world.get_stats()
-		if int(stats.get("queued_chunks", 0)) == 0 and int(stats.get("pending_remesh", 0)) == 0 and int(stats.get("remeshed_chunks", 0)) >= min_remeshed:
+		if int(stats.get("pending_remesh", 0)) == 0 and int(stats.get("remeshed_chunks", 0)) >= min_remeshed:
 			return true
 	return false
 
@@ -89,6 +91,7 @@ func _run() -> void:
 	world.set_worker_threads(2)
 	world.set_stream_center(Vector3(8.5, 8.5, 8.5))
 	world.set_registry(registry)
+	var world_gen: VoxelGenerator = TestTerrain.attach_flat(world, pack, 6)
 	var unloaded_count := [0]
 	world.chunk_unloaded.connect(func(_coord): unloaded_count[0] += 1)
 	root.add_child(world)
@@ -156,6 +159,7 @@ func _run() -> void:
 	world.clear_stream_observers()
 	frames = await _wait_local_settled(world)
 	_check(world.get_stats().stream_observers == 1 and world.get_stats().wanted_chunks == 1 and world.get_stats().loaded_chunks == 1, "clear_stream_observers returns to local-only streaming")
+	world_gen.detach()
 	world.queue_free()
 	await process_frame
 	await process_frame
@@ -171,6 +175,7 @@ func _run() -> void:
 	target_world.set_worker_threads(1)
 	target_world.set_stream_center(Vector3(4.5, 4.5, 4.5))
 	target_world.set_registry(registry)
+	var target_gen: VoxelGenerator = TestTerrain.attach_flat(target_world, pack, 4)
 	root.add_child(target_world)
 	var remote_player := Node3D.new()
 	remote_player.name = "RemotePlayer"
@@ -184,6 +189,7 @@ func _run() -> void:
 	_check(target_world.is_chunk_loaded(Vector3i(3, 0, 0)) and target_world.get_observer_chunks(7) == [Vector3i(3, 0, 0)] and target_world.get_stats().wanted_chunks == 2, "moving the node re-streams its chunks automatically")
 	_check(target_world.is_chunk_loaded(Vector3i(2, 0, 0)), "chunks inside the hysteresis margin stay loaded after a small move")
 	remote_player.queue_free()
+	target_gen.detach()
 	target_world.queue_free()
 	await process_frame
 	await process_frame
@@ -199,9 +205,10 @@ func _run() -> void:
 	server.set_worker_threads(1)
 	server.set_stream_center(Vector3(4.5, 4.5, 4.5))
 	server.set_registry(registry)
+	var server_gen: VoxelGenerator = TestTerrain.attach_flat(server, pack, 4)
 	root.add_child(server)
 	frames = await _wait_local_settled(server)
-	_check(server.is_chunk_loaded(Vector3i(0, 0, 0)), "server world generates its authoritative chunk")
+	_check(server.is_chunk_loaded(Vector3i(0, 0, 0)), "server world generator supplies its authoritative chunk")
 	var exported: Dictionary = server.export_chunk_volume(Vector3i(0, 0, 0))
 	_check(bool(exported.get("loaded", false)) and exported.size == Vector3i(8, 8, 8) and exported.ids.size() == 512 and exported.orientations.size() == 512 and str(exported.get("hash", "")).length() > 0, "export_chunk_volume returns ids, orientations, size and content hash")
 	var missing_export: Dictionary = server.export_chunk_volume(Vector3i(9, 0, 9))
@@ -214,7 +221,6 @@ func _run() -> void:
 	client.set_worker_threads(1)
 	client.set_stream_center(Vector3(4.5, 4.5, 4.5))
 	client.set_registry(registry)
-	client.set_remote_source(true)
 	root.add_child(client)
 	var requests: Array = []
 	client.chunk_requested.connect(func(coord): requests.append(coord))
@@ -223,8 +229,8 @@ func _run() -> void:
 		if not requests.is_empty():
 			break
 	var client_stats: Dictionary = client.get_stats()
-	_check(requests == [Vector3i(0, 0, 0)] and client.get_stats().loaded_chunks == 0, "remote source emits chunk_requested instead of generating locally")
-	_check(bool(client_stats.get("remote_source", false)) and int(client_stats.get("requested_chunks", 0)) == 1 and int(client_stats.get("queued_chunks", 0)) == 0, "remote client tracks pending requests without generation jobs")
+	_check(requests == [Vector3i(0, 0, 0)] and client.get_stats().loaded_chunks == 0, "world emits chunk_requested for wanted chunks instead of generating locally")
+	_check(int(client_stats.get("requested_chunks", 0)) == 1 and int(client_stats.get("loaded_chunks", 0)) == 0 and int(client_stats.get("worker_threads", -1)) == 1, "client tracks pending chunk requests while waiting for supplied volumes")
 	_check(client.supply_chunk_volume(Vector3i(0, 0, 0), exported.ids, exported.orientations), "client accepts a supplied chunk volume")
 	_check(client.is_chunk_loaded(Vector3i(0, 0, 0)) and client.get_stats().loaded_chunks == 1 and client.get_stats().requested_chunks == 0, "supplied chunk loads and clears its request")
 	var client_export: Dictionary = client.export_chunk_volume(Vector3i(0, 0, 0))
@@ -266,7 +272,6 @@ func _run() -> void:
 	edge.set_worker_threads(1)
 	edge.set_stream_center(Vector3(4.5, 4.5, 4.5))
 	edge.set_registry(registry)
-	edge.set_remote_source(true)
 	root.add_child(edge)
 	var edge_requests: Array = []
 	edge.chunk_requested.connect(func(coord): edge_requests.append(coord))
@@ -306,6 +311,7 @@ func _run() -> void:
 	_check(cache_entries_before >= 1 and int(edge_stats.get("occlusion_cache_entries", 0)) == cache_entries_before, "occlusion cache keeps the pair entries across remeshes")
 	_check(reuse_count >= 1, "repeated cube/slab remesh reuses cached occlusion results (hits/local=%d)" % reuse_count)
 	edge.queue_free()
+	server_gen.detach()
 	server.queue_free()
 	await process_frame
 	await process_frame

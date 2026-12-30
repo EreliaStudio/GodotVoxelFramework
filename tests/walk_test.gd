@@ -3,6 +3,8 @@ extends SceneTree
 ## small room), physics course collisions (walls, murets, stairs, ramp, jump, fall) and
 ## FPS / TPS camera toggle with SpringArm3D wall collision.
 
+const TestTerrain = preload("res://tests/fixtures/test_terrain.gd")
+
 var _passed := 0
 var _failed := 0
 
@@ -53,6 +55,7 @@ func _run() -> void:
 	world.set_vertical_radius(2)
 	world.set_stream_center(Vector3(0.5, 12.0, 20.5))
 	world.set_registry(snap["registry"])
+	var terrain_gen: VoxelGenerator = TestTerrain.attach_flat(world, pack, PredefinedRoom.PLATEAU_TOP_CELL)
 	root.add_child(world)
 	var frames := 0
 	while frames < 600:
@@ -204,6 +207,7 @@ func _run() -> void:
 	_check(cam.global_position.distance_to(eye) < 0.08, "FPS camera returns to the player's eyes (dist=%.3f)" % cam.global_position.distance_to(eye))
 	_check(not bool(player.get("_body_visual").visible), "player body is hidden in FPS")
 
+	terrain_gen.detach()
 	_release_inputs()
 	print("[walk] RESULT passed=%d failed=%d" % [_passed, _failed])
 	print("[walk] %s" % ("PASS" if _failed == 0 else "FAIL"))

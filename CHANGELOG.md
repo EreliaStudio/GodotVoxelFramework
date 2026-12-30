@@ -2,6 +2,42 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.19.0] — 2026-12-30
+
+Remove the legacy native terrain generator from `VoxelWorld`; streaming/meshing only.
+
+### Removed
+
+- Removed the built-in `VoxelWorld` terrain generator entirely: `NoiseOctave` /
+  `TerrainProfile` structs, value-noise height/octaves, surface/subsurface/fill layers,
+  procedural tree placement, spawn plateau, worker `generate` jobs, the `terrain_profile`
+  property (`set_terrain_profile` / `get_terrain_profile`), `get_terrain_height_at`,
+  `debug_generate_chunk`, `generate_chunk_volume` and the obsolete `remote_source` toggle
+  (`set_remote_source` / `get_remote_source` and its property).
+- Removed `MiniBaseTerrainPass` from the example game generation folder (it only called the
+  removed native `generate_chunk_volume` helper).
+- Removed `terrain_profile` from `VoxelSaveStore` world config capture/apply; old saves that
+  still contain it are normalized by dropping the field. Removed legacy world-height fallbacks
+  from `VoxelGenerator` / `VoxelGenerationContext` (fallback height is 0 when no pass provides
+  one).
+
+### Changed
+
+- `VoxelWorld` is now purely a streaming/meshing/collision/edits container with an external
+  chunk source: wanted chunks emit `chunk_requested(coord)` and are supplied through
+  `supply_chunk_volume(coord, ids, orientations)` by a `VoxelGenerator` pipeline, the network
+  client or game code. Worker threads only mesh/remesh snapshots. Stats expose
+  `requested_chunks` / `pending_remesh` and no longer report `generated_chunks`,
+  `last_generation_ms`, `queued_chunks` or `remote_source`.
+- `VoxelGenerator.attach(world)` connects the pass pipeline as the external chunk request
+  handler without toggling any world mode; `VoxelClient` binds directly to the world.
+- Tests and example worlds use game-layer `MiniDataTerrainPass` flat profiles through
+  `tests/fixtures/test_terrain.gd`; added checks that legacy `VoxelWorld` terrain APIs are
+  absent and that old save `terrain_profile` fields are dropped. Test counts: contract 207,
+  shared foundation 41, generator 92, save/load 57; full suite 786 assertions.
+- Docs updated (README, GENERATION, ARCHITECTURE, COMMON_FOUNDATION, MINI_MINECRAFT,
+  PROJECT_SKELETON, MULTIPLAYER, VOXELS_AND_MODELS, addon README); version 0.19.0.
+
 ## [0.18.0] — 2026-12-30
 
 Restore the framework/game boundary: framework provides generation interfaces only.

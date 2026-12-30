@@ -16,7 +16,7 @@ godot --path . -- --solo       # direct hidden-solo session
 | Area | State | Where / notes |
 | --- | --- | --- |
 | Data-only content pack | **Done** | `starter_pack/` seeded to `user://pack` (9 shapes, 25 voxels, 6 parts, 2 models, 2 animations). Studio edits shapes/voxels/parts/models/animations. |
-| Block world | **Done** | `VoxelWorld`: 16³ chunks, C++ occlusion mesher, exact partial-face clipping, neighbour-aware remesh, collision, DDA raycast, oriented edits, streaming 1–4 worker threads. |
+| Block world | **Done** | `VoxelWorld`: pure streaming/meshing/edits container (no built-in generation; chunks come from the attached `VoxelGenerator` via `chunk_requested` / `supply_chunk_volume`), 16³ chunks, C++ occlusion mesher, exact partial-face clipping, neighbour-aware remesh, collision, DDA raycast, oriented edits, meshing/remesh worker threads 1–4. |
 | Terrain & prefabs | **Done** | `MiniVoxelWorldGenerator extends VoxelGenerator` (generic framework engine); all concrete passes live in `examples/mini_minecraft/generation/` (game layer): `MiniDataTerrainPass` reading the data-only profile from `mods/mini_minecraft/generation/mini_meadow.json`, `MiniPrefabPlacementPass` for spawn room/course, `MiniPrefabScatterPass` for trees/rocks. Framework provides only pass/column interfaces, column cache, prefab buffer/markers and WorkerThreadPool threading. |
 | Player & camera | **Done** | `player.gd`: FPS/TPS toggle `V`, WASD/ZQSD, jump, sprint, step-up, slope limit, `SpringArm3D` TPS camera with wall pull-in. |
 | Break / place blocks | **Done (creative)** | Left click breaks, right click places the selected voxel, `R` rotates, `F` flips. Client sends edit intents; server validates/applies/journal/broadcasts. |
@@ -36,7 +36,7 @@ godot --path . -- --solo       # direct hidden-solo session
 | `examples/mini_minecraft/main.gd` | Main menu, session modes (solo/host/join/dedicated), HUD/hotbar, pause menu, save requests, remote proxies, Studio wiring, showcase entities. |
 | `examples/mini_minecraft/player.gd` | CharacterBody3D controller, step-up, FPS/TPS camera. |
 | `examples/mini_minecraft/mini_world_generator.gd` | `VoxelGenerator` pipeline registering game-layer passes from `generation/`. |
-| `examples/mini_minecraft/generation/` | Game-layer generation implementations (business logic): `MiniGenerationData`, `MiniDataTerrainPass`, `MiniNoiseTerrainPass`, `MiniCavesPass`, `MiniOreVeinsPass`, `MiniReplacePass`, `MiniBaseTerrainPass`, `MiniEmptyChunkPass`, `MiniPrefabPlacementPass`, `MiniPrefabScatterPass`. Nothing here is in the addon. |
+| `examples/mini_minecraft/generation/` | Game-layer generation implementations (business logic): `MiniGenerationData`, `MiniDataTerrainPass`, `MiniNoiseTerrainPass`, `MiniCavesPass`, `MiniOreVeinsPass`, `MiniReplacePass`, `MiniEmptyChunkPass`, `MiniPrefabPlacementPass`, `MiniPrefabScatterPass`. Nothing here is in the addon. |
 | `examples/mini_minecraft/mini_game_content.gd` | Custom `biome` content type + Biomes page. |
 | `examples/mini_minecraft/mini_game_visuals.gd` | Seeds pure visual entities for the pack. |
 | `mods/mini_minecraft/prefabs/` | Server-only data prefabs (never sent to clients): `spawn_room.json` (with `spawn` marker), `physics_course.json`, `tree_oak.json`, `rock.json`. |
@@ -58,7 +58,7 @@ main menu / CLI
 server (host/dedicated):
   VoxelContentPack.load_or_create() + game content installs (biomes, entities)
   snapshot = pack.build_snapshot() + pack hash (SHA-256 of pack directory)
-  VoxelWorld + MiniVoxelWorldGenerator.attach(world) (remote-source sink, worker_threads 2-4)
+  VoxelWorld + MiniVoxelWorldGenerator.attach(world) (external chunk source, worker_threads 2-4)
     height (data profile in mods/) → spawn_prefabs (mods/ prefabs) → trees/rocks prefab scatter
   local_observer_enabled=false, stream anchor at spawn (dedicated)
   VoxelServer.start(port, pack_hash) → stream per-player observers
@@ -66,7 +66,7 @@ server (host/dedicated):
 
 client:
   load same pack + installs → snapshot (models/entities available locally)
-  VoxelWorld remote_source=true → VoxelClient.start → hello/welcome
+  VoxelWorld (external chunk source) → VoxelClient.start → hello/welcome
   welcome sets world config/spawn; client auto-observes remote players
   requested chunks → supply_chunk_volume → occlusion mesh/collision
   spawn prefab chunks loaded + game_ready → teleport spawn → enable controls
@@ -149,11 +149,11 @@ Suggested order (nothing here is implemented yet unless marked):
 
 ## Current validation
 
-`scripts/test.sh` runs the full suite — **793 assertions**:
-208 contract + 32 occlusion + 58 streaming + 117 extensibility + 46 shared foundation +
-44 visual entities + 94 generator + 56 real ENet multiplayer + 56 save/load + 23 walkability +
+`scripts/test.sh` runs the full suite — **786 assertions**:
+207 contract + 32 occlusion + 58 streaming + 117 extensibility + 41 shared foundation +
+44 visual entities + 92 generator + 56 real ENet multiplayer + 57 save/load + 23 walkability +
 59 studio integration. Tests drive the real example scene for the menu, hidden-solo startup,
 Studio, pack-save server restart, creative hotbar paging and the data/column/prefab generator
 pipeline (server mods prefabs + generation profile, columns, scatter filters/variants/markers,
-negative-Y chunks, translucent voxels, prefab buffer spill and eviction, native threaded
-generation, multi-world ENet switching/save catalogue/selection/restore).
+negative-Y chunks, translucent voxels, prefab buffer spill and eviction, threaded generation,
+multi-world ENet switching/save catalogue/selection/restore).

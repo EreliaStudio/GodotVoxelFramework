@@ -1,7 +1,7 @@
 extends SceneTree
 ## Pass-based world generator tests: generation context, ordered/extensible passes,
-## native base terrain pass, caves/ores/replace passes, deterministic cross-chunk prefab
-## scatter, VoxelWorld attachment (remote-source streaming) and the demo generator pipeline.
+## caves/ores/replace passes, deterministic cross-chunk prefab scatter, external
+## generator-to-VoxelWorld streaming and the demo generator pipeline.
 
 var _passed := 0
 var _failed := 0
@@ -143,23 +143,16 @@ func _run() -> void:
 	_check(generator.count_passes() == 0 and empty_packet.voxel_count == 0 and empty_packet.pass_count == 0, "clear_passes leaves a valid empty generator")
 
 	# ------------------------------------------------------------------
-	# 3. Native BaseTerrainPass reuses VoxelWorld terrain profile.
+	# 3. VoxelWorld has no built-in terrain generation: generators are external sources.
 	# ------------------------------------------------------------------
 	var world := VoxelWorld.new()
-	world.set_seed(2026)
-	world.set_chunk_size(16)
-	world.set_registry(registry)
-	var base_generator := VoxelGenerator.new()
-	base_generator.add_pass(MiniBaseTerrainPass.new())
-	base_generator.attach(world)
-	var base_packet := base_generator.generate_chunk(Vector3i(0, 0, 0))
-	var native_packet: Dictionary = world.generate_chunk_volume(Vector3i(0, 0, 0))
-	var debug_info: Dictionary = world.debug_generate_chunk(Vector3i(0, 0, 0))
-	_check(base_packet.ids == native_packet.ids and base_packet.orientations == native_packet.orientations and int(base_packet.voxel_count) == int(native_packet.voxel_count), "BaseTerrainPass produces exactly the native C++ terrain volume (ids, orientations, voxel count)")
-	_check(str(native_packet.hash) == str(debug_info.hash) and int(native_packet.voxel_count) == int(debug_info.voxel_count) and base_packet.ids.size() == 4096 and str(base_packet.hash).length() == 64, "generate_chunk_volume matches debug_generate_chunk native hash and voxel count; generator packets carry their own deterministic SHA-256")
-	_check(base_generator.is_attached() and world.get_remote_source() and world.get_stats().remote_source, "attach switches the world to remote-source generation")
-	base_generator.detach()
-	_check(not base_generator.is_attached(), "detach releases the generator from the world")
+	_check(not world.has_method("generate_chunk_volume") and not world.has_method("debug_generate_chunk") and not world.has_method("get_terrain_height_at") and not world.has_method("set_terrain_profile") and not world.has_method("set_remote_source"), "VoxelWorld exposes no built-in terrain generator, terrain profile or remote-source toggle")
+	var standalone := VoxelGenerator.new()
+	standalone.chunk_size = 16
+	standalone.add_callable("packet", func(c: VoxelGenerationContext): c.set_voxel(0, 0, 0, 1))
+	var standalone_packet := standalone.generate_chunk(Vector3i.ZERO)
+	_check(standalone_packet.ids[0] == 1 and standalone_packet.ids.size() == 4096 and str(standalone_packet.hash).length() == 64, "standalone generator builds deterministic SHA-256 packets without an attached world")
+	world.free()
 
 	# ------------------------------------------------------------------
 	# 4. Caves, ore veins and replace passes.
@@ -625,7 +618,7 @@ func _run() -> void:
 	await process_frame
 
 	# ------------------------------------------------------------------
-	# 6. Attached generator feeds VoxelWorld remote-source streaming.
+	# 6. Attached generator feeds VoxelWorld external chunk streaming.
 	# ------------------------------------------------------------------
 	var stream_world := VoxelWorld.new()
 	stream_world.set_seed(2026)
@@ -636,7 +629,7 @@ func _run() -> void:
 	stream_world.set_stream_center(Vector3(4.5, 4.5, 4.5))
 	stream_world.set_registry(registry)
 	var stream_gen := VoxelGenerator.new()
-	stream_gen.add_pass(MiniBaseTerrainPass.new())
+	stream_gen.add_pass(MiniEmptyChunkPass.new())
 	stream_gen.add_callable("marker", func(c: VoxelGenerationContext): c.set_voxel(2, 2, 2, 8, 1, true))
 	stream_gen.attach(stream_world)
 	root.add_child(stream_world)
@@ -645,15 +638,16 @@ func _run() -> void:
 	_check(stream_world.get_voxel(Vector3i(2, 2, 2)) == 8 and stream_world.get_voxel_orientation(Vector3i(2, 2, 2)) == 5 and stream_gen.generated_chunks == 1, "pass output is visible in the live world volume (orientation turns=1+flip)")
 	var exported: Dictionary = stream_world.export_chunk_volume(Vector3i(0, 0, 0))
 	var regenerated := stream_gen.generate_chunk(Vector3i(0, 0, 0))
-	_check(exported.ids == regenerated.ids and exported.orientations == regenerated.orientations and stream_world.get_stats().remote_source and int(stream_world.get_stats().requested_chunks) == 0, "streamed chunk volume matches standalone generator output and is tracked as remote-source")
+	_check(exported.ids == regenerated.ids and exported.orientations == regenerated.orientations and int(stream_world.get_stats().requested_chunks) == 0, "streamed chunk volume matches standalone generator output and clears the pending request")
 	_check(stream_world.set_voxel_oriented(Vector3i(2, 2, 2), 9, 0, false) and stream_world.get_voxel(Vector3i(2, 2, 2)) == 9, "normal world edits still work on generator-supplied chunks")
 	stream_gen.detach()
+	_check(not stream_gen.is_attached(), "detach releases the generator from the world")
 	stream_world.queue_free()
 	await process_frame
 	await process_frame
 
 	# ------------------------------------------------------------------
-	# 6b. Native multithreaded pass generation (WorkerThreadPool).
+	# 6b. Threaded pass generation (WorkerThreadPool).
 	# ------------------------------------------------------------------
 	var threaded_world := VoxelWorld.new()
 	threaded_world.set_seed(2026)
@@ -676,7 +670,7 @@ func _run() -> void:
 		for coord_now in wanted_now:
 			if not threaded_world.is_chunk_loaded(coord_now):
 				return false
-		return int(threaded_world.get_stats().get("queued_chunks", 0)) == 0
+		return int(threaded_world.get_stats().get("requested_chunks", 0)) == 0
 	, 15000)
 	var threaded_wanted: Array = threaded_world.get_wanted_chunks()
 	_check(threaded_loaded and threaded_wanted.size() == 9 and threaded_world.get_loaded_chunks().size() == 9 and threaded_gen.generated_chunks >= 9, "threaded generator (worker_threads=4) streams all wanted chunks asynchronously (%d wanted, %d generated)" % [threaded_wanted.size(), threaded_gen.generated_chunks])
@@ -706,9 +700,7 @@ func _run() -> void:
 	demo.attach(demo_world)
 	var demo_packet := demo.generate_chunk(Vector3i(2, 0, 1))
 	var demo_packet2 := demo.generate_chunk(Vector3i(2, 0, 1))
-	var demo_native: Dictionary = demo_world.generate_chunk_volume(Vector3i(2, 0, 1))
 	_check(str(demo_packet.hash) == str(demo_packet2.hash) and demo_packet.pass_count == 4 and int(demo_packet.voxel_count) > 0, "demo pipeline generation is deterministic and reports 4 executed passes")
-	_check(str(demo_packet.hash) != str(demo_native.hash), "demo pipeline replaces the native terrain profile (Perlin heights + prefabs change the chunk)")
 	var spawn_chunk := demo.generate_chunk(Vector3i(0, 0, 0))
 	var course_chunk := demo.generate_chunk(Vector3i(0, 0, 1))
 	_check(carried_id(spawn_chunk, 5, 10, 8) == 8 and carried_id(course_chunk, 12, 10, 9) == 1 and carried_id(course_chunk, 12, 11, 9) == 21, "spawn room and physics course prefabs are baked into generated chunks near spawn (no server edits/journal)")

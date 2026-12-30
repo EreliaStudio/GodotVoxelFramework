@@ -4,10 +4,13 @@ extends Node
 ##  * otherwise       : real ENet VoxelClient, performs scripted chunk/edit/player/event probes
 ##                       and writes a JSON result file (--out).
 
+const TestTerrain = preload("res://tests/fixtures/test_terrain.gd")
+
 var _args: PackedStringArray
 var _server: VoxelServer
 var _world: VoxelWorld
 var _world_dungeon: VoxelWorld
+var _world_generators: Array = []
 var _ready_file: String = ""
 var _stats_file: String = ""
 var _parent_pid: int = 0
@@ -45,10 +48,14 @@ func _pack_dir() -> String:
 	return dir
 
 
-func _load_registry() -> VoxelRegistry:
+func _load_pack() -> VoxelContentPack:
 	var pack := VoxelContentPack.new()
 	pack.load_dir(_pack_dir())
-	var snapshot: Dictionary = pack.build_snapshot(true)
+	return pack
+
+
+func _load_registry() -> VoxelRegistry:
+	var snapshot: Dictionary = _load_pack().build_snapshot(true)
 	return snapshot["registry"]
 
 
@@ -75,6 +82,7 @@ func _start_dedicated() -> void:
 	_world.set_vertical_radius(1)
 	_world.set_worker_threads(1)
 	_world.set_registry(_load_registry())
+	_world_generators.append(TestTerrain.attach_flat(_world, _load_pack(), 10))
 	_world.set_local_observer_enabled(false)
 	_world.set_stream_center(Vector3(8.5, 12.5, 20.5))
 	add_child(_world)
@@ -90,6 +98,7 @@ func _start_dedicated() -> void:
 		_world_dungeon.set_vertical_radius(1)
 		_world_dungeon.set_worker_threads(1)
 		_world_dungeon.set_registry(_load_registry())
+		_world_generators.append(TestTerrain.attach_flat(_world_dungeon, _load_pack(), 10))
 		_world_dungeon.set_local_observer_enabled(false)
 		_world_dungeon.set_stream_center(Vector3(8.5, 12.5, 8.5))
 		add_child(_world_dungeon)
@@ -258,7 +267,6 @@ func _start_client() -> void:
 	_world.set_worker_threads(1)
 	_world.set_stream_center(position)
 	_world.set_registry(_load_registry())
-	_world.set_remote_source(true)
 	add_child(_world)
 	var client := VoxelClient.new()
 	client.name = "Client"

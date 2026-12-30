@@ -1,6 +1,8 @@
 extends SceneTree
 ## Headless test suite for the Godot Voxel Framework core + in-game creator.
 
+const TestTerrain = preload("res://tests/fixtures/test_terrain.gd")
+
 var _failed := 0
 var _passed := 0
 var _pack: VoxelContentPack
@@ -186,6 +188,7 @@ func _run() -> void:
 	world.set_vertical_radius(2)
 	world.set_stream_center(Vector3(0.5, 12.0, 20.5))
 	world.set_registry(snap["registry"])
+	var terrain_gen: VoxelGenerator = TestTerrain.attach_flat(world, _pack, PredefinedRoom.PLATEAU_TOP_CELL)
 	root.add_child(world)
 	var frames := 0
 	var room_ready := false
@@ -200,7 +203,7 @@ func _run() -> void:
 		if room_ready:
 			break
 	_check(room_ready, "world streams all chunks required by the predefined room (%d loaded, %d frames)" % [int(world.get_stats().get("loaded_chunks", 0)), frames])
-	_check(world.get_terrain_height_at(0, 0) == PredefinedRoom.PLATEAU_TOP_CELL, "spawn plateau is flattened by the generator")
+	_check(terrain_gen.sample_height(0, 0) == PredefinedRoom.PLATEAU_TOP_CELL and world.get_voxel(Vector3i(0, PredefinedRoom.PLATEAU_TOP_CELL, 0)) != 0 and world.get_voxel(Vector3i(0, PredefinedRoom.PLATEAU_TOP_CELL + 1, 0)) == 0, "spawn plateau is flattened by the game-layer terrain pass attached to the world")
 	var applied_room := PredefinedRoom.build(world, {})
 	_check(applied_room > 1500, "predefined room applies its voxel edits in one batch (%d edits)" % applied_room)
 	_check(world.get_voxel(Vector3i(-8, 11, 10)) == 8, "great hall wall built from bricks")
@@ -236,7 +239,7 @@ func _run() -> void:
 	]
 	_check(world.apply_voxel_edits(batch_edits) == 2, "batch voxel edits apply")
 	_check(world.get_voxel(Vector3i(8, 12, 9)) == 15 and world.get_voxel_orientation(Vector3i(8, 12, 9)) == 5, "batch edit stores voxel and orientation bits")
-	var surface_y := world.get_terrain_height_at(8, 8)
+	var surface_y := terrain_gen.sample_height(8, 8)
 	var surface_cell := Vector3i(8, surface_y, 8)
 	var original_id := world.get_voxel(surface_cell)
 	_check(original_id != 0, "terrain surface voxel exists at (8, %d, 8)" % surface_y)
@@ -246,12 +249,8 @@ func _run() -> void:
 	_check(world.raycast_voxel(Vector3(8.5, float(surface_y) + 6.0, 8.5), Vector3(0, -1, 0), 12.0).get("hit", false), "voxel raycast hits placed voxel")
 	_check(world.set_voxel(surface_cell, 0), "voxel can be removed")
 	_check(world.get_voxel(surface_cell) == 0, "removed voxel reads as air")
-	var gen_a: Dictionary = world.debug_generate_chunk(Vector3i(3, 0, 3))
-	var gen_b: Dictionary = world.debug_generate_chunk(Vector3i(3, 0, 3))
-	_check(gen_a.get("hash") == gen_b.get("hash") and int(gen_a.get("voxel_count", 0)) > 0, "terrain chunk generation is deterministic and non-empty")
-	world.set_seed(99)
-	var gen_c: Dictionary = world.debug_generate_chunk(Vector3i(3, 0, 3))
-	_check(gen_a.get("hash") != gen_c.get("hash"), "terrain depends on seed")
+	_check(not world.has_method("set_terrain_profile") and not world.has_method("get_terrain_profile") and not world.has_method("get_terrain_height_at") and not world.has_method("debug_generate_chunk") and not world.has_method("generate_chunk_volume") and not world.has_method("set_remote_source"), "VoxelWorld exposes no built-in terrain generation or remote-source toggle")
+	terrain_gen.detach()
 	world.queue_free()
 	await process_frame
 	await process_frame

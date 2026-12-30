@@ -1,10 +1,10 @@
 class_name VoxelSaveStore
 extends RefCounted
 ## Data-only save slots for authoritative worlds (JSON in `user://saves/<slot>.json`).
-## A save stores the world configurations (seed, sizes, terrain profile), the primary player
-## state, each world's edit journal (worlds can be rebuilt from their generator + replayed
-## edits without storing full chunk volumes) and free-form game metadata. Works for both the
-## player-hosted server and a dedicated process.
+## A save stores the world configurations (seed, sizes, view distance, vertical radius), the
+## primary player state, each world's edit journal (worlds can be rebuilt from their generator
+## + replayed edits without storing full chunk volumes) and free-form game metadata. Works for
+## both the player-hosted server and a dedicated process.
 ##
 ## Schema (format 1, additive multi-world fields):
 ##   world / edits / meta        primary/default world mirror (backward compatible)
@@ -94,7 +94,6 @@ static func world_config_from(world: VoxelWorld) -> Dictionary:
 		"voxel_size": world.get_voxel_size(),
 		"view_distance": world.get_view_distance(),
 		"vertical_radius": world.get_vertical_radius(),
-		"terrain_profile": world.get_terrain_profile(),
 	}
 
 
@@ -112,8 +111,6 @@ static func apply_world_config(world: VoxelWorld, config: Dictionary, reload: bo
 		world.set_view_distance(int(config["view_distance"]))
 	if config.has("vertical_radius"):
 		world.set_vertical_radius(int(config["vertical_radius"]))
-	if config.get("terrain_profile") is Dictionary and not (config["terrain_profile"] as Dictionary).is_empty():
-		world.set_terrain_profile(config["terrain_profile"])
 	if reload:
 		world.reload_content()
 	return true
@@ -126,6 +123,10 @@ static func apply_world_config(world: VoxelWorld, config: Dictionary, reload: bo
 static func _normalize_worlds_inplace(data: Dictionary) -> Dictionary:
 	if data.is_empty() or not data.has("world") or not data.has("edits"):
 		return data
+	# Migration: older saves stored a native terrain profile in world configs. VoxelWorld has
+	# no built-in terrain generation anymore, so drop the legacy field on normalization.
+	if data["world"] is Dictionary:
+		(data["world"] as Dictionary).erase("terrain_profile")
 	var default_id := str(data.get("default_world_id", "default"))
 	if default_id == "":
 		default_id = "default"
@@ -170,6 +171,8 @@ static func _normalize_worlds_inplace(data: Dictionary) -> Dictionary:
 		entry["id"] = wid
 		if not (entry.get("config") is Dictionary):
 			entry["config"] = {}
+		else:
+			(entry["config"] as Dictionary).erase("terrain_profile")
 		if not (entry.get("edits") is Array):
 			entry["edits"] = []
 		if not (entry.get("spawn") is Array):

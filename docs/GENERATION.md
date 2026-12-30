@@ -11,8 +11,10 @@ another game provide their own passes (C++ native or GDScript) against the same 
 
 ## What the framework provides
 
-- **World streaming** — `VoxelWorld` (C++): chunk grid (including negative-Y chunks), worker
-  meshing, occlusion mesher, collision, DDA raycast, edits, remote chunk sink.
+- **World streaming/meshing** — `VoxelWorld` (C++): chunk grid (including negative-Y chunks),
+  occlusion meshing/remesh workers, collision, DDA raycast, edits and an **external chunk
+  source** (`chunk_requested` / `supply_chunk_volume`). It never generates chunks itself (no
+  built-in terrain profile/noise/trees/plateau).
 - **View range around every player** — multi-observer streaming: the local observer plus one
   observer per networked player (`set_stream_observer`, radius/vertical radius/priority,
   hysteresis, `chunk_requested` / `supply_chunk_volume`). The server streams each player's
@@ -104,16 +106,16 @@ var generator := VoxelGenerator.new()
 generator.add_pass(MyHeightColumnPass.new())
 generator.add_pass(MyPrefabPass.new())   # uses ctx.place_prefab() / ctx.column()
 generator.worker_threads = 4             # optional WorkerThreadPool execution
-generator.attach(world)                  # world becomes remote-source sink
+generator.attach(world)                  # answers the world's external chunk requests
 add_child(world)
 ```
 
 ## How it runs
 
 1. `VoxelWorld` owns streaming (local + networked-player observers, priorities, hysteresis,
-   occlusion meshing and remesh workers). `VoxelGenerator.attach(world)` switches the world to
-   remote-source mode: the native worker generator does not run; the world emits
-   `chunk_requested(coord)` whenever a wanted chunk needs data.
+   occlusion meshing and remesh workers). It has no built-in generation: it emits
+   `chunk_requested(coord)` whenever a wanted chunk needs data. `VoxelGenerator.attach(world)`
+   connects the pass pipeline as the handler for those requests.
 2. `VoxelGenerator` answers each request: allocates a `VoxelGenerationContext`, runs enabled
    passes in order, hashes the volume and calls
    `world.supply_chunk_volume(coord, ids, orientations)`. The world meshes/collides the chunk
@@ -156,9 +158,9 @@ A pass opts in with `provides_columns = true` and overrides
 and context `column(wx, wz)`), so the same column is computed once and reused across chunks
 and passes; evicted columns are recomputed deterministically.
 
-`context.height_at(world_x, world_z)` uses the last enabled pass with `provides_height` (or
-the world native profile fallback). A height pass may also be a column pass so heights are
-cached once per column.
+`context.height_at(world_x, world_z)` uses the cached column height, populated by column passes
+or falling back to the last enabled pass with `provides_height` (0 when no pass provides a
+height). A height pass may also be a column pass so heights are cached once per column.
 
 ## Generation context API
 
@@ -169,7 +171,7 @@ cached once per column.
 | `get_voxel/set_voxel`, `get_orientation`, `get_world_voxel/set_world_voxel` | Local/world cell access. |
 | `fill_box` / `fill_world_box`, `column_top`, `voxel_count`, `count_id` | Buffer helpers. |
 | `column(world_x, world_z)` | Cached `VoxelGenerationColumn` (computed once). |
-| `height_at(world_x, world_z)` | Surface height from cached column / height pass / world fallback. |
+| `height_at(world_x, world_z)` | Surface height from cached column / height-providing pass (0 without one). |
 | `place_prefab(prefab, origin, turns, options)` | Generic prefab placement via `VoxelPrefabBuffer`; writes only this chunk's cells; markers registered once. Options: `key`, `skip_existing`. |
 | `unit2/unit3/value_noise2/fbm2/value_noise3/fbm3` | Deterministic hash/noise helpers (math utilities only; not terrain logic). |
 | `state: Dictionary` | Per-chunk metadata shared between passes. |
@@ -225,7 +227,7 @@ These are **game-layer** implementations, not part of the addon:
 | `MiniGenerationData` | Data-only JSON generation profile loader/validator used by the example (fields, height, flat regions, rules; game-specific). |
 | `MiniDataTerrainPass` | Column + terrain pass driven by `MiniGenerationData` (the mini game `height` pass). |
 | `MiniNoiseTerrainPass` | Simple code-configured noise height pass example. |
-| `MiniBaseTerrainPass` / `MiniEmptyChunkPass` | Legacy world-profile base pass / air reset examples. |
+| `MiniEmptyChunkPass` | Air-reset pass example for generators built from scratch. |
 | `MiniCavesPass`, `MiniOreVeinsPass`, `MiniReplacePass` | Example cave/ore/replace pass implementations. |
 | `MiniPrefabPlacementPass` | Explicit prefab placement pass (uses `context.place_prefab`, snap-to-surface). |
 | `MiniPrefabScatterPass` | Grid scatter pass with filters (biome/surface/height/slope), weighted variants, jitter, exclusions and per-column decisions. |
@@ -257,7 +259,7 @@ translucent cells cull shared faces. See
 
 ## Tests and limitations
 
-`tests/generator_test.gd` (94 checks) covers the generic script pass interface and engine
+`tests/generator_test.gd` (92 checks) covers the generic script pass interface and engine
 (context buffers/hashes/noise, pass ordering/callables/alias, column cache hits/eviction,
 prefab buffer buckets/spill/eviction, generated markers, negative-Y, `WorkerThreadPool`
 threaded generation) and exercises the example game passes (`MiniGenerationData`,

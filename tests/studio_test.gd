@@ -71,7 +71,7 @@ func _run() -> void:
 	var solo_world: VoxelWorld = main.get("world")
 	_check(solo_client != null and solo_client.is_joined() and solo_client.get_local_peer_id() > 1, "solo client is a real ENet client connected to a server-assigned peer id")
 	_check(solo_launcher != null and solo_launcher.pid > 0 and solo_launcher.port > 0 and solo_client.get_welcome().get("server_name", "") != "", "solo runs a real hidden dedicated server subprocess on loopback (UDP port %d)" % (solo_launcher.port if solo_launcher != null else 0))
-	_check(solo_world != null and bool(solo_world.get_stats().get("remote_source", false)) and int(solo_world.get_stats().get("generated_chunks", 0)) == 0, "solo client world never generates terrain locally (authoritative server supplies chunks)")
+	_check(solo_world != null and int(solo_client.get_stats().get("chunks_received", 0)) >= 10, "solo client world receives its terrain chunks from the authoritative server (no local chunk generation)")
 	var solo_pid_before := solo_launcher.pid if solo_launcher != null else 0
 	_check(int(solo_world.get_stats().get("loaded_chunks", 0)) >= 10 and bool(solo_client.get_stats().get("game_ready", false)), "solo client received game_ready and streamed room chunks from the local server (%d loaded)" % (int(solo_world.get_stats().get("loaded_chunks", 0)) if solo_world != null else 0))
 	var main_pack: VoxelContentPack = main.get("pack")

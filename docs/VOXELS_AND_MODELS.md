@@ -98,9 +98,11 @@ At runtime a `VoxelWorld` chunk is a `Volume` of `ids` + per-cell `orientations`
 
 World cells are chunked (`chunk_size` 8–32, default 16) and streamed around one local observer
 plus any number of extra observers (`set_stream_observer`), with priority, hysteresis and
-occlusion-aware cross-chunk remeshing. Clients use `set_remote_source(true)` and supply chunks
-from the authoritative server. World generation is configured with `terrain_profile` and/or a
-`VoxelGenerator` pass pipeline ([GENERATION.md](GENERATION.md)).
+occlusion-aware cross-chunk remeshing. Every `VoxelWorld` streams from an external chunk
+source: wanted chunks emit `chunk_requested` and are supplied through `supply_chunk_volume`
+(by a `VoxelGenerator` pipeline on the server, by the network client with server chunks, or
+directly by game code). The world never generates terrain itself; generation lives in
+game-layer `VoxelGenerator` passes ([GENERATION.md](GENERATION.md)).
 
 ## 2b. Translucent voxels (water, glass)
 

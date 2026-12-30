@@ -18,10 +18,9 @@ The demo game (`game/`) is only a thin consumer of the addon: nothing in
 | Rigid transform animations (joint rotation, node translation/scale) | **Ready** | `VoxelModelInstance.play/seek/stop_animation`, 6 easing modes; no skeletal skinning by design. |
 | Shapes, voxel orientation (turns + vertical flip), collision | **Ready** | CSG shapes, 8 oriented variants, Sparkle convention, previews. |
 | Occlusion mesher (Sparkle principle, orientations, partial faces, inner shells, neighbour chunks, cache) | **Ready** | `voxel_occlusion.*`, `voxel_mesher.*`, `OcclusionCache`, translucent voxel surface (`translucent`), tests `occlusion_test.gd`. |
-| World streaming around local + other players, remote chunk source | **Ready** | `VoxelWorld` multi-observer streamer, negative-Y chunks, `chunk_requested` / `export_chunk_volume` / `supply_chunk_volume`, tests `world_streaming_test.gd`. |
-| Configurable terrain generation | **Ready (profile)** | `VoxelWorld.terrain_profile` controls height noise octaves/base/amplitude/bounds, layer voxel ids + depth, tree generation ids/density/trunk/surface threshold, and plateau rectangle/top/margin. Defaults reproduce the starter terrain; games override per world. Changing it reloads chunks. |
+| World streaming around local + other players, external chunk source | **Ready** | `VoxelWorld` multi-observer streamer, negative-Y chunks, `chunk_requested` / `export_chunk_volume` / `supply_chunk_volume`; no built-in terrain generation (the world only asks for and meshes chunks), tests `world_streaming_test.gd`. |
 | Pass-based complex generator | **Ready** | **Interfaces + generic engine only**: `VoxelGenerator` / `VoxelGenerationPass` / `VoxelGenerationContext` / `VoxelGenerationColumn` (optional column pass interface), bounded column cache, `VoxelPrefabBuffer`, marker registry, `WorkerThreadPool` threading; header-only C++ pass interface `NativeGenerationPass`. Concrete passes (noise/Perlin, data profiles/rules, caves, ores, replace, prefab placement/scatter) are game layer (`examples/mini_minecraft/generation/`), never in the addon. See [GENERATION.md](GENERATION.md). |
-| Custom world generator (game code) | **Ready** | Games implement `VoxelGenerationPass` / column pass in GDScript (threaded on `WorkerThreadPool`) or implement `NativeGenerationPass` in their own C++ module; framework provides engine/services. Raw remote-source hook still usable. |
+| Custom world generator (game code) | **Ready** | Games implement `VoxelGenerationPass` / column pass in GDScript (threaded on `WorkerThreadPool`) or implement `NativeGenerationPass` in their own C++ module, then attach the pipeline to the authoritative `VoxelWorld` or supply chunks directly; framework provides engine/services and the external chunk stream. |
 | Prefab authoring UI + JSON (blocks, orientation, markers tag/text/position) | **Ready** | Voxel Studio prefab tabs, `PrefabStore`. |
 | Prefab runtime (place in world, rotation, markers) | **Ready** | `PrefabRuntime`: quarter-turn transforms matching voxel orientation, block edit generation, marker world-space transform + tag lookup, `apply_to_world()` with dropped/missing reporting. Generator-placed prefabs and markers stay server-side in `mods/` (never propagated to clients). |
 | Custom content types per game (biomes, items, quests, recipes…) | **Ready** | `VoxelContentPack.register_content_type` + CRUD/validation/build/hash/zip/snapshot, example `biome`. |
@@ -30,12 +29,12 @@ The demo game (`game/`) is only a thin consumer of the addon: nothing in
 | Custom creator pages per game | **Ready** | `VoxelCreator.register_page` / `VoxelStudio.register_content_page`, `VoxelCreatorPage` base, declarative `VoxelCreatorSchemaPage`. |
 | Studio HUD / open-files / prefabs / isolation | **Ready** | `VoxelStudio`, one open call for the game. |
 | Authoritative multiplayer transport (ENet, RPCs, solo hidden subprocess, listen host, dedicated program, per-player streaming, edit journal) | **Ready** | `VoxelServer`/`VoxelClient`/`VoxelNetworkChannel`/`VoxelServerLauncher`/`VoxelRemotePlayerProxy`: pack SHA-256 handshake (`pack_hash_mismatch` + `server_hash`), player-hosted listen server + dedicated `--voxel-server` + hidden local solo server, per-player chunk streaming with queues/throttle and client remote-player observers, edit intents/journal/revision broadcasts + replay on chunk load, player states, events, custom messages, game-ready, **multi-world hosting/switching** (`register_world`, per-world journals/streams/game-ready, `world_switch`/`world_changed`). See [MULTIPLAYER.md](MULTIPLAYER.md). |
-| Save/load of authoritative worlds | **Ready** | `VoxelSaveStore` JSON slots + `VoxelServer.export/import_journal_edits`: per-world config/terrain profile/spawn/edits/revision/game-ready meta, `default_world_id`/`active_world_id`, world summaries/`select_world`, restore helpers; legacy single-world saves normalized; primary player; pack hash compatibility; client `save_game` → server write → `save_result`; hidden/dedicated `--load-save`; main menu + pause save/load. See [PROJECT_SKELETON.md](PROJECT_SKELETON.md). |
+| Save/load of authoritative worlds | **Ready** | `VoxelSaveStore` JSON slots + `VoxelServer.export/import_journal_edits`: per-world config/spawn/edits/revision/game-ready meta, `default_world_id`/`active_world_id`, world summaries/`select_world`, restore helpers; legacy single-world saves normalized and legacy `terrain_profile` fields stripped; primary player; pack hash compatibility; client `save_game` → server write → `save_result`; hidden/dedicated `--load-save`; main menu + pause save/load. See [PROJECT_SKELETON.md](PROJECT_SKELETON.md). |
 | Project skeleton cloneable (main menu, Solo/Multi/Custom pages/saves) | **Ready (new)** | Demo `game/` starts on a main menu (Solo, Host, Join, load saves, Quit), CLI `--solo/--host/--join/--load-save/--voxel-server`, pause host/join/save/load/main-menu controls; dedicated server contract documented for games cloned from this repo. |
 | Content distribution handshake (capabilities, `client_hash`, HTTP download/update) | **Partial / planned** | SHA-256 directory hash (`VoxelContentPack.hash_directory`, read-only) and zip export exist; handshake rejects mismatches and returns `server_hash`; HTTP requirement/download/update and capability manifest are still planned. |
 | Server-side GDScript mods outside packs | **Planned** | Dedicated/host servers run the project's main scene code; a trust/capability mod loader is still to design. |
 | Gameplay data layer (entities, interactions, prompts, UI, effects, sounds) | **Planned** | Not implemented yet; game-specific or future generic data types. |
-| Sparkle-style generation passes | **Ready (core)** | Framework pass/column-pass interfaces + engine (columns cache, prefab buffer/markers, threading), example game passes in `examples/mini_minecraft/generation/`, data profiles/prefabs in mods, negative-Y chunks, multi-world hosting/saves/switching. Next: public C++ pass plugin loader, generator descriptors in saves. |
+| Sparkle-style generation passes | **Ready (core)** | Framework pass/column-pass interfaces + engine (columns cache, prefab buffer/markers, threading), example game passes in `examples/mini_minecraft/generation/`, data profiles/prefabs in mods, external chunk stream on `VoxelWorld`, negative-Y chunks, multi-world hosting/saves/switching. Next: public C++ pass plugin loader, generator descriptors in saves. |
 | Multi-pack overlays (shared base pack + per-game pack merged at runtime) | **Not built** | Both games can share one pack directory/seed or identical copies (verified); layering/override semantics belong with the future pack distribution layer. |
 
 ## Sharing the same content between two games
@@ -82,8 +81,10 @@ e.g. a marker tagged `npc` whose hidden text is a model id, spawned with
 ## What stays game-specific
 
 - Content data: each game's voxels/shapes/models/prefabs/custom content folders and pages.
-- Terrain identity: each game sets its own `VoxelWorld.terrain_profile` (and, for complex
-  biomes/structures, its own generator using the remote-source hook until native passes land).
+- Terrain identity: each game implements its own `VoxelGenerator` passes (noise, data
+  profiles/rules, caves, structures, prefabs) in the game layer and attaches that pipeline to
+  the authoritative `VoxelWorld` as its external chunk source; `VoxelWorld` itself has no
+  built-in terrain profile or generator.
 - Gameplay rules: prefab marker semantics (spawns, chests, doors, connections), entities,
   items, UI, effects, sounds, progression.
 - Style/tuning: lighting, sky, rendering/performance settings, HUD.
@@ -110,8 +111,10 @@ games (in suggested priority order):
    for common conventions (model markers, light/material markers); marker semantics stay in
    the game layer until both games converge on a shared schema.
 
-Tests covering this audit live in `tests/shared_foundation_test.gd` (46 checks: shared
-packs/models/animations/caches, prefab runtime transforms/placement/markers, configurable
-terrain profile + reload), `tests/visual_test.gd` (44), `tests/generator_test.gd` (94), `tests/multiplayer_test.gd` (56)
-and `tests/save_load_test.gd` (56). See [PROJECT_SKELETON.md](PROJECT_SKELETON.md) for the
-cloneable skeleton and [MULTIPLAYER.md](MULTIPLAYER.md) for session/save details.
+Tests covering this audit live in `tests/shared_foundation_test.gd` (41 checks: shared
+packs/models/animations/caches, prefab runtime transforms/placement/markers, game-layer
+data-driven terrain supplied through the external generator + generator swap/reload, absence
+of legacy `VoxelWorld` terrain APIs), `tests/visual_test.gd` (44), `tests/generator_test.gd`
+(92), `tests/multiplayer_test.gd` (56) and `tests/save_load_test.gd` (57). See
+[PROJECT_SKELETON.md](PROJECT_SKELETON.md) for the cloneable skeleton and
+[MULTIPLAYER.md](MULTIPLAYER.md) for session/save details.

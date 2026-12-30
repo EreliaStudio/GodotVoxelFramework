@@ -103,9 +103,6 @@ func _ready() -> void:
 	world.set_view_distance(3)
 	world.set_vertical_radius(2)
 	world.set_registry(snapshot["registry"])
-	if _session_mode != "host":
-		# Clients (including the hidden solo mode) never generate terrain locally.
-		world.set_remote_source(true)
 	add_child(world)
 
 	player = CharacterBody3D.new()
@@ -790,7 +787,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 # ===========================================================================
-# Multiplayer session layer (authoritative ENet server / remote-source client)
+# Multiplayer session layer (authoritative ENet server / network client)
 # ===========================================================================
 
 func _exit_tree() -> void:
@@ -890,8 +887,6 @@ func _run_dedicated() -> void:
 		world.set_chunk_size(int(saved_world.get("chunk_size", 16)))
 		world.set_view_distance(int(saved_world.get("view_distance", 3)))
 		world.set_vertical_radius(int(saved_world.get("vertical_radius", 2)))
-		if saved_world.get("terrain_profile") is Dictionary:
-			world.set_terrain_profile(saved_world["terrain_profile"])
 	world.set_worker_threads(clampi(OS.get_processor_count(), 2, 4))
 	world.set_registry(snapshot["registry"])
 	world.set_local_observer_enabled(false)
@@ -1060,7 +1055,6 @@ func _start_solo(slot: String = "") -> void:
 		_local_server_extra_args.append("--load-save")
 		_local_server_extra_args.append(slot)
 	world.set_local_observer_enabled(true)
-	world.set_remote_source(true)
 	world.set_registry(snapshot["registry"])
 	world.clear_stream_observers()
 	world.reload_content()
@@ -1107,7 +1101,6 @@ func _connect_client(host: String, port: int) -> void:
 	_net_client.stop()
 	world.set_local_observer_enabled(true)
 	world.clear_stream_observers()
-	world.set_remote_source(true)
 	world.set_registry(snapshot["registry"])
 	world.reload_content()
 	world.set_stream_target(player.get_path())

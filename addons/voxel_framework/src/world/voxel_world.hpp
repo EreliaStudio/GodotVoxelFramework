@@ -49,50 +49,11 @@ namespace vx
 		}
 	};
 
-	struct NoiseOctave
-	{
-		float frequency = 0.05f;
-		float weight = 1.0f;
-		float offset_x = 0.0f;
-		float offset_y = 0.0f;
-		int seed_offset = 0;
-	};
-
-	/// Data-driven built-in terrain generator profile (configurable from GDScript via
-	/// VoxelWorld.terrain_profile). Defaults reproduce the framework starter terrain; games
-	/// override height noise/layers/trees/plateau for their own world identity.
-	struct TerrainProfile
-	{
-		float base_height = 6.0f;
-		float amplitude = 10.0f;
-		int min_height = 3;
-		int max_height = 24;
-		int cutoff_y = 40;
-		std::vector<NoiseOctave> octaves;
-		int32_t layer_surface = 3;
-		int32_t layer_subsurface = 2;
-		int32_t layer_fill = 1;
-		int subsurface_depth = 3;
-		bool trees_enabled = true;
-		int tree_density = 256;
-		int tree_min_surface = 7;
-		int tree_trunk_min = 4;
-		int tree_trunk_max = 5;
-		int32_t tree_trunk_id = 4;
-		int32_t tree_leaf_id = 5;
-		bool plateau_enabled = true;
-		int plateau_min_x = -14;
-		int plateau_max_x = 15;
-		int plateau_min_z = -19;
-		int plateau_max_z = 30;
-		int plateau_top = 10;
-		int plateau_tree_margin = 3;
-	};
-
-	/// Authoritative voxel world: 3D chunk grid with worker-thread generation + occlusion
-	/// meshing, immutable volume snapshots shared with workers, multi-observer streaming
-	/// (local player + extra observers such as networked players), synchronous edits
-	/// with neighbour-aware remeshing and an optional remote chunk source for clients.
+	/// Authoritative voxel world: 3D chunk grid with worker-thread occlusion meshing from
+	/// immutable volume snapshots, multi-observer streaming (local player + extra observers
+	/// such as networked players), synchronous edits with neighbour-aware remeshing and an
+	/// external chunk source (`chunk_requested` / `supply_chunk_volume`). The world never
+	/// generates chunks itself: generators, network servers/clients and games supply volumes.
 	class VoxelWorld : public godot::Node3D
 	{
 		GDCLASS(VoxelWorld, godot::Node3D)
@@ -141,7 +102,6 @@ namespace vx
 		struct MeshJob
 		{
 			ChunkCoord coord;
-			bool generate = true;
 			std::uint64_t version = 0;
 			VolumePtr target;
 			std::array<VolumePtr, kDirectionCount> neighbours{};
@@ -151,13 +111,9 @@ namespace vx
 		struct ChunkResult
 		{
 			ChunkCoord coord;
-			bool remesh = false;
 			std::uint64_t version = 0;
-			VolumePtr volume;
-			std::array<std::uint64_t, kDirectionCount> seen_neighbour_versions{};
 			MeshArrays arrays;
 			MeshStats stats;
-			double generation_ms = 0.0;
 			double mesh_ms = 0.0;
 		};
 
@@ -193,12 +149,9 @@ namespace vx
 		int _vertical_radius = 2;
 		int _stream_priority = 0;
 		int _worker_threads = 2;
-		bool _remote_source = false;
 		bool _local_observer_enabled = true;
 		godot::Vector3 _stream_center{0.0f, 16.0f, 0.0f};
 		godot::NodePath _stream_target;
-		TerrainProfile _terrain_profile;
-		TerrainProfile _worker_terrain_profile;
 		bool _collision_enabled = true;
 		bool _needs_restart = true;
 		bool _stream_dirty = true;
@@ -209,14 +162,11 @@ namespace vx
 		std::vector<MeshJob> _jobs; // binary heap, highest priority at front
 		std::vector<ChunkResult> _completed;
 		std::map<ChunkCoord, VolumeSnapshot> _snapshots;
-		std::set<ChunkCoord> _queued_generate;
 		int _pending_remesh = 0;
 		bool _stop = false;
 		std::vector<std::thread> _workers;
 		MeshSpecPtr _worker_spec;
 		std::shared_ptr<OcclusionCache> _worker_cache;
-		int _worker_seed = 1337;
-		int _worker_chunk_size = 16;
 
 		// Main-thread world state.
 		std::unique_ptr<Mesher> _main_mesher;
@@ -233,10 +183,8 @@ namespace vx
 		std::set<ChunkCoord> _requested;
 
 		// Diagnostics (main thread).
-		int _generated_chunks = 0;
 		int _remeshed_chunks = 0;
 		int _loaded_triangles = 0;
-		double _last_generation_ms = 0.0;
 		double _last_mesh_ms = 0.0;
 		MeshStats _last_mesh_stats;
 		MeshStats _total_mesh_stats;
@@ -248,7 +196,6 @@ namespace vx
 		void _drain_completed();
 		void _update_streaming();
 		void _recompute_streaming(const std::vector<ObserverRuntime> &observers);
-		void _accept_generated(ChunkResult &&result);
 		void _accept_remeshed(ChunkResult &&result);
 		void _install_chunk(
 			const ChunkCoord &coord,
@@ -290,10 +237,6 @@ namespace vx
 			std::array<VolumePtr, kDirectionCount> &out_neighbours) const;
 		int _apply_edits(std::map<ChunkCoord, std::vector<LocalEdit>> &edits, std::vector<godot::Dictionary> *applied_edits = nullptr);
 
-		[[nodiscard]] static TerrainProfile _parse_terrain_profile(const godot::Dictionary &config);
-		[[nodiscard]] static godot::Dictionary _terrain_profile_to_dict(const TerrainProfile &profile);
-		[[nodiscard]] Volume _generate_volume(const ChunkCoord &coord, int seed, int chunk_size, const TerrainProfile &profile) const;
-
 	protected:
 		static void _bind_methods();
 
@@ -324,8 +267,6 @@ namespace vx
 		[[nodiscard]] godot::Vector3 get_stream_center() const;
 		void set_stream_target(const godot::NodePath &path);
 		[[nodiscard]] godot::NodePath get_stream_target() const;
-		void set_terrain_profile(const godot::Dictionary &profile);
-		[[nodiscard]] godot::Dictionary get_terrain_profile() const;
 		void set_collision_enabled(bool enabled);
 		[[nodiscard]] bool get_collision_enabled() const;
 		void set_local_observer_enabled(bool enabled);
@@ -341,9 +282,7 @@ namespace vx
 		[[nodiscard]] godot::Array get_wanted_chunks() const;
 		[[nodiscard]] godot::Array get_loaded_chunks() const;
 
-		// Network-facing chunk source/sink (client side streaming).
-		void set_remote_source(bool enabled);
-		[[nodiscard]] bool get_remote_source() const;
+		// External chunk source/sink (generators, network client, tools).
 		bool supply_chunk_volume(const godot::Vector3i &coord, const godot::PackedInt32Array &ids, const godot::PackedByteArray &orientations);
 		[[nodiscard]] godot::Dictionary export_chunk_volume(const godot::Vector3i &coord) const;
 
@@ -357,8 +296,5 @@ namespace vx
 		[[nodiscard]] bool is_chunk_loaded(const godot::Vector3i &chunk_coord) const;
 		[[nodiscard]] int get_voxel(const godot::Vector3i &global_cell) const;
 		[[nodiscard]] int get_voxel_orientation(const godot::Vector3i &global_cell) const;
-		[[nodiscard]] int get_terrain_height_at(int world_x, int world_z) const;
-		[[nodiscard]] godot::Dictionary debug_generate_chunk(const godot::Vector3i &chunk_coord) const;
-		[[nodiscard]] godot::Dictionary generate_chunk_volume(const godot::Vector3i &chunk_coord) const;
 	};
 }

@@ -1,9 +1,9 @@
 class_name VoxelGenerator
 extends RefCounted
 ## Ordered, extensible chunk generator built from `VoxelGenerationPass` objects. Attach it to
-## a `VoxelWorld` with `attach(world)`: the world switches to the remote-source mode (no native
-## generation jobs), emits `chunk_requested(coord)` when a chunk enters any observer's stream,
-## and the generator runs all passes and supplies the finished volume (`supply_chunk_volume`).
+## a `VoxelWorld` with `attach(world)`: the world emits `chunk_requested(coord)` when a chunk
+## enters any observer's stream, and the generator runs all passes and supplies the finished
+## volume (`supply_chunk_volume`).
 ## On a dedicated/host server the generator therefore produces authoritative chunks; clients
 ## never run it (they receive chunks from the server). The framework provides only this
 ## generic pipeline engine, the pass interface, column cache and prefab buffer/marker
@@ -181,7 +181,7 @@ func _ensure_column_seed() -> void:
 
 ## Returns the cached column for a world (x, z), computing it once on first access. Enabled
 ## passes with `provides_columns` populate it in pipeline order; if no pass set a height, the
-## last `provides_height` pass (or the world native terrain profile) provides the fallback.
+## last `provides_height` pass provides the fallback (or 0 when none does).
 ## `p_seed` is supplied by `context.column()` so threaded passes never query the world node.
 func get_column(world_x: int, world_z: int, p_seed: int = NO_SEED) -> VoxelGenerationColumn:
 	var effective_seed := p_seed if p_seed != NO_SEED else _effective_seed()
@@ -201,7 +201,7 @@ func get_column(world_x: int, world_z: int, p_seed: int = NO_SEED) -> VoxelGener
 			continue
 		generation_pass.populate_column(column, effective_seed)
 	if not column.has_height:
-		column.height = _sample_height_legacy(world_x, world_z, effective_seed)
+		column.height = _fallback_height(world_x, world_z, effective_seed)
 		column.has_height = true
 	_column_mutex.lock()
 	if _columns.has(key):
@@ -221,18 +221,16 @@ func count_passes() -> int:
 	return passes.size()
 
 
-func _sample_height_legacy(world_x: int, world_z: int, effective_seed: int) -> int:
+func _fallback_height(world_x: int, world_z: int, effective_seed: int) -> int:
 	for i in range(passes.size() - 1, -1, -1):
 		var generation_pass := passes[i]
 		if generation_pass != null and generation_pass.enabled and generation_pass.provides_height:
 			return generation_pass.sample_height(world_x, world_z, effective_seed)
-	if world != null:
-		return world.get_terrain_height_at(world_x, world_z)
 	return 0
 
 
 ## Highest terrain surface from the cached column (computed once per column, shared by all
-## passes/chunks), with legacy `sample_height` pass / native world fallback.
+## passes/chunks), with `provides_height` pass fallback (0 when no pass provides height).
 func sample_height(world_x: int, world_z: int) -> int:
 	return get_column(world_x, world_z).height
 
@@ -406,9 +404,9 @@ static func _volume_hash(ids: PackedInt32Array, orientations: PackedByteArray) -
 	return ctx.finish().hex_encode()
 
 
-## Hooks the generator to `world`: switches the world to remote-source chunking and answers
-## every `chunk_requested(coord)` with `supply_chunk_volume` (synchronously on the main
-## thread, or through the native WorkerThreadPool when `worker_threads > 1`).
+## Hooks the generator to `world`: answers every `chunk_requested(coord)` with
+## `supply_chunk_volume` (synchronously on the main thread, or through the native
+## WorkerThreadPool when `worker_threads > 1`).
 func attach(p_world: VoxelWorld) -> void:
 	if p_world == null:
 		return
@@ -416,7 +414,6 @@ func attach(p_world: VoxelWorld) -> void:
 	if _attached and world != null and world.chunk_requested.is_connected(_on_chunk_requested):
 		world.chunk_requested.disconnect(_on_chunk_requested)
 	world = p_world
-	world.set_remote_source(true)
 	prefab_buffer.clear()
 	clear_column_cache()
 	clear_generated_markers()

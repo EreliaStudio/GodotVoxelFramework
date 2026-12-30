@@ -1,7 +1,7 @@
 # Multiplayer & per-player world streaming
 
 The framework is **multiplayer by default**: every game session runs an authoritative ENet
-server and remote-source clients. Solo is simply multiplayer with a **hidden local dedicated
+server and network clients whose worlds stream chunks from it. Solo is simply multiplayer with a **hidden local dedicated
 server** launched as a child process on `127.0.0.1`; a player can also **host** the server in
 their own game process (listen server), or run a **dedicated program** headless.
 
@@ -12,7 +12,7 @@ their own game process (listen server), or run a **dedicated program** headless.
 | **Solo (hidden multi)** | Hidden `--voxel-server` child process of the current project, on a free loopback UDP port; world has `local_observer_enabled=false`, a persistent spawn anchor observer and per-peer observers. | Real ENet client/server on `127.0.0.1` (no in-process shortcut). | Main menu *Solo* / `start_solo_game()` / `--solo`; launched by `VoxelServerLauncher`. |
 | **Player-hosted (listen)** | The host player's own process: local observer `0` streams around the host player; local host player is peer id `1` (direct world access). Remote peers get observer id = their ENet peer id. | Real ENet server + client peers in other processes. | Main menu *Héberger* / pause menu / `--host 7777`. |
 | **Dedicated program** | Headless process launched with `--voxel-server --port P` (or `--load-save slot`), no local player/UI, persistent anchor + peer observers. | ENet server for remote clients. | `godot --headless --path . -- --voxel-server --port 7777` or `scripts/test.sh` fixture/demo launcher. |
-| **Client** | Server owns chunks, edits, journal and saves; client world runs `remote_source=true` and requests chunks. | ENet client. | Main menu *Rejoindre* / pause menu / `--join host:port`. |
+| **Client** | Server owns chunks, edits, journal and saves; client world has no local generation, requests chunks via `chunk_requested` and receives volumes from the server. | ENet client. | Main menu *Rejoindre* / pause menu / `--join host:port`. |
 
 `VoxelServerLauncher` (`runtime/net/voxel_server_launcher.gd`) picks a free UDP port, creates
 the child process (`--headless [--path <project>] [scene] -- --voxel-server --port P
@@ -27,7 +27,7 @@ contract a game's main scene must implement.
 | --- | --- |
 | `VoxelNetworkChannel` | Fixed-path RPC relay `/root/VoxelNetworkChannel`: reliable `_c2s`/`_s2c` (client→server any_peer / server→client authority) and unreliable-ordered `_c2s_fast`/`_s2c_fast`; emits `c2s_received(peer, kind, payload)` / `s2c_received(kind, payload)`. Both processes add it under the same root path so RPC paths match. |
 | `VoxelServer` | Authoritative session hosting one or more `VoxelWorld`s by `world_id`: handshake, peer table, per-player observers, request queue/throttle, edit intent validation + per-world journal/revision + world-scoped broadcast, player states/world, events, custom messages, game-ready per world, world switching, save journal export/import. |
-| `VoxelClient` | Remote-source client attached to a `VoxelWorld`: handshake, pending request queue, chunk supply, buffered/loaded edit application, remote player table, automatic remote-player observers, events/messages, save requests. |
+| `VoxelClient` | Network client attached to an external-chunk `VoxelWorld`: handshake, pending request queue, chunk supply, buffered/loaded edit application, remote player table, automatic remote-player observers, events/messages, save requests. |
 | `VoxelServerLauncher` | Hidden local dedicated server process launcher + free-port picker, ready-file wait, parent liveness helper, arg parsing helpers. |
 | `VoxelRemotePlayerProxy` | Optional lightweight avatar proxy (capsule/head/visor/label) driven by replicated player dictionaries. |
 
@@ -159,15 +159,16 @@ server.mark_game_ready({"mode": "dungeon"}, "dungeon")
    default (`allow_remote_interest = true`) a request is valid if the chunk is in the world's
    current wanted union (so a client may also stream around remote players it renders); set
    `allow_remote_interest = false` to restrict each peer strictly to its own observer set.
-   Requests wait up to 600 ticks for generation/streaming and are dropped when unloaded.
+   Requests wait up to 600 ticks for chunk supply/streaming and are dropped when unloaded.
 4. `export_chunk_volume(coord)` sends ids/orientations/hash/revision in a reliable `chunk`
    payload; `chunk_sent(peer, coord)` fires for stats/hooks.
 
 **Client side**:
 
-1. `VoxelClient` attaches to a `VoxelWorld` with `set_remote_source(true)`, connects
-   `chunk_requested` to a pending queue (`request_chunk` after join; wanted chunks already
-   pending at attach time are queued) and sends `chunk_request`s.
+1. `VoxelClient` binds to a `VoxelWorld` and connects `chunk_requested` to a pending queue
+   (`request_chunk` after join; wanted chunks already pending at attach time are queued) and
+   sends `chunk_request`s. The world itself only streams/meshes; it never generates chunks
+   locally.
 2. `welcome` applies authoritative world config (seed, chunk size, voxel size, radii), spawn
    and existing players; the server sends chunks on request: client calls
    `world.supply_chunk_volume(coord, ids, orientations)` (meshed locally with the shared
@@ -201,14 +202,14 @@ server.mark_game_ready({"mode": "dungeon"}, "dungeon")
 ### Save/load over multiplayer
 
 - `VoxelSaveStore` (see [PROJECT_SKELETON.md](PROJECT_SKELETON.md)) captures the server's
-  world config, terrain profile, primary player, journal edits and game metadata into JSON
-  slots. Saves are written on the **authoritative server's** filesystem.
+  world config, primary player, journal edits and game metadata into JSON slots. Saves are
+  written on the **authoritative server's** filesystem.
 - Host: pause menu *Sauvegarder* writes locally. Remote client: sends `save_game` with its
   current state snapshot; server merges it, writes the slot and broadcasts `save_result`
   `{ok, slot, edits, error}`. Dedicated servers handle the same `save_game` message.
 - Loading always launches a fresh hidden local server with `--load-save <slot>` (or a
   dedicated program can be started with `--load-save`). The server loads the slot before
-  world creation: world seed/sizes/terrain profile from the save, journal imported silently,
+  world creation: world seed/sizes from the save, journal imported silently,
   saved player position used as default spawn + anchor; chunks loaded later replay player
   edits. Spawn room/course/trees/rocks are generated deterministically by the pass pipeline,
   so the journal only stores actual player edits; `structure_built` meta remains as a
@@ -238,9 +239,9 @@ server.mark_game_ready({"mode": "dungeon"}, "dungeon")
   dungeon worlds in parallel, per-world journal/cell isolation, and a client switching from
   dungeon to default (config, chunks, target journal transfer, post-switch edit) and the
   client world catalogue (`world_infos`).
-- `tests/save_load_test.gd` (56 checks): addon save store/journal replay, multi-world
+- `tests/save_load_test.gd` (57 checks): addon save store/journal replay, multi-world
   capture/selection/restore helpers, full demo solo
   save→load→menu flow with hidden `--load-save` server, and player-hosted main + real client
   subprocess (edit/geometry replication, remote proxies, host save).
-- `tests/studio_test.gd` (56 checks): default main menu, Solo hidden multiplayer startup and
+- `tests/studio_test.gd` (59 checks): default main menu, Solo hidden multiplayer startup and
   pack-save restart of the local server.

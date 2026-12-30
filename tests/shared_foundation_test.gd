@@ -2,7 +2,9 @@ extends SceneTree
 ## Shared-foundation audit tests for games built on the framework (Erelia / Vaylora):
 ## sharing the same data-only content/models between two game packs, shared model
 ## mesh/material caches and snapshot spawning, prefab runtime placement/rotation/markers,
-## and the configurable terrain profile of VoxelWorld.
+## and game-layer data-driven terrain supplied through the external VoxelGenerator pipeline.
+
+const TestTerrain = preload("res://tests/fixtures/test_terrain.gd")
 
 var _passed := 0
 var _failed := 0
@@ -147,10 +149,11 @@ func _run() -> void:
 	world.set_worker_threads(1)
 	world.set_stream_center(Vector3(8.5, 12.0, 24.5))
 	world.set_registry(snapshot_erelia["registry"])
+	var prefab_world_gen: VoxelGenerator = TestTerrain.attach_flat(world, pack_erelia, 6)
 	root.add_child(world)
 	for _frame in 240:
 		await process_frame
-		if world.is_chunk_loaded(Vector3i(0, 0, 1)) and int(world.get_stats().get("pending_remesh", 0)) == 0 and int(world.get_stats().get("queued_chunks", 0)) == 0:
+		if world.is_chunk_loaded(Vector3i(0, 0, 1)) and int(world.get_stats().get("pending_remesh", 0)) == 0 and int(world.get_stats().get("requested_chunks", 0)) == 0:
 			break
 	_check(world.is_chunk_loaded(Vector3i(0, 0, 1)), "world loads the target chunk for prefab placement")
 	var applied := PrefabRuntime.apply_to_world(world, "maison_partagee", Vector3i(10, 12, 22), 1, prefab_dir)
@@ -162,64 +165,61 @@ func _run() -> void:
 	_check(applied_markers.size() == 2 and PrefabRuntime.find_marker(applied_markers, "spawnA").get("position", Vector3.ZERO).is_equal_approx(Vector3(10.5, 13.0, 22.5)), "apply_to_world returns world-space markers for game logic (spawn/anchors/chests)")
 	var missing_placement := PrefabRuntime.apply_to_world(world, prefab_data, Vector3i(500, 12, 500), 0)
 	_check(bool(missing_placement.get("ok", false)) and int(missing_placement.get("applied", -1)) == 0 and int(missing_placement.get("missing", 0)) == 3, "blocks in unloaded chunks are reported as missing instead of silently counted")
+	prefab_world_gen.detach()
+	world.queue_free()
+	await process_frame
+	await process_frame
+
 	# ------------------------------------------------------------------
-	# 3. Configurable terrain profile (no demo constants hardcoded for games).
+	# 3. Data-driven terrain is game-layer; VoxelWorld only streams/supplies volumes.
 	# ------------------------------------------------------------------
+	var api_world := VoxelWorld.new()
+	_check(not api_world.has_method("set_terrain_profile") and not api_world.has_method("get_terrain_profile") and not api_world.has_method("get_terrain_height_at") and not api_world.has_method("debug_generate_chunk") and not api_world.has_method("generate_chunk_volume") and not api_world.has_method("set_remote_source") and not api_world.has_method("get_remote_source"), "VoxelWorld exposes no legacy terrain profile, native chunk generation or remote-source toggle")
+	api_world.free()
+
+	var custom_gen := VoxelGenerator.new()
+	var custom_pass := TestTerrain.flat_pass(pack_erelia, 6, "sand", "moss_stone", "stone", 2)
+	custom_gen.add_pass(custom_pass)
 	var profile_world := VoxelWorld.new()
-	var default_profile := profile_world.get_terrain_profile()
-	_check(default_profile.get("height", {}).get("base", 0.0) == 6.0 and default_profile.get("plateau", {}).get("enabled", false) == true and default_profile.get("trees", {}).get("enabled", false) == true, "default terrain profile exposes the starter terrain settings")
-	_check(profile_world.get_terrain_height_at(0, 0) == 10 and profile_world.get_terrain_height_at(200, 200) != 10, "default profile keeps the spawn plateau and procedural terrain outside")
-	profile_world.set_terrain_profile({
-		"height": {"base": 6.0, "amplitude": 0.0, "min": 2, "max": 30, "octaves": []},
-		"layers": {"surface": 6, "subsurface": 9, "fill": 1, "subsurface_depth": 2},
-		"trees": {"enabled": false},
-		"plateau": {"enabled": false},
-	})
-	var custom_profile := profile_world.get_terrain_profile()
-	_check(custom_profile.get("height", {}).get("base", 0.0) == 6.0 and int(custom_profile.get("height", {}).get("max", 0)) == 30 and (custom_profile.get("height", {}).get("octaves", [1]) as Array).is_empty(), "set_terrain_profile merges partial overrides and exposes the effective profile")
-	_check(custom_profile.get("layers", {}).get("surface", 0) == 6 and custom_profile.get("layers", {}).get("subsurface", 0) == 9 and custom_profile.get("layers", {}).get("fill", 0) == 1 and int(custom_profile.get("layers", {}).get("subsurface_depth", 0)) == 2, "terrain layers are data-driven ids and depth")
-	_check(custom_profile.get("trees", {}).get("enabled", true) == false and custom_profile.get("plateau", {}).get("enabled", true) == false, "trees and plateau can be disabled per game")
-	_check(profile_world.get_terrain_height_at(0, 0) == 6 and profile_world.get_terrain_height_at(123, -456) == 6, "flat custom profile yields the configured base height everywhere")
-	var profile_world2 := VoxelWorld.new()
-	profile_world2.set_seed(2026)
-	profile_world2.set_chunk_size(8)
-	profile_world2.set_view_distance(0)
-	profile_world2.set_vertical_radius(0)
-	profile_world2.set_worker_threads(1)
-	profile_world2.set_stream_center(Vector3(4.5, 6.5, 4.5))
-	profile_world2.set_registry(snapshot_erelia["registry"])
-	profile_world2.set_terrain_profile(custom_profile)
-	root.add_child(profile_world2)
+	profile_world.set_seed(2026)
+	profile_world.set_chunk_size(8)
+	profile_world.set_view_distance(0)
+	profile_world.set_vertical_radius(0)
+	profile_world.set_worker_threads(1)
+	profile_world.set_stream_center(Vector3(4.5, 6.5, 4.5))
+	profile_world.set_registry(snapshot_erelia["registry"])
+	custom_gen.chunk_size = 8
+	custom_gen.attach(profile_world)
+	root.add_child(profile_world)
 	for _frame in 240:
 		await process_frame
-		if profile_world2.is_chunk_loaded(Vector3i(0, 0, 0)) and int(profile_world2.get_stats().get("pending_remesh", 0)) == 0 and int(profile_world2.get_stats().get("queued_chunks", 0)) == 0:
+		if profile_world.is_chunk_loaded(Vector3i(0, 0, 0)) and int(profile_world.get_stats().get("pending_remesh", 0)) == 0 and int(profile_world.get_stats().get("requested_chunks", 0)) == 0:
 			break
-	_check(profile_world2.is_chunk_loaded(Vector3i(0, 0, 0)) and int(profile_world2.get_stats().get("loaded_chunks", 0)) == 1, "custom terrain profile streams its chunk")
-	_check(profile_world2.get_voxel(Vector3i(4, 6, 4)) == 6 and profile_world2.get_voxel(Vector3i(4, 5, 4)) == 9 and profile_world2.get_voxel(Vector3i(4, 3, 4)) == 1, "custom terrain uses configured surface/subsurface/fill ids and depth")
-	_check(profile_world2.get_voxel(Vector3i(4, 7, 4)) == 0, "custom flat terrain stops at its configured height")
+	_check(profile_world.is_chunk_loaded(Vector3i(0, 0, 0)) and int(profile_world.get_stats().get("loaded_chunks", 0)) == 1, "game-layer terrain generator supplies the world's streamed chunk")
+	_check(custom_gen.sample_height(0, 0) == 6 and custom_gen.sample_height(123, -456) == 6, "flat data profile yields the configured surface height everywhere")
+	_check(profile_world.get_voxel(Vector3i(4, 6, 4)) == 6 and profile_world.get_voxel(Vector3i(4, 5, 4)) == 9 and profile_world.get_voxel(Vector3i(4, 3, 4)) == 1 and profile_world.get_voxel(Vector3i(4, 7, 4)) == 0, "game-layer data rules resolve surface/subsurface/fill names and depth")
 	var tree_voxels_found := false
 	for x in 8:
 		for y in 8:
 			for z in 8:
-				var id := profile_world2.get_voxel(Vector3i(x, y, z))
+				var id := profile_world.get_voxel(Vector3i(x, y, z))
 				if id == 4 or id == 5:
 					tree_voxels_found = true
-	_check(not tree_voxels_found, "custom terrain profile with trees disabled generates no wood/leaves")
-	# Changing the profile triggers a world reload with the new palette.
-	profile_world2.set_terrain_profile({
-		"height": {"base": 4.0, "amplitude": 0.0, "octaves": []},
-		"layers": {"surface": 8, "subsurface": 7, "fill": 1, "subsurface_depth": 1},
-		"trees": {"enabled": false},
-		"plateau": {"enabled": false},
-	})
+	_check(not tree_voxels_found, "a height-only data profile generates no implicit wood/leaves")
+	# Swapping the generator and reloading the world rebuilds chunks from the new game data.
+	custom_gen.detach()
+	var custom_gen2 := VoxelGenerator.new()
+	custom_gen2.add_pass(TestTerrain.flat_pass(pack_erelia, 4, "bricks", "planks", "stone", 1))
+	custom_gen2.chunk_size = 8
+	custom_gen2.attach(profile_world)
+	profile_world.reload_content()
 	for _frame in 240:
 		await process_frame
-		if profile_world2.is_chunk_loaded(Vector3i(0, 0, 0)) and int(profile_world2.get_stats().get("pending_remesh", 0)) == 0 and int(profile_world2.get_stats().get("queued_chunks", 0)) == 0:
+		if profile_world.is_chunk_loaded(Vector3i(0, 0, 0)) and int(profile_world.get_stats().get("pending_remesh", 0)) == 0 and int(profile_world.get_stats().get("requested_chunks", 0)) == 0:
 			break
-	_check(profile_world2.get_voxel(Vector3i(4, 4, 4)) == 8 and profile_world2.get_voxel(Vector3i(4, 3, 4)) == 7 and profile_world2.get_voxel(Vector3i(4, 5, 4)) == 0, "setting a new terrain profile reloads loaded chunks with the new generation")
-	profile_world2.queue_free()
-	profile_world.free()
-	world.queue_free()
+	_check(profile_world.get_voxel(Vector3i(4, 4, 4)) == 8 and profile_world.get_voxel(Vector3i(4, 3, 4)) == 7 and profile_world.get_voxel(Vector3i(4, 5, 4)) == 0, "swapping the game generator and reloading streams chunks with the new profile")
+	custom_gen2.detach()
+	profile_world.queue_free()
 	await process_frame
 	await process_frame
 

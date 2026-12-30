@@ -1,6 +1,6 @@
 # Godot Voxel Framework
 
-**v0.18.0 — generic voxel framework (addon) + separate example game layer: generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, translucent voxels), generic pass/column-pass interfaces + pipeline engine (column cache, prefab buffer/markers, threaded execution) with **no built-in generation algorithm** (Perlin, data profiles, terrain rules, caves/ores/scatter live in the example/game layer) + native C++ pass interface header, server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet multiplayer (hosted by player or dedicated program, solo = hidden local server, multi-world hosting/switching), per-player streaming, multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
+**v0.19.0 — generic voxel framework (addon) + separate example game layer: generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, translucent voxels), pure streaming/meshing `VoxelWorld` with an external chunk source (no built-in terrain generator), generic pass/column-pass interfaces + pipeline engine (column cache, prefab buffer/markers, threaded execution) with **no built-in generation algorithm** (Perlin, data profiles, terrain rules, caves/ores/scatter live in the example/game layer) + native C++ pass interface header, server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet multiplayer (hosted by player or dedicated program, solo = hidden local server, multi-world hosting/switching), per-player streaming, multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
 This repository separates **the framework from the game**:
 
 - **`addons/voxel_framework/`** — the reusable framework: data-only content packs, visual
@@ -188,7 +188,7 @@ Full guide with Erelia (equipment) and Vaylora (monsters + feat board) integrati
 
 ## New in 0.9.0 — generic worlds, multiplayer, saves, skeleton
 
-- **Generic pass-based generator** (`VoxelGenerator`, `VoxelGenerationPass`, `VoxelGenerationContext`, `VoxelGenerationColumn`): interfaces + engine only — ordered passes, optional per-column pass interface (`provides_columns`/`populate_column`), bounded column cache, `VoxelPrefabBuffer`, marker registry, callable passes and `WorkerThreadPool` threading (`worker_threads`). Header-only native C++ pass contract `src/world/voxel_generation_pass.hpp`. Everything concrete (Perlin/noise, data-only profiles/rules, caves, ores, replace, prefab placement/scatter policies) lives in the game layer: the example implements them under `examples/mini_minecraft/generation/` (`MiniGenerationData`, `MiniDataTerrainPass`, `MiniPrefabPlacementPass`, `MiniPrefabScatterPass`, ...). `attach(world)` feeds `VoxelWorld` remote-source streaming. Guide: [docs/GENERATION.md](docs/GENERATION.md).
+- **Generic pass-based generator** (`VoxelGenerator`, `VoxelGenerationPass`, `VoxelGenerationContext`, `VoxelGenerationColumn`): interfaces + engine only — ordered passes, optional per-column pass interface (`provides_columns`/`populate_column`), bounded column cache, `VoxelPrefabBuffer`, marker registry, callable passes and `WorkerThreadPool` threading (`worker_threads`). Header-only native C++ pass contract `src/world/voxel_generation_pass.hpp`. Everything concrete (Perlin/noise, data-only profiles/rules, caves, ores, replace, prefab placement/scatter policies) lives in the game layer: the example implements them under `examples/mini_minecraft/generation/` (`MiniGenerationData`, `MiniDataTerrainPass`, `MiniPrefabPlacementPass`, `MiniPrefabScatterPass`, ...). `attach(world)` answers the world's external `chunk_requested` / `supply_chunk_volume` stream. Guide: [docs/GENERATION.md](docs/GENERATION.md).
 - **Authoritative ENet multiplayer** (`runtime/net/`): `VoxelNetworkChannel` fixed-path RPC
   relay, `VoxelServer`, `VoxelClient`, `VoxelServerLauncher`, `VoxelRemotePlayerProxy`.
   Solo = hidden `--voxel-server` child process on `127.0.0.1` (`VoxelServerLauncher` + ready
@@ -198,8 +198,8 @@ Full guide with Erelia (equipment) and Vaylora (monsters + feat board) integrati
   around own + remote players, edit intents/journal/revision broadcast with replay on chunk
   reload, player states, events, custom messages, game-ready. Guide:
   [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
-- **Saves** (`VoxelSaveStore`, `user://saves/*.json`): authoritative JSON slots (world config +
-  terrain profile, primary player, edit journal, structure flag/meta); client save requests via
+- **Saves** (`VoxelSaveStore`, `user://saves/*.json`): authoritative JSON slots (world config,
+  primary player, edit journal, structure flag/meta); client save requests via
   dedicated/host server, `--load-save slot` loads before world creation and replays edits on
   chunk load; main menu and pause menu save/load controls.
 - **Cloneable skeleton**: main menu with Solo, Host, Join, Load save slots and Quit; CLI flags
@@ -301,12 +301,12 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   spawns models directly from the shared content snapshot; the optional cache now shares both
   baked meshes and materials (`@material:<part_id>`) between every instance using it, so both
   games reuse the same models/materials efficiently.
-- **Configurable terrain profile** (`VoxelWorld.terrain_profile`): height noise
-  base/amplitude/min/max/cutoff + octaves, layer voxel ids/depths, tree ids/density/trunk
-  settings, plateau rectangle/top/margin. Defaults keep the starter terrain; each game sets its
-  own profile and changing it reloads chunks. Complex generators use the new `VoxelGenerator`
-  pass pipeline attached through the remote-source `chunk_requested` / `supply_chunk_volume`
-  sink ([docs/GENERATION.md](docs/GENERATION.md)).
+- **External chunk source only** (`VoxelWorld`): the C++ world no longer embeds a terrain
+  generator or `terrain_profile`; it streams, meshes, collides and edits volumes. Wanted chunks
+  are requested through `chunk_requested(coord)` and supplied by a `VoxelGenerator` pass
+  pipeline, a network server/client or game code via `supply_chunk_volume(coord, ids,
+  orientations)`. All terrain/noise/rules/prefabs live in the game layer
+  ([docs/GENERATION.md](docs/GENERATION.md)).
 - **Audit guide**: [docs/COMMON_FOUNDATION.md](docs/COMMON_FOUNDATION.md) — status matrix,
   how to share packs/models/prefabs between both games, what stays game-specific and the
   remaining common gaps (pack distribution/update, gameplay data layer, public C++ pass plugin ABI).
@@ -315,33 +315,35 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
 
 ### Runtime
 
-- **3D chunked voxel world** (`VoxelWorld`): 16³ chunks (configurable 8–32), deterministic
-  terrain + trees generated by a worker pool (1–4 threads, default 2), **occlusion-aware
-  meshing** ported from Sparkle's principle — boundary vs inner-shell classification, exact
-  2D clipping against neighbour boundary polygons (all 8 orientations: 4 horizontal turns +
-  vertical flip), full-face/cube shortcuts, isolated-cell fast path, neighbour-chunk occlusion,
-  translucent voxel surfaces and occlusion rules, persistent per-worker templates and a
-  thread-safe occlusion cache — shared render/collision
-  triangles, `StaticBody3D` + concave collision, DDA voxel raycast, oriented voxel placement
-  (`set_voxel_oriented`), batch edits (`apply_voxel_edits`) remeshing only touched/affected
-  neighbour chunks, content reload. A flat spawn plateau is sculpted by the Perlin height pass (`flat_regions`).
+- **3D chunked voxel world** (`VoxelWorld`): 16³ chunks (configurable 8–32, negative-Y
+  chunks supported), pure streaming/meshing/edits container with **no built-in terrain
+  generation** (chunks come from the external `chunk_requested` / `supply_chunk_volume`
+  source), meshing/remesh worker pool (1–4 threads, default 2), **occlusion-aware meshing**
+  ported from Sparkle's principle — boundary vs inner-shell classification, exact 2D clipping
+  against neighbour boundary polygons (all 8 orientations: 4 horizontal turns + vertical flip),
+  full-face/cube shortcuts, isolated-cell fast path, neighbour-chunk occlusion, translucent
+  voxel surfaces and occlusion rules, persistent per-worker templates and a thread-safe
+  occlusion cache — shared render/collision triangles, `StaticBody3D` + concave collision, DDA
+  voxel raycast, oriented voxel placement (`set_voxel_oriented`), batch edits
+  (`apply_voxel_edits`) remeshing only touched/affected neighbour chunks, content reload.
 - **Per-player streaming + real multiplayer**: local observer (can be disabled on dedicated
   servers with `local_observer_enabled`) + extra observers around every networked player
   (`set_stream_observer`, node targets, per-observer radius/priority, hysteresis,
-  `get_observer_chunks`, `get_wanted_chunks`); remote chunk source for clients
-  (`set_remote_source(true)`, `chunk_requested`, `export_chunk_volume`,
-  `supply_chunk_volume`); `edits_applied(edits)` signal + `generate_chunk_volume(coord)` native
-  helper; ENet server/client/launcher and save journal — see
+  `get_observer_chunks`, `get_wanted_chunks`); every world streams from an external chunk
+  source (`chunk_requested`, `export_chunk_volume`, `supply_chunk_volume`) and emits
+  `edits_applied(edits)`; ENet server/client/launcher and save journal — see
   [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
-- **Pass-based generator** (`runtime/generator/`): `VoxelGenerator`, `VoxelGenerationContext`,
-  `VoxelGenerationPass` (with `provides_height`/`sample_height`), `VoxelCallablePass`,
-  built-in data/Perlin height, prefab placement/scatter (filters, variants, jitter), generated
-  markers, base/empty/caves/ore/replace passes, and `VoxelPrefabBuffer` (prefabs larger than a
-  chunk split into chunk buckets; spilled/lazy buckets + bounded caches for very large
-  prefabs), native `WorkerThreadPool` threaded chunk generation (`worker_threads`, mutex-protected
-  column/prefab/marker state), attached to the server world's remote-source sink. Demo:
-  `examples/mini_minecraft/mini_world_generator.gd` (data-only Perlin profile + prefab spawn
-  room/course + prefab trees/rocks, loaded from server-only `mods/`). See
+- **Pass-based generator** (`runtime/generator/`): framework interfaces/engine only —
+  `VoxelGenerator`, `VoxelGenerationContext`, `VoxelGenerationPass` (with
+  `provides_height`/`sample_height` and optional column pass), `VoxelCallablePass`,
+  `VoxelPrefabBuffer` (prefabs larger than a chunk split into chunk buckets; spilled/lazy
+  buckets + bounded caches for very large prefabs), generated markers and
+  `WorkerThreadPool` threaded chunk generation (`worker_threads`, mutex-protected
+  column/prefab/marker state), attached as the external chunk source of the server world.
+  All concrete passes live in the game layer: `examples/mini_minecraft/generation/`
+  (`MiniDataTerrainPass`, `MiniNoiseTerrainPass`, prefab placement/scatter, caves/ore/replace)
+  and the demo `examples/mini_minecraft/mini_world_generator.gd` (data-only Perlin profile +
+  prefab spawn room/course + prefab trees/rocks, loaded from server-only `mods/`). See
   [docs/GENERATION.md](docs/GENERATION.md).
 - **Save slots** (`runtime/save/voxel_save_store.gd`): JSON capture/read/list/delete of
   authoritative worlds (config, player, journal, metadata), compatible with `VoxelServer`
@@ -376,7 +378,7 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
 
 ### Tests & tools
 
-- `tests/tests.gd` — **208 headless assertions** covering core content, Sparkle shapes, wall/muret
+- `tests/tests.gd` — **207 headless assertions** covering core content, Sparkle shapes, wall/muret
   shapes and orientation meshes, CSG parts and generated textures, model/animation sampling,
   pack hash/zip roundtrip, starter-pack version upgrade, 3D world streaming/orientation/raycast/
   edit determinism, the predefined room and physics course geometry, every creator page,
@@ -390,23 +392,24 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   vs slab/custom shapes, orientation-dependent clipping and cross-volume consistency for all 8
   slope orientations, inner shells/closed cells, isolated fast path, determinism, preview meshes.
 - `tests/world_streaming_test.gd` — **58 streaming assertions**: multi-observer union/removal/
-  movement/hysteresis/node targets, per-observer chunk sets and priorities, remote client
-  request/supply flow, cross-chunk occlusion reconciliation, neighbour remesh on edits and
-  occlusion cache reuse.
+  movement/hysteresis/node targets, per-observer chunk sets and priorities, external chunk
+  request/supply flow (client and edge cases), cross-chunk occlusion reconciliation, neighbour
+  remesh on edits and occlusion cache reuse.
 - `tests/extensibility_test.gd` — **117 assertions** on generic custom content types (pack
   storage/CRUD/validation/build/snapshot/hash/zip/reload/file helpers), the creator page
   registry + `VoxelCreatorPage` lifecycle, `VoxelCreatorSchemaPage` (all field types, CRUD,
   signals, preview, validation), studio custom page registration and the demo Biomes example.
-- `tests/shared_foundation_test.gd` — **46 assertions** on the shared Erelia/Vaylora base:
+- `tests/shared_foundation_test.gd` — **41 assertions** on the shared Erelia/Vaylora base:
   identical two-game packs/models/animations, snapshot spawning + shared mesh/material cache,
-  prefab runtime rotation/placement/markers/`apply_to_world`, configurable terrain profile
-  (layers, trees, plateau, reload).
+  prefab runtime rotation/placement/markers/`apply_to_world`, and game-layer data-driven
+  terrain supplied through the external generator (layers, generator swap + reload, no legacy
+  `VoxelWorld` terrain API).
 - `tests/visual_test.gd` — **44 assertions** on the generic visual entity catalogue:
   `VoxelVisualKit` entity type/validator/builder/page (no effect type or runtime exists),
   data-only save/reload/hash, pure `VoxelVisualEntity` (roles, velocity mapping/fallbacks,
   shared cache, subclass hook, no attached effect nodes/fields), 3D preview, Studio page CRUD
   and the example entities.
-- `tests/generator_test.gd` — **94 assertions** on the framework pass interface/engine and the example game-layer passes: context buffers/hashes/noise, pass ordering/callables/alias, column cache hits/bounded eviction, prefab buffer buckets/spill/eviction and markers, runtime `WorkerThreadPool` threaded generation, negative-Y generation/streaming, demo pipeline, and the example passes (`MiniDataTerrainPass` layers/flat regions/rules, `MiniPrefabPlacementPass`/`MiniPrefabScatterPass` filters/variants/jitter/markers, `MiniCavesPass`/`MiniOreVeinsPass`/`MiniReplacePass`).
+- `tests/generator_test.gd` — **92 assertions** on the framework pass interface/engine and the example game-layer passes: context buffers/hashes/noise, pass ordering/callables/alias, column cache hits/bounded eviction, prefab buffer buckets/spill/eviction and markers, runtime `WorkerThreadPool` threaded generation, negative-Y generation/streaming, demo pipeline, and the example passes (`MiniDataTerrainPass` layers/flat regions/rules, `MiniPrefabPlacementPass`/`MiniPrefabScatterPass` filters/variants/jitter/markers, `MiniCavesPass`/`MiniOreVeinsPass`/`MiniReplacePass`).
 - `tests/multiplayer_test.gd` — **56 real ENet assertions**: dedicated server subprocess +
   two client subprocesses at different areas (handshake/game_ready, 30-chunk per-player
   streaming union + remote-player auto observers, bidirectional edits, events, player table,
@@ -415,10 +418,11 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   observers, journal), and a multi-world dedicated server (parallel default/dungeon worlds,
   isolated journals/cells, client world switch with target config/chunks/journal transfer and
   post-switch authoritative edit, world_infos catalogue).
-- `tests/save_load_test.gd` — **56 assertions**: save store capture/JSON/list/delete/corrupt
+- `tests/save_load_test.gd` — **57 assertions**: save store capture/JSON/list/delete/corrupt
   handling/compatibility, multi-world capture (per-world config/spawn/edits/revision/ready
   meta/custom meta, active/default ids), world summaries/`select_world`, slot listing world
-  ids, legacy single-world normalization, `restore_all_worlds_into_server` /
+  ids, legacy single-world normalization (including legacy `terrain_profile` stripping),
+  `restore_all_worlds_into_server` /
   `restore_world_into_server` with config-driven restored worlds, journal export/import into
   loaded chunks and replay-on-load, full demo solo flow (edit + move → client-requested server save → `--load-save` fresh hidden
   server → restored edits/player + regenerated spawn-room prefab blocks → return to main menu
@@ -442,9 +446,9 @@ scripts/build.sh
 GODOT=/path/to/godot scripts/test.sh
 ```
 
-The full suite currently runs **793 headless assertions** (208 contract + 32 occlusion + 58
-streaming + 117 extensibility + 46 shared foundation + 44 visual entities + 94 generator + 56
-real ENet multiplayer + 56 save/load + 23 walkability + 59 studio integration).
+The full suite currently runs **786 headless assertions** (207 contract + 32 occlusion + 58
+streaming + 117 extensibility + 41 shared foundation + 44 visual entities + 92 generator + 56
+real ENet multiplayer + 57 save/load + 23 walkability + 59 studio integration).
 
 ## Repository layout
 
@@ -456,7 +460,7 @@ addons/voxel_framework/
   src/content/voxel_occlusion.*   exact 2D clipping, full-face test, thread-safe occlusion cache
   src/content/voxel_mesher.*      occlusion templates, neighbour-aware mesher, isolated fast path
   src/model/voxel_model.*         VoxelModelPart, VoxelModel, VoxelAnimation
-  src/world/voxel_world.*         multi-observer chunk streaming, remote source, terrain, edits
+  src/world/voxel_world.*         multi-observer chunk streaming, external chunk source, meshing, edits
   runtime/content_pack.gd         VoxelContentPack (JSON + PNG, hash, zip, resources)
   runtime/model_instance.gd       VoxelModelInstance (snapshot spawn, shared mesh/material cache, animation player)
   runtime/preview_stage.gd        reusable orbit preview viewport

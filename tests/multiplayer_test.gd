@@ -7,6 +7,7 @@ extends SceneTree
 ##     host world observer 0 + peer observer, client->server edit intent, host edit broadcast,
 ##     host player state + events, per-peer streaming and journal.
 
+const TestTerrain = preload("res://tests/fixtures/test_terrain.gd")
 const FIXTURE_SCENE := "res://tests/fixtures/net_fixture.tscn"
 const TMP_DIR := "/tmp/opencode"
 const PLAYER_Y := 12.5
@@ -159,8 +160,8 @@ func _run() -> void:
 	_check(not bob.is_empty() and bool(bob.get("ok", false)) and bool(bob.get("joined", false)), "Bob completes the ENet handshake and loads all wanted chunks (%s)" % str(bob.get("error", "")))
 	_check(bool(alice.get("game_ready", false)) and bool(bob.get("game_ready", false)) and not bool(alice.get("rejected", false)), "clients receive game_ready in the welcome payload")
 	_check(int(alice.get("peer_id", 0)) > 1 and int(bob.get("peer_id", 0)) > 1 and int(alice.get("peer_id", 0)) != int(bob.get("peer_id", 0)), "clients get distinct server-assigned peer ids")
-	_check(bool(alice.get("all_wanted_loaded", false)) and int(alice.get("chunks_loaded", 0)) >= 10, "Alice's remote-source world has every wanted chunk loaded at exit (%d loaded / %d wanted; hysteresis may keep extra chunks)" % [int(alice.get("chunks_loaded", 0)), int(alice.get("wanted_chunks", 0))])
-	_check(bool(bob.get("all_wanted_loaded", false)) and int(bob.get("chunks_loaded", 0)) >= 10, "Bob's remote-source world has every wanted chunk loaded at exit (%d loaded / %d wanted)" % [int(bob.get("chunks_loaded", 0)), int(bob.get("wanted_chunks", 0))])
+	_check(bool(alice.get("all_wanted_loaded", false)) and int(alice.get("chunks_loaded", 0)) >= 10, "Alice's client world has every wanted chunk loaded at exit (%d loaded / %d wanted; hysteresis may keep extra chunks)" % [int(alice.get("chunks_loaded", 0)), int(alice.get("wanted_chunks", 0))])
+	_check(bool(bob.get("all_wanted_loaded", false)) and int(bob.get("chunks_loaded", 0)) >= 10, "Bob's client world has every wanted chunk loaded at exit (%d loaded / %d wanted)" % [int(bob.get("chunks_loaded", 0)), int(bob.get("wanted_chunks", 0))])
 	_check(int(alice.get("peak_chunks_loaded", 0)) >= 30 and int(bob.get("peak_chunks_loaded", 0)) >= 30 and int(alice.get("peak_wanted_chunks", 0)) >= 30 and int(bob.get("peak_wanted_chunks", 0)) >= 30, "streaming follows BOTH players: while both are connected each client loads own area + remote-player area (peak %d, %d chunks)" % [int(alice.get("peak_chunks_loaded", 0)), int(bob.get("peak_chunks_loaded", 0))])
 	_check((alice.get("world_config", {}) as Dictionary).get("seed", -1) == 2026 and int((alice.get("world_config", {}) as Dictionary).get("chunk_size", 0)) == 16, "welcome carries the authoritative world configuration (seed/chunk size)")
 	var alice_edit: Dictionary = alice.get("edit_results", {}).get("2,12,20", {})
@@ -224,6 +225,7 @@ func _run() -> void:
 	world.set_worker_threads(2)
 	world.set_stream_center(ALICE_POS)
 	world.set_registry(_load_registry())
+	var host_terrain: VoxelGenerator = TestTerrain.attach_flat(world, _starter_pack(), 10)
 	root.add_child(world)
 	var host_chunks_ready := await _wait_until(func():
 		var wanted: Array = world.get_wanted_chunks()
@@ -232,9 +234,9 @@ func _run() -> void:
 		for coord in wanted:
 			if not world.is_chunk_loaded(coord):
 				return false
-		return int(world.get_stats().get("queued_chunks", 0)) == 0
+		return int(world.get_stats().get("requested_chunks", 0)) == 0 and int(world.get_stats().get("pending_remesh", 0)) == 0
 	, 20000)
-	_check(host_chunks_ready and world.is_chunk_loaded(Vector3i(0, 0, 1)), "host world generates its chunks locally (no subprocess, listen-server mode)")
+	_check(host_chunks_ready and world.is_chunk_loaded(Vector3i(0, 0, 1)), "host world generator supplies its chunks in-process (no subprocess, listen-server mode)")
 	var server := VoxelServer.new()
 	server.name = "HostServer"
 	server.world = world
@@ -298,6 +300,7 @@ func _run() -> void:
 	server.stop()
 	await process_frame
 	_check(not server.is_running(), "listen server stops cleanly")
+	host_terrain.detach()
 	world.queue_free()
 	await process_frame
 	await process_frame

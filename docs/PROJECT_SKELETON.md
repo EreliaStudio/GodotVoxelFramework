@@ -18,7 +18,7 @@ build next.
 | --- | --- |
 | `addons/voxel_framework/` | Generic native voxel framework (C++ GDExtension + GDScript runtime): content packs, shapes/voxels/models/animations, generic visual entity catalogue (`runtime/visual/`: entity type, Studio page, `VoxelVisualEntity`, preview), occlusion mesher, streaming `VoxelWorld`, pass generator, ENet server/client/launcher, save store, prefab runtime/editor, Voxel Studio, creator pages. Nothing here imports example files. Visual effects are not included for now (design notes in [VISUAL_CONTENT.md](VISUAL_CONTENT.md)). |
 | `examples/mini_minecraft/main.gd`, `examples/mini_minecraft/main.tscn` | Example game entry scene: main menu, session modes, player, HUD, proxies, pause menu, save requests, Studio wiring. Copy/replace it for your game. |
-| `examples/mini_minecraft/mini_world_generator.gd` | Example pass pipeline: data-only Perlin height profile + spawn prefab placement + tree/rock prefab scatter. Replace with your own `VoxelGenerator` configuration or use `terrain_profile`. |
+| `examples/mini_minecraft/mini_world_generator.gd` | Example pass pipeline: data-only noise height profile + spawn prefab placement + tree/rock prefab scatter. Replace with your own `VoxelGenerator` pipeline and attach it to the authoritative `VoxelWorld` as its external chunk source. |
 | `mods/` | **Server-only** data/resources (never distributed to players, not in pack hash): `mods/mini_minecraft/prefabs/` (`spawn_room.json` with `spawn` marker, `physics_course.json`, `tree_oak.json`, `rock.json`) and `mods/mini_minecraft/generation/mini_meadow.json` generation profile. |
 | `examples/mini_minecraft/mini_game_content.gd` | Example custom content type (`biome`) and custom creator page (`Biomes`) installed in Studio. |
 | `examples/mini_minecraft/mini_game_visuals.gd` | Example visual seeds using the framework entity catalogue: pure entities `golem_sentinel` and `statue_guardian` (shared models + animation roles, no effects). |
@@ -87,7 +87,7 @@ Inside the game, **Échap** opens the pause menu: Studio, host/join controls, sa
 
 ## Save/load
 
-- Saves are data-only JSON: primary world settings + terrain profile mirror, a **`worlds` map**
+- Saves are data-only JSON: primary world settings mirror, a **`worlds` map**
   keyed by `world_id` (`config`, `spawn`, `edits`, `revision`, `game_ready`,
   `game_ready_meta`, custom `meta`), `default_world_id`, `active_world_id`, primary player
   state (with `world_id`), top-level game metadata (`format`, `pack_hash`, `saved_at`,
@@ -127,9 +127,11 @@ Your game's main scene must handle `--voxel-server` like `examples/mini_minecraf
 
 1. Parse args (`VoxelServerLauncher.get_arg(OS.get_cmdline_user_args(), "--port", "7777")`,
    `--ready-file`, `--parent-pid`, optional `--load-save`).
-2. Load the content pack, build the authoritative `VoxelWorld` (terrain profile and/or
-   `VoxelGenerator.attach(world)`), set `world.local_observer_enabled = false`, add a
-   persistent anchor observer for your lobby/spawn area, and build/load the game state.
+2. Load the content pack, build the authoritative `VoxelWorld` (pure streaming/meshing
+   container with no built-in generation), create your game-layer `VoxelGenerator` pipeline
+   and call `generator.attach(world)` (or supply chunks externally through `supply_chunk_volume`),
+   set `world.local_observer_enabled = false`, add a persistent anchor observer for your
+   lobby/spawn area, and build/load the game state.
 3. Create a `VoxelServer`, assign `world`, `pack_hash` (SHA-256 of the pack directory),
    `default_spawn`, connect your game callbacks, call `start(port, {pack_hash, ...})`.
 4. Build the game-ready state (spawn structures, or load a save), call
@@ -147,8 +149,9 @@ stay identical on both sides.
    generically).
 2. Replace the content seed pack in `starter_pack/` and bump its manifest version so existing
    `user://pack` copies reseed; or change `VoxelContentPack` directory/seed arguments.
-3. Set your terrain identity: `world.set_terrain_profile({...})` and/or create your
-   `VoxelGenerator` pipeline with built-in/custom passes (see
+3. Set your terrain identity: implement game-layer `VoxelGenerationPass` classes (or C++
+   passes against the header-only contract) in your `VoxelGenerator` pipeline and attach it to
+   the authoritative `VoxelWorld`; the addon ships no built-in generation passes (see
    [GENERATION.md](GENERATION.md)).
 4. Add game-specific content types and creator pages with
    `VoxelContentPack.register_content_type` / `VoxelStudio.register_content_page` (see
