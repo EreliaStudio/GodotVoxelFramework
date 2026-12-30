@@ -139,9 +139,9 @@ two APIs.
 - With `fixed_y < 0`, origin Y is `world.get_terrain_height_at(ax, az) + 1 + surface_offset`
   (first air cell above the surface); with `fixed_y >= 0` it is used directly.
 
-## Demo pipeline (`game/demo_world_generator.gd`)
+## Demo pipeline (`examples/mini_minecraft/mini_world_generator.gd`)
 
-The demo server runs `DemoWorldGenerator`:
+The demo server runs `MiniVoxelWorldGenerator`:
 
 1. `base_terrain` — native terrain profile (plateau/room/course spawn + trees);
 2. `caves` — 3D noise caves (threshold `0.66`, frequency `0.072`, Y `2..24`, 4-cell surface

@@ -51,7 +51,7 @@ func _find_tab_button(studio: VoxelStudio, text_part: String) -> Button:
 func _run() -> void:
 	var test_dir := "user://test_studio_main"
 	_remove_dir(test_dir)
-	var scene: PackedScene = load("res://game/main.tscn")
+	var scene: PackedScene = load("res://examples/mini_minecraft/main.tscn")
 	var main: Node = scene.instantiate()
 	root.add_child(main)
 	await process_frame

@@ -55,6 +55,13 @@ echo "== Shared foundation tests (models, prefab runtime, terrain profile)"
 }
 grep -E "\[shared\] (RESULT|PASS|FAIL)" "$LOG_DIR/vf_shared.log"
 
+echo "== Generic visual catalogue tests (entities, effects, previews, Studio pages)"
+"$GODOT" --headless --path "$ROOT" -s tests/visual_test.gd > "$LOG_DIR/vf_visual.log" 2>&1 || {
+  grep -nE "FAIL|SCRIPT ERROR|ERROR:" -A3 "$LOG_DIR/vf_visual.log" | head -50 >&2
+  exit 1
+}
+grep -E "\[visual\] (RESULT|PASS|FAIL)" "$LOG_DIR/vf_visual.log"
+
 echo "== Pass-based world generator tests (context, passes, prefab scatter, streaming)"
 "$GODOT" --headless --path "$ROOT" -s tests/generator_test.gd > "$LOG_DIR/vf_generator.log" 2>&1 || {
   grep -nE "FAIL|SCRIPT ERROR|ERROR:" -A3 "$LOG_DIR/vf_generator.log" | head -40 >&2

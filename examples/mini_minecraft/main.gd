@@ -2,7 +2,7 @@ extends Node3D
 ## Simple voxel game demo: streaming chunked world, first-person player, showcase models,
 ## Escape pause menu and the in-game Voxel Creator (F7).
 
-const PlayerScript = preload("res://game/player.gd")
+const PlayerScript = preload("res://examples/mini_minecraft/player.gd")
 const ThemeBuilder = preload("res://addons/voxel_framework/runtime/theme.gd")
 const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
 
@@ -53,7 +53,7 @@ var _ready_file_written := false
 var _net_client: VoxelClient
 var _net_server: VoxelServer
 var _server_launcher: VoxelServerLauncher
-var _world_generator: DemoWorldGenerator
+var _world_generator: MiniVoxelWorldGenerator
 var _server_ready := false
 var _client_spawn: Vector3 = PredefinedRoom.SPAWN_POSITION
 var _teleported_once := false
@@ -83,6 +83,10 @@ func _ready() -> void:
 	_parse_cli_session()
 	_build_environment()
 	pack = VoxelContentPack.load_or_create()
+	# Game-layer content extensions/types are installed before the snapshot/hash so the
+	# generic framework catalog (entities/effects) and game definitions are visible to runtime.
+	MiniVoxelContent.install(pack)
+	MiniVoxelVisuals.install(pack)
 	snapshot = pack.build_snapshot(true)
 	_pack_hash = VoxelContentPack.hash_directory(pack.pack_dir)
 	_player_name = "Joueur %d" % (randi() % 900 + 100)
@@ -124,8 +128,9 @@ func _ready() -> void:
 	studio.pack_saved.connect(_on_pack_saved)
 	studio.opened.connect(_on_studio_opened)
 	studio.closed.connect(_on_studio_closed)
-	# Game-defined content + custom creator page (see docs/EXTENDING_CONTENT.md).
-	DemoCustomContent.install(pack, studio)
+	# Game-defined content + custom creator pages (see docs/EXTENDING_CONTENT.md & VISUAL_CONTENT.md).
+	MiniVoxelContent.install(pack, studio)
+	MiniVoxelVisuals.install(pack, studio)
 	_build_main_menu()
 	if _session_mode == "menu":
 		world.set_local_observer_enabled(false)
@@ -467,6 +472,41 @@ func _spawn_showcase() -> void:
 	var animations: Dictionary = snapshot.get("animations", {})
 	if not models.has("golem") or not parts.has("body"):
 		return
+	var custom: Dictionary = snapshot.get("custom", {})
+	var has_entities := custom.has(MiniVoxelVisuals.ENTITY_GOLEM) or custom.has(MiniVoxelVisuals.ENTITY_STATUE)
+	if has_entities:
+		# Generic framework visual entities/effects (see docs/VISUAL_CONTENT.md). Gameplay systems
+		# (AI, health, equipment...) would live in game scripts/subclasses around them.
+		var sentinel := VoxelVisualEntity.new()
+		showcase_root.add_child(sentinel)
+		if sentinel.setup_from_snapshot(snapshot, MiniVoxelVisuals.ENTITY_GOLEM, showcase_mesh_cache):
+			sentinel.position = Vector3(3.6, PredefinedRoom.HALL_FLOOR_TOP + 0.02, 6.8)
+			sentinel.rotation_degrees = Vector3(0.0, -28.0, 0.0)
+			if not sentinel.play_role("walk"):
+				sentinel.play_role("idle")
+		else:
+			sentinel.queue_free()
+		var idle_sentinel := VoxelVisualEntity.new()
+		showcase_root.add_child(idle_sentinel)
+		if idle_sentinel.setup_from_snapshot(snapshot, MiniVoxelVisuals.ENTITY_GOLEM, showcase_mesh_cache):
+			idle_sentinel.position = Vector3(2.0, PredefinedRoom.SMALL_FLOOR_TOP + 0.02, -8.8)
+			idle_sentinel.rotation_degrees = Vector3(0.0, 24.0, 0.0)
+			idle_sentinel.play_role("idle")
+		else:
+			idle_sentinel.queue_free()
+		var guardian := VoxelVisualEntity.new()
+		showcase_root.add_child(guardian)
+		if guardian.setup_from_snapshot(snapshot, MiniVoxelVisuals.ENTITY_STATUE, showcase_mesh_cache):
+			guardian.position = Vector3(6.4, PredefinedRoom.HALL_FLOOR_TOP + 0.02, 13.6)
+			guardian.rotation_degrees = Vector3(0.0, 205.0, 0.0)
+			# One-shot arcane pulse example; its looping aura is already attached by the entity.
+			VoxelVisualEffect.spawn(showcase_root, snapshot, MiniVoxelVisuals.FX_ARCANE_PULSE, guardian.position + Vector3(0.0, 0.3, 0.0))
+		else:
+			guardian.queue_free()
+		if custom.has(MiniVoxelVisuals.FX_HIT_SPARK):
+			VoxelVisualEffect.spawn(showcase_root, snapshot, MiniVoxelVisuals.FX_HIT_SPARK, Vector3(4.6, PredefinedRoom.HALL_FLOOR_TOP + 0.9, 8.2))
+		return
+	# Fallback when the game-layer visual definitions are absent (e.g. stripped pack).
 	var model: VoxelModel = models["golem"]
 	var entries := [
 		{"pos": Vector3(4.8, PredefinedRoom.HALL_FLOOR_TOP + 0.02, 6.8), "yaw": -28.0, "scale": 0.55, "anim": "walk"},
@@ -770,6 +810,8 @@ func _run_dedicated() -> void:
 	var parent_text := VoxelServerLauncher.get_arg(_cli_args, "--parent-pid", "0")
 	_dedicated_parent_pid = int(parent_text) if parent_text.is_valid_int() else 0
 	pack = VoxelContentPack.load_or_create()
+	MiniVoxelContent.install(pack)
+	MiniVoxelVisuals.install(pack)
 	snapshot = pack.build_snapshot(true)
 	_pack_hash = VoxelContentPack.hash_directory(pack.pack_dir)
 	var load_slot := VoxelServerLauncher.get_arg(_cli_args, "--load-save", "")
@@ -805,7 +847,7 @@ func _run_dedicated() -> void:
 	world.set_registry(snapshot["registry"])
 	world.set_local_observer_enabled(false)
 	world.set_stream_center(spawn)
-	_world_generator = DemoWorldGenerator.new()
+	_world_generator = MiniVoxelWorldGenerator.new()
 	_world_generator.attach(world)
 	add_child(world)
 	# Persistent anchor around the spawn/saved position: keeps the lobby/room/course area
@@ -1048,7 +1090,7 @@ func _start_host(port: int) -> void:
 	world.set_registry(snapshot["registry"])
 	world.clear_stream_observers()
 	if _world_generator == null:
-		_world_generator = DemoWorldGenerator.new()
+		_world_generator = MiniVoxelWorldGenerator.new()
 	_world_generator.attach(world)
 	world.reload_content()
 	world.set_stream_target(player.get_path())
@@ -1277,8 +1319,8 @@ func _build_main_menu() -> void:
 	center.add_child(panel)
 	var box := Ui.vbox(10)
 	panel.add_child(box)
-	box.add_child(Ui.title("GODOT VOXEL FRAMEWORK"))
-	box.add_child(Ui.muted("Squelette de jeu voxel · solo = serveur local caché · multi hébergé par un joueur ou serveur dédié"))
+	box.add_child(Ui.title("MINI MINECRAFT"))
+	box.add_child(Ui.muted("Jeu d'exemple construit sur le framework (addons/voxel_framework) · solo = serveur local caché · multi hébergé ou dédié"))
 	box.add_child(Ui.divider())
 	var solo_btn := Ui.button("Solo  (multijoueur local caché)", true)
 	solo_btn.tooltip_text = "Lance un vrai serveur dédié local sur 127.0.0.1 et se connecte en client ENet : même code que le multi."

@@ -1,4 +1,4 @@
-class_name DemoCustomContent
+class_name MiniVoxelContent
 extends RefCounted
 ## Example of game-defined content: a data-only "biome" content type and its custom creator
 ## page. Future games do the same in their own scripts: register a content type on the pack
@@ -12,7 +12,7 @@ const BIOME_PAGE_ID := "biomes"
 const WEATHER_LABELS := {"clear": "Dégagé", "rain": "Pluie", "snow": "Neige"}
 
 
-static func install(pack: VoxelContentPack, studio: VoxelStudio) -> void:
+static func install(pack: VoxelContentPack, studio: VoxelStudio = null) -> void:
 	if pack == null:
 		return
 	if not pack.has_content_type(BIOME_TYPE):

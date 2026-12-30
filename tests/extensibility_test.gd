@@ -384,7 +384,7 @@ func _run() -> void:
 	var demo_studio := VoxelStudio.new()
 	root.add_child(demo_studio)
 	demo_studio.setup(demo_pack, demo_pack.build_snapshot(true))
-	DemoCustomContent.install(demo_pack, demo_studio)
+	MiniVoxelContent.install(demo_pack, demo_studio)
 	_check(demo_pack.has_content_type("biome") and demo_pack.get_content_defs("biome").size() == 3, "demo custom content registers the biome type and seeds three biomes")
 	_check(demo_pack.get_content_defs("biome").has("meadow") and demo_pack.get_content_defs("biome").has("forest") and demo_pack.get_content_defs("biome").has("desert"), "demo biomes use stable ids")
 	demo_studio.open_studio()

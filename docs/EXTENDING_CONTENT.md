@@ -5,6 +5,9 @@ generic lives in the addon; each game adds its own **content types** and **creat
 without touching the addon code. Packs remain **data-only** (JSON + PNG): game scripts hold
 the schemas/pages, while the pack holds the content data.
 
+The framework visual catalogue (`VoxelVisualKit`: `entity`/`effect` content types + Studio
+pages) is built on this same API; see [VISUAL_CONTENT.md](VISUAL_CONTENT.md).
+
 There are two extension levels:
 
 1. **Custom content types** in `VoxelContentPack` — definitions stored as JSON files under a
@@ -15,7 +18,7 @@ There are two extension levels:
    `VoxelCreatorPage` subclass with its own UI/preview.
 
 A complete working example ships in the demo game:
-[`game/demo_custom_content.gd`](../game/demo_custom_content.gd) registers a data-only
+[`examples/mini_minecraft/mini_game_content.gd`](../examples/mini_minecraft/mini_game_content.gd) registers a data-only
 **Biome** content type and its **Biomes** page (`VoxelCreatorSchemaPage`) in the studio.
 
 ![Custom Biomes page in Voxel Studio](screenshots/studio-biomes.png)
@@ -298,13 +301,13 @@ custom folders are saved and hashed with the rest of the pack.
 
 ## 5. Demo example
 
-`game/main.gd` calls:
+`examples/mini_minecraft/main.gd` calls:
 
 ```gdscript
-DemoCustomContent.install(pack, studio)
+MiniVoxelContent.install(pack, studio)
 ```
 
-`game/demo_custom_content.gd` then:
+`examples/mini_minecraft/mini_game_content.gd` then:
 
 - registers the data-only `biome` content type (`folder: "biomes"`, validator checking name,
   temperature/humidity ranges, tree density, surface voxel existence and weather),

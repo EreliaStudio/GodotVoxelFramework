@@ -327,9 +327,9 @@ func _run() -> void:
 	await process_frame
 
 	# ------------------------------------------------------------------
-	# 7. DemoWorldGenerator pipeline (base + caves + ores + rubble/waystone prefabs).
+	# 7. MiniVoxelWorldGenerator pipeline (base + caves + ores + rubble/waystone prefabs).
 	# ------------------------------------------------------------------
-	var demo := DemoWorldGenerator.new()
+	var demo := MiniVoxelWorldGenerator.new()
 	_check(demo.get_pass_names() == ["base_terrain", "caves", "ore_veins", "prefab_scatter"], "demo world generator registers its passes in pipeline order")
 	var demo_world := VoxelWorld.new()
 	demo_world.set_seed(2026)

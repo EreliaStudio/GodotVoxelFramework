@@ -74,7 +74,7 @@ func _run() -> void:
 	_check(course_edits > 300, "physics course built (%d voxel edits)" % course_edits)
 
 	var player: CharacterBody3D = CharacterBody3D.new()
-	player.set_script(load("res://game/player.gd"))
+	player.set_script(load("res://examples/mini_minecraft/player.gd"))
 	root.add_child(player)
 	await physics_frame
 	await physics_frame

@@ -58,7 +58,7 @@ Host pack reload flow: when the content document saves, `VoxelStudio` rebuilds i
 updates every open prefab editor's registry/inventory/hotbar and emits `pack_saved(pack)`. The
 host then reloads its world/registry and may call `studio.on_pack_reloaded(pack, snapshot)` to
 share the rebuilt snapshot (optional, the studio already updated itself). In a multiplayer
-default game the authoritative world lives on the server: the demo's `game/main.gd` handles
+default game the authoritative world lives on the server: the demo's `examples/mini_minecraft/main.gd` handles
 `pack_saved` by stopping/reconnecting the client, restarting a fresh hidden local dedicated
 server for Solo (so it loads the updated pack and pack hash), or rebuilding the world/room in a
 player-hosted session; remote clients must reload the same pack.
@@ -86,7 +86,7 @@ atlas slots and orientation preview, free-form parts with CSG bake and generated
 models assembled through articulation slots, animations with tracks and timeline preview).
 Each game can add its own content types and pages (declarative `VoxelCreatorSchemaPage` or
 bespoke `VoxelCreatorPage`) without modifying the addon — see
-[EXTENDING_CONTENT.md](EXTENDING_CONTENT.md) and the demo `game/demo_custom_content.gd`.
+[EXTENDING_CONTENT.md](EXTENDING_CONTENT.md) and the demo `examples/mini_minecraft/mini_game_content.gd`.
 **Enregistrer** saves JSON + PNG to the working pack (`user://pack` by default) and emits
 `pack_saved` so the host reloads the world and every open prefab document picks up the new
 voxel registry.

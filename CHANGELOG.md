@@ -2,6 +2,66 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.10.0] — 2026-12-30
+
+Framework/example separation and generic visual catalogue (data-only visual entities, effects, 3D Studio previews, open runtime classes).
+
+### Added
+
+- **Generic visual catalogue (`addons/voxel_framework/runtime/visual/`)**:
+  - `VoxelVisualKit.install(pack, studio=null)`: registers game-agnostic data-only content
+    types `entity` (`entities/*.json`) and `effect` (`effects/*.json`) plus declarative Studio
+    pages **Entités** / **Effets** (`entities`, `effects`) using `VoxelCreatorSchemaPage`.
+  - `entity` definition: shared `model`, `scale`, role→animation map (`animation_idle`,
+    `animation_walk`, `animation_run`, `animation_attack`, `animation_hurt`,
+    `animation_death`), `walk_threshold`/`run_threshold`, optional looping `effect_id` +
+    `effect_offset`, description. Validator checks name/model/scale/animation/effect refs.
+    No gameplay stats/AI/loot.
+  - `effect` definition: `kind` (`pulse` additive sphere, `burst` GPUParticles3D, `model`
+    animated shared model), `color`/`secondary_color`, `size`/`end_size`, `lifetime`, `loop`,
+    `emissive_energy`, particle fields (`particle_count`, `speed`, `gravity`, `spread`),
+    dynamic `OmniLight3D` (`light_enabled`, `light_energy`, `light_range`), `model_id`,
+    `animation_id`, `spin`; validators + builders.
+  - `VoxelVisualEntity`: builds shared `VoxelModelInstance` from snapshot entity definitions
+    (shared mesh/material cache), applies scale, auto-plays idle, role playback with graceful
+    fallbacks (`play_idle/walk/run/attack/hurt/death`, `play_role`), velocity-driven
+    `set_move_velocity` with stable role changes, `role_changed`/`animation_finished` signals,
+    attaches looping aura `VoxelVisualEffect`, virtual `_on_definition_applied` hook for
+    gameplay subclasses.
+  - `VoxelVisualEffect`: `spawn(parent, snapshot, effect_id, position, options)`,
+    `setup_definition`, `play/restart/stop/advance`, `effect_finished`, looping cycles,
+    lifetime-driven size/alpha/light interpolation, model effect animation/scale/spin, burst
+    particles.
+  - `VoxelVisualPreview`: reusable 3D preview pane (`VoxelPreviewStage`) used by both visual
+    Studio pages (entity model+aura or looping effect + info label).
+- **Example game visual seeds** (`examples/mini_minecraft/mini_game_visuals.gd`,
+  `MiniVoxelVisuals`): `golem_sentinel` (golem model + blue aura), `statue_guardian` (statue +
+  arcane pulse), effects `arcane_pulse`, `blue_aura`, `hit_spark`; example showcase now uses
+  `VoxelVisualEntity`/`VoxelVisualEffect` with fallback to raw models. Dedicated/client example
+  branches install game content types/visuals before building the snapshot/hash.
+- **Separate example game layer**: demo moved from `game/` to `examples/mini_minecraft/` with
+  renamed `mini_game_content.gd` (`MiniVoxelContent`) and `mini_world_generator.gd`
+  (`MiniVoxelWorldGenerator`); root `project.godot` now describes the example workspace and
+  points its main scene to `examples/mini_minecraft/main.tscn`; main menu title updated to
+  *Mini Minecraft* (example on top of the framework). Framework addon imports nothing from
+  the example.
+- **Docs**: new `docs/VISUAL_CONTENT.md` (how the framework works, visual catalogue, adding
+  block shapes/arms/entities/effects/animations, open classes and Erelia/Vaylora module
+  integration sketches); updated README (framework vs example game, visual catalogue, open
+  extension table, layout), PROJECT_SKELETON, COMMON_FOUNDATION, STUDIO, paths across docs.
+- **Tests**: `tests/visual_test.gd` (63 assertions): kit installation/idempotence, example
+  seeds, validators, snapshot custom types, data-only save/reload + hash, pulse/loop/burst/
+  model effect runtime (size/alpha/light/particles/scale/spin/finish/queue_free), entity
+  roles/velocity/threshold/fallbacks/aura/cache/subclass hook/static fallback, previews, Studio
+  entity/effect pages CRUD/field edits/validation; wired into `scripts/test.sh`.
+
+### Changed
+
+- Repository layout: framework remains only in `addons/voxel_framework/`; game layer moved to
+  `examples/mini_minecraft/`; tests/tools/scripts/docs updated to the new paths.
+- CMake/project versions bumped to 0.10.0.
+- Full suite now 735 assertions: 208+26+58+117+46+63+49+44+45+23+56.
+
 ## [0.9.0] — 2026-12-30
 
 Generic voxel worlds: pass-based generator, authoritative ENet multiplayer (player-hosted or dedicated, solo hidden local server), per-player streaming, data-only save slots and cloneable project skeleton with main menu.

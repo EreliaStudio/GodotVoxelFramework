@@ -1,4 +1,4 @@
-class_name DemoWorldGenerator
+class_name MiniVoxelWorldGenerator
 extends VoxelGenerator
 ## Demo pipeline for the generic pass-based world generator:
 ##   1. BaseTerrainPass  — native C++ terrain profile (height octaves, layers, trees, plateau)

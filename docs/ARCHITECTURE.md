@@ -9,7 +9,7 @@ course, player) lives in `game/` and uses the same core classes and pack data; r
 ## Layers
 
 ```text
-game/main.gd ──► VoxelCreator (runtime GDScript) ──► VoxelContentPack (JSON + PNG)
+examples/mini_minecraft/main.gd ──► VoxelCreator (runtime GDScript) ──► VoxelContentPack (JSON + PNG)
      │                    │                                  │
      │                    └──► C++ resources (preview/bake)  │
      ▼                                                       ▼
@@ -36,8 +36,9 @@ VoxelStudio (runtime/studio) ──► VoxelCreator (content document)
 | `VoxelModel` | Editable model description: array of node dictionaries `{name, part_id, parent, slot, position, rotation, scale}` with validation. |
 | `VoxelAnimation` | Reusable clip: duration, loop, tracks `{target: rotation|translation|scale, node, slot, keys}` with keyframe validation. |
 | `VoxelWorld` | 3D chunk grid (`16³` default, 8–32), worker pool (`worker_threads`, 1–4) for terrain generation (`seed`, configurable `terrain_profile`: height octaves, layer ids/depth, trees, plateau) and occlusion meshing from immutable snapshots, multi-observer streaming (local target — can be disabled with `local_observer_enabled` for dedicated servers — + extra networked-player observers with radii/priority/hysteresis), `MeshInstance3D` + `StaticBody3D` per chunk, DDA voxel raycast, `set_voxel` / `set_voxel_oriented` / `apply_voxel_edits` with neighbour-aware synchronous remesh plus normalised `edits_applied(edits)` signal, remote chunk source (`chunk_requested` / `export_chunk_volume` / `supply_chunk_volume`), native `generate_chunk_volume(coord)` helper, stats and `get_chunk_info`. |
-| `VoxelGenerator` + passes (`runtime/generator/`) | Ordered pass pipeline on a shared `VoxelGenerationContext` (ids/orientations, deterministic hash/noise, box/world helpers, per-pass timings): `VoxelBaseTerrainPass`, `VoxelEmptyChunkPass`, `VoxelCavesPass`, `VoxelOreVeinsPass`, `VoxelReplacePass`, `VoxelPrefabScatterPass`, callable/custom passes. `attach(world)` feeds the world's remote-source sink synchronously; clients never run it. Demo pipeline in `game/demo_world_generator.gd`. See [GENERATION.md](GENERATION.md). |
+| `VoxelGenerator` + passes (`runtime/generator/`) | Ordered pass pipeline on a shared `VoxelGenerationContext` (ids/orientations, deterministic hash/noise, box/world helpers, per-pass timings): `VoxelBaseTerrainPass`, `VoxelEmptyChunkPass`, `VoxelCavesPass`, `VoxelOreVeinsPass`, `VoxelReplacePass`, `VoxelPrefabScatterPass`, callable/custom passes. `attach(world)` feeds the world's remote-source sink synchronously; clients never run it. Demo pipeline in `examples/mini_minecraft/mini_world_generator.gd`. See [GENERATION.md](GENERATION.md). |
 | Multiplayer (`runtime/net/`) | `VoxelNetworkChannel` at `/root/VoxelNetworkChannel` (reliable + unreliable-ordered RPC relays), `VoxelServer` (pack hash handshake, peer table, per-player observers, throttled chunk requests, edit intent validation + journal + revision broadcasts, player states, events, game-ready, save journal export/import), `VoxelClient` (remote-source world, chunk requests/supply, buffered edit replay, remote player observers), `VoxelServerLauncher` (hidden local dedicated process + ready-file), `VoxelRemotePlayerProxy`. Solo = hidden `--voxel-server` child on loopback; listen host keeps local observer 0 + host player id 1; dedicated sets `local_observer_enabled=false` + anchor/peer observers. See [MULTIPLAYER.md](MULTIPLAYER.md). |
+| Visual catalogue (`runtime/visual/`) | `VoxelVisualKit` registers generic data-only `entity`/`effect` content types + Studio pages (**Entités**/**Effets**) with 3D previews. `VoxelVisualEntity` builds shared models from entity definitions, maps roles (idle/walk/run/attack/hurt/death) to animations, picks movement roles via velocity thresholds, attaches looping aura effects and exposes `_on_definition_applied` for gameplay subclasses. `VoxelVisualEffect` plays pulse/burst/model effect recipes with colour/emission/size/lifetime/loop/particles/light/spin. No gameplay rules. See [VISUAL_CONTENT.md](VISUAL_CONTENT.md). |
 | Saves (`runtime/save/voxel_save_store.gd`) | JSON slots in `user://saves`: world config/terrain profile, encoded primary player, authoritative edit journal, metadata, compatibility by format + pack hash; capture/read/list/delete; paired with `VoxelServer.export/import_journal_edits`. Dedicated/host `save_game` messages and `--load-save` hidden server. See [PROJECT_SKELETON.md](PROJECT_SKELETON.md). |
 
 `src/content/voxel_mesh.*` holds `Volume` (voxel IDs + per-cell orientation byte), the baked
@@ -63,7 +64,7 @@ program, handshake, chunk/edit/player/event protocol and save requests are detai
 format, dedicated server contract, how to replace the demo) is in
 [PROJECT_SKELETON.md](PROJECT_SKELETON.md). Game-defined content types and custom creator pages
 are documented in [EXTENDING_CONTENT.md](EXTENDING_CONTENT.md); the demo example lives in
-`game/demo_custom_content.gd` (installed by `game/main.gd`). The shared Erelia/Vaylora
+`examples/mini_minecraft/mini_game_content.gd` (installed by `examples/mini_minecraft/main.gd`). The shared Erelia/Vaylora
 foundation matrix and remaining common gaps are tracked in
 [COMMON_FOUNDATION.md](COMMON_FOUNDATION.md).
 
@@ -142,7 +143,7 @@ slots), environment, lights, `VoxelWorld` (seed 2026, remote source for clients,
 generator for authoritative servers), a `CharacterBody3D` player
 (`player.gd`), HUD/hotbar (10 slots, keys `1`–`0`), pause menu and the reusable Voxel Studio.
 The generator flattens a spawn plateau (`world.cpp` constants, kept in sync
-with `game/predefined_room.gd`). Once the chunks covering the structures are streamed, `main.gd`
+with `examples/mini_minecraft/predefined_room.gd`). Once the chunks covering the structures are streamed, `main.gd`
 builds the predefined room and the physics course in batches (`apply_voxel_edits`):
 
 - **Predefined room** (`predefined_room.gd`): large open-air hall with brick walls/windows,
@@ -282,7 +283,7 @@ and `VoxelCreatorPage` lifecycle, `VoxelCreatorSchemaPage` field types/CRUD/sign
 custom page registration and the demo "Biomes" page; `tests/shared_foundation_test.gd` (46
 checks) covers the Erelia/Vaylora shared base (two-game pack/model/animation sharing, model
 cache and snapshot spawning, prefab runtime transforms/placement/markers, configurable terrain
-profile); `tests/generator_test.gd` (49 checks) covers the pass pipeline (context, passes,
+profile); `tests/visual_test.gd` (63 checks) covers the generic visual catalogue/entities/effects/pages/previews; `tests/generator_test.gd` (49 checks) covers the pass pipeline (context, passes,
 cross-chunk prefab scatter, attached streaming, demo pipeline); `tests/multiplayer_test.gd` (44
 checks) runs real ENet dedicated/listen-server integration with two client subprocesses;
 `tests/save_load_test.gd` (45 checks) covers save slots, journal replay, the full demo solo

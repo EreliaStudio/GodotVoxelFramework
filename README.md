@@ -1,17 +1,35 @@
 # Godot Voxel Framework
 
-**v0.9.0 — generic voxel-world framework & cloneable project skeleton: pass-based world generator (caves, ores, replaces, cross-chunk prefab scattering...), authoritative ENet multiplayer (player-hosted or dedicated program, solo = hidden local dedicated server), per-player streaming, data-only save/load slots, main menu, shared data-only models/content, prefab runtime, configurable terrain, custom creator pages, Sparkle-grade occlusion mesher and in-game Voxel Studio.**
+**v0.10.0 — generic voxel framework (addon) + separate example game layer: generic visual catalogue (shapes, voxels, parts/models/animations, data-only visual entities and effects with 3D Studio pages), pass-based world generator, authoritative ENet multiplayer (hosted by player or dedicated program, solo = hidden local server), per-player streaming, data-only saves, shared prefab runtime, occlusion mesher and in-game Voxel Studio.**
+This repository separates **the framework from the game**:
+
+- **`addons/voxel_framework/`** — the reusable framework: data-only content packs, visual
+  catalogue, mesher/world/streaming, pass generator, authoritative multiplayer, saves, Voxel
+  Studio and open base classes for game modules. It imports nothing from the example game.
+- **`examples/mini_minecraft/`** — a small Minecraft-like **example game built from the
+  framework** (menu, solo/host/join, saves, FPS/TPS player, room/course, example visual
+  entities/effects, generator pipeline). Copy it as a template; Erelia/Vaylora will be separate
+  projects using the same addon and shared data-only packs.
+
 A Godot 4.8 addon built on a C++23 GDExtension (`godot-cpp` 10.0.1-stable) plus runtime GDScript.
-It ships a small playable voxel demo (first/third person, physics test course, predefined spawn
-room) and a **ready-made in-game Voxel Studio**: a dedicated HUD with an **open-files bar** to
-edit the content pack (shapes, voxels, free-form model parts, models, Sparkle-style animations)
-and **prefab documents** (empty 1×1 grid at `y=0`, creative fly, inventory + shortcut bar,
-oriented blocks, tagged markers) — all stored as **data-only files** (JSON + PNG). Future games
-only call the studio's open function to get the whole editor.
+Visual content is declared **before gameplay**, as data-only JSON + PNG in the pack: shapes,
+voxels, free-form parts (arms, legs, weapons...), models assembled through slots, rigid
+animations, visual entities (model + animation roles + aura) and effects (pulse, particle burst,
+animated model, light). The **ready-made in-game Voxel Studio** edits all of it with an
+open-files bar, 3D previews and prefab documents (empty 1×1 grid at `y=0`, creative fly,
+inventory + shortcut bar, oriented blocks, tagged markers). See
+**[docs/VISUAL_CONTENT.md](docs/VISUAL_CONTENT.md)** for the full architecture and how to add
+shapes, arms, enemies, effects and animations, and where Erelia/Vaylora gameplay plugs in.
 
 **Project-skeleton main menu** — Solo (hidden local dedicated server + ENet client), player-hosted / join multiplayer, and data-only save slots:
 
 ![Project-skeleton main menu](docs/screenshots/main-menu.png)
+
+**Generic visual catalogue in Voxel Studio** — data-only visual entities (shared model + animation roles + aura) and visual effects (pulse / burst / model + light), with live 3D previews:
+
+| Studio — Entités visuelles | Studio — Effets visuels |
+| --- | --- |
+| ![Studio visual entities](docs/screenshots/studio-entities.png) | ![Studio visual effects](docs/screenshots/studio-effects.png) |
 
 ![Game demo — spawn facing the predefined room](docs/screenshots/game.png)
 
@@ -45,22 +63,27 @@ only call the studio's open function to get the whole editor.
 
 ![Animation page](docs/screenshots/creator-animation.png)
 
-## Run the demo
+## Run the example game
 
 Requirements: Godot **4.8** (Forward+). The compiled Linux editor library is checked in under
 `addons/voxel_framework/bin/`; rebuild it with `scripts/build.sh` after touching C++.
+`project.godot` at the repo root runs the example game (`examples/mini_minecraft/`), while the
+framework lives entirely in `addons/voxel_framework/`. To integrate the framework into your own
+Godot project, copy `addons/voxel_framework/` into its `addons/` folder (and keep
+`examples/mini_minecraft/` as the session/menu template).
 
 ```bash
-godot --path .            # opens the project-skeleton main menu (Solo / Multiplayer / Save slots)
+godot --path .            # opens the example game's main menu (Solo / Multiplayer / Save slots)
 godot --path . -- --solo  # skip menu: hidden local dedicated server + ENet client
 godot --path . -- --host 7777   # player-hosted (listen) server
 godot --path . -- --join 127.0.0.1:7777
 godot --headless --path . -- --voxel-server --port 7777   # dedicated program
 ```
 
-The repository is designed to be **cloned and edited directly** as a game skeleton: keep the
-generic `addons/voxel_framework/` and replace/extend `game/`, `starter_pack/` and your content.
-See [docs/PROJECT_SKELETON.md](docs/PROJECT_SKELETON.md).
+The repository is designed to be **cloned**: keep the generic `addons/voxel_framework/`,
+replace/extend `examples/mini_minecraft/`, `starter_pack/` and your content. See
+[docs/PROJECT_SKELETON.md](docs/PROJECT_SKELETON.md) and
+[docs/VISUAL_CONTENT.md](docs/VISUAL_CONTENT.md).
 
 - **ZQSD / WASD** (physical) + mouse — move, look; **Space** jump; **Shift** sprint.
 - **Left click / right click** — break / place the selected voxel.
@@ -85,7 +108,7 @@ in the pack (JSON folder, validator, optional builder, hash/zip/snapshot support
 **custom creator pages** — either a declarative `VoxelCreatorSchemaPage` generated from field
 descriptors or a full `VoxelCreatorPage` subclass — through `VoxelCreator.register_page()` /
 `VoxelStudio.register_content_page()`. The demo registers a data-only **Biomes** page in
-[`game/demo_custom_content.gd`](game/demo_custom_content.gd). Full guide:
+[`examples/mini_minecraft/mini_game_content.gd`](examples/mini_minecraft/mini_game_content.gd). Full guide:
 [docs/EXTENDING_CONTENT.md](docs/EXTENDING_CONTENT.md).
 
 Under the hood the world uses a **Sparkle-style occlusion mesher** (exact partial-face clipping,
@@ -100,6 +123,63 @@ document edits that copy; saving reloads the content **and restarts the authorit
 before the client reconnects. When the bundled starter pack version is newer than the working
 copy, it replaces `user://pack` so new default shapes reach existing players. Delete
 `user://pack` (and incompatible saves) to restore the bundled starter content.
+
+## Framework vs example game
+
+```text
+addons/voxel_framework/        THE FRAMEWORK (library, zero game rules, no imports from examples/)
+  src/                         C++ GDExtension: CSG shapes, occlusion mesher, volumes, models, animations, streaming world
+  runtime/content_pack.gd      data-only pack (JSON + PNG), deterministic SHA-256, zip, custom content types
+  runtime/creator/             VoxelCreator + open VoxelCreatorPage / VoxelCreatorSchemaPage API
+  runtime/studio/              VoxelStudio open-files HUD: content document + prefab tabs
+  runtime/prefab/              PrefabStore/Editor/Stage/FlyCamera + PrefabRuntime (blocks + markers)
+  runtime/visual/              generic visual catalogue: entity/effect content types, pages, VoxelVisualEntity, VoxelVisualEffect
+  runtime/generator/           VoxelGenerator + VoxelGenerationPass + built-in passes (base, caves, ores, replace, prefab scatter)
+  runtime/net/                 VoxelNetworkChannel, VoxelServer, VoxelClient, VoxelServerLauncher, VoxelRemotePlayerProxy
+  runtime/save/                VoxelSaveStore JSON slots + journal capture/restore
+
+examples/mini_minecraft/       EXAMPLE GAME LAYER (consumer, template to copy)
+  main.gd / main.tscn          menu, solo/host/join/dedicated session boot, HUD, pause, saves, proxies
+  mini_world_generator.gd      game pass pipeline (base + caves + ores + waystone ruins)
+  mini_game_visuals.gd         game-seeded visual entities/effects (golem sentinel + aura, statue guardian + pulse, impact burst)
+  mini_game_content.gd         game custom content type + page example (`biome` / Biomes)
+  player.gd, predefined_room.gd, physics_course.gd   demo gameplay/content
+```
+
+### Generic visual catalogue (declared once, reused by every game)
+
+`VoxelVisualKit.install(pack, studio)` adds two game-agnostic content types and their Studio
+pages with live 3D previews:
+
+- **`entity`** (`entities/*.json`) — a generic visual entity: shared model, scale, role →
+  animation mapping (`idle`, `walk`, `run`, `attack`, `hurt`, `death`), walk/run thresholds,
+  optional looping aura effect + offset. Runtime: `VoxelVisualEntity` (`setup_from_snapshot`,
+  `set_move_velocity`, `play_idle/walk/run/attack/hurt/death`, `role_changed`,
+  `_on_definition_applied` hook for gameplay subclasses). **No gameplay stats/AI/loot.**
+- **`effect`** (`effects/*.json`) — a visual effect recipe: `pulse` additive sphere, `burst`
+  GPUParticles3D, or `model` animated shared model; colours, size/end_size, lifetime, loop,
+  emission, particle count/speed/gravity/spread, optional dynamic light, model/animation/spin.
+  Runtime: `VoxelVisualEffect.spawn(parent, snapshot, effect_id, position, options)`.
+
+Example game seeds (`examples/mini_minecraft/mini_game_visuals.gd`): `golem_sentinel` (shared
+golem model + looping blue aura), `statue_guardian` (statue + arcane pulse), `arcane_pulse`,
+`blue_aura`, `hit_spark`. The framework ships no visual definitions itself: Erelia/Vaylora/your
+game decides what to declare/seed.
+
+### Open classes for game business logic
+
+| Framework base / hook | Game module use |
+| --- | --- |
+| `VoxelGenerationPass` / `VoxelCallablePass` / `VoxelGenerator` | Add deterministic world passes (spawns, roads, strata, dungeons...) without touching the framework. |
+| `VoxelVisualEntity` subclass | Attach gameplay (AI, health, feat board, equipment) around a data-defined visual entity. |
+| `VoxelVisualEffect` | Spawn data-defined effects on hits, spawns, auras; subclass for custom motion if needed. |
+| `VoxelContentPack.register_content_type` + `VoxelCreatorSchemaPage` / `VoxelCreatorPage` | Declare game data types (`monster`, `feat`, `equipment`, `biome`...) with Studio CRUD/validation/previews. |
+| `VoxelServer` hooks (`edit_validator`, `event_policy`, `message_received`, peer/state signals) + client events/messages | Replicate game actions (feat board, equipment, interactions) over the generic authoritative session. |
+| `VoxelSaveStore` + save `meta` | Save the authoritative world/journal; game modules persist their own business state. |
+| Example `main.gd` dedicated branch | Copy the `--voxel-server` contract so solo/dedicated keep working in your project. |
+
+Full guide with Erelia (equipment) and Vaylora (monsters + feat board) integration sketches:
+**[docs/VISUAL_CONTENT.md](docs/VISUAL_CONTENT.md)**.
 
 ## New in 0.9.0 — generic worlds, multiplayer, saves, skeleton
 
@@ -207,7 +287,7 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   page from field descriptors (`string`, `text`, `int`, `float`, `bool`, `color`, `vec3`,
   `option`, `content_ref`), validators, auto-registered content type, optional preview
   callable, selection/data signals and live error display.
-- **Demo example**: `game/demo_custom_content.gd` registers a data-only `biome` type (3 seeded
+- **Demo example**: `examples/mini_minecraft/mini_game_content.gd` registers a data-only `biome` type (3 seeded
   biomes) and its `Biomes` page (fields, validator, preview) in the studio.
 - Guide: [docs/EXTENDING_CONTENT.md](docs/EXTENDING_CONTENT.md).
 
@@ -256,21 +336,21 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
 - **Pass-based generator** (`runtime/generator/`): `VoxelGenerator`, `VoxelGenerationContext`,
   `VoxelGenerationPass`, `VoxelCallablePass`, built-in base/empty/caves/ore/replace/prefab
   scatter passes, attached to the server world's remote-source sink. Demo:
-  `game/demo_world_generator.gd`. See [docs/GENERATION.md](docs/GENERATION.md).
+  `examples/mini_minecraft/mini_world_generator.gd`. See [docs/GENERATION.md](docs/GENERATION.md).
 - **Save slots** (`runtime/save/voxel_save_store.gd`): JSON capture/read/list/delete of
   authoritative worlds (config, player, journal, metadata), compatible with `VoxelServer`
   journal export/import and hidden-server `--load-save`.
-- **Predefined spawn room** (`game/predefined_room.gd`): built at spawn on the plateau — a
+- **Predefined spawn room** (`examples/mini_minecraft/predefined_room.gd`): built at spawn on the plateau — a
   large open-air hall (no ceiling, brick walls with windows: 6 high on the sides, tall north
   wall for the upper door), a west mezzanine made of upside-down `slab_planks` with low slab
   curbs and support posts, reached by a 2-wide `slope_planks` ramp; a 4-wide grand staircase of
   `stairs_planks` climbing to a landing and door at the top; a covered brick corridor (with side
   windows) leading to a smaller raised, covered room.
-- **Physics course** (`game/physics_course.gd`): east of the hall, built in one batch alongside
+- **Physics course** (`examples/mini_minecraft/physics_course.gd`): east of the hall, built in one batch alongside
   the room; showcases collisions on thin walls, 2-high walls with doorway, 0.5 slab step-up,
   0.75 muret blocking/jumping, 1-block step jump, stone stairs and slope ramp to a guarded
   platform and a 4-block drop.
-- **Player** (`game/player.gd`): first-person or third-person (`V`) — capsule controller with
+- **Player** (`examples/mini_minecraft/player.gd`): first-person or third-person (`V`) — capsule controller with
   0.5-block stair step-up, 52° slope walkability, jump, sprint, procedural avatar body visible
   in TPS, `SpringArm3D` camera with sphere probe that pulls in against walls, mouse look.
 - **Oriented voxels**: each cell stores voxel ID + 3 bits of orientation (4 horizontal turns +
@@ -310,6 +390,11 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   identical two-game packs/models/animations, snapshot spawning + shared mesh/material cache,
   prefab runtime rotation/placement/markers/`apply_to_world`, configurable terrain profile
   (layers, trees, plateau, reload).
+- `tests/visual_test.gd` — **63 assertions** on the generic visual catalogue: `VoxelVisualKit`
+  content types/validators/pages, data-only save/reload of entity/effect definitions, runtime
+  `VoxelVisualEffect` (pulse/loop/burst/model/light/lifetime), `VoxelVisualEntity` (roles,
+  velocity mapping, aura, shared cache, subclass hook), 3D previews, Studio pages CRUD and the
+  example seeds.
 - `tests/generator_test.gd` — **49 assertions** on the pass generator: context buffers/hashes/
   noise, pass ordering/insert/remove/move/enable/alias, native base fidelity, caves/ores/
   replace passes, cross-chunk prefab scatter (four chunks compared with `PrefabRuntime`),
@@ -343,9 +428,9 @@ scripts/build.sh
 GODOT=/path/to/godot scripts/test.sh
 ```
 
-The full suite currently runs **672 headless assertions** (208 contract + 26 occlusion + 58
-streaming + 117 extensibility + 46 shared foundation + 49 generator + 44 real ENet multiplayer
-+ 45 save/load + 23 walkability + 56 studio integration).
+The full suite currently runs **735 headless assertions** (208 contract + 26 occlusion + 58
+streaming + 117 extensibility + 46 shared foundation + 63 visual catalogue + 49 generator + 44
+real ENet multiplayer + 45 save/load + 23 walkability + 56 studio integration).
 
 ## Repository layout
 
@@ -367,22 +452,25 @@ addons/voxel_framework/
   runtime/generator/              VoxelGenerator, context, pass base/callable + built-in passes
   runtime/net/                    VoxelNetworkChannel, VoxelServer, VoxelClient, VoxelServerLauncher, VoxelRemotePlayerProxy
   runtime/save/voxel_save_store.gd JSON save slots + journal capture/restore helpers
-game/                             cloneable skeleton / playable demo
-  main.gd, player.gd, main.tscn   main menu, session modes (solo/host/join/dedicated), saves, FPS/TPS player, studio wiring
-  demo_world_generator.gd         example generator pipeline (base + caves + ores + waystone ruins)
-  demo_custom_content.gd          example custom content type (Biome) + custom Biomes page
+  runtime/visual/                 VoxelVisualKit, VoxelVisualEntity, VoxelVisualEffect, VoxelVisualPreview (entities/effects catalogue)
+examples/mini_minecraft/          separate example game layer built from the framework
+  main.gd, main.tscn, player.gd   main menu, solo/host/join/dedicated sessions, saves, FPS/TPS player, studio wiring
+  mini_world_generator.gd         example generator pipeline (base + caves + ores + waystone ruins)
+  mini_game_visuals.gd            example seeded visual entities/effects
+  mini_game_content.gd            example custom content type (Biome) + custom Biomes page
   predefined_room.gd              spawn room built on the plateau
   physics_course.gd               collision/physics test course (walls, murets, stairs, ramp)
 starter_pack/                     bundled data-only content pack (v1.1.0)
 tools/                            starter pack generator, Sparkle shape fixtures, validate, capture
-tests/                            tests.gd, occlusion_test.gd, world_streaming_test.gd, extensibility_test.gd, shared_foundation_test.gd, generator_test.gd, multiplayer_test.gd, save_load_test.gd, walk_test.gd, studio_test.gd, fixtures/
-docs/                             ARCHITECTURE.md, COMMON_FOUNDATION.md, CONTENT_PACK.md, STUDIO.md, MULTIPLAYER.md, GENERATION.md, PROJECT_SKELETON.md, EXTENDING_CONTENT.md, screenshots
+tests/                            tests.gd, occlusion_test.gd, world_streaming_test.gd, extensibility_test.gd, shared_foundation_test.gd, visual_test.gd, generator_test.gd, multiplayer_test.gd, save_load_test.gd, walk_test.gd, studio_test.gd, fixtures/
+docs/                             ARCHITECTURE.md, COMMON_FOUNDATION.md, CONTENT_PACK.md, STUDIO.md, MULTIPLAYER.md, GENERATION.md, PROJECT_SKELETON.md, VISUAL_CONTENT.md, EXTENDING_CONTENT.md, screenshots
 ```
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PROJECT_SKELETON.md](docs/PROJECT_SKELETON.md),
 [docs/COMMON_FOUNDATION.md](docs/COMMON_FOUNDATION.md), [docs/CONTENT_PACK.md](docs/CONTENT_PACK.md),
-[docs/GENERATION.md](docs/GENERATION.md), [docs/STUDIO.md](docs/STUDIO.md),
-[docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) and [docs/EXTENDING_CONTENT.md](docs/EXTENDING_CONTENT.md).
+[docs/GENERATION.md](docs/GENERATION.md), [docs/VISUAL_CONTENT.md](docs/VISUAL_CONTENT.md),
+[docs/STUDIO.md](docs/STUDIO.md), [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) and
+[docs/EXTENDING_CONTENT.md](docs/EXTENDING_CONTENT.md).
 
 ## Not implemented yet (next milestones)
 
@@ -404,8 +492,10 @@ work:
 - **Prefab gameplay layer**: `PrefabRuntime` places blocks and returns transformed markers;
   game-specific marker behaviours (spawns, NPC/model placement, chests, doors, lights) remain
   per game or a shared schema.
-- **Gameplay data types**: entity definitions, interactions/prompts, declarative UI renderer,
-  effect primitives, sounds and their creator pages.
-- Erelia/Vaylora-specific content and gameplay will be built on top of this framework.
+- **Gameplay systems**: generic visual entities/effects exist, but health/damage/AI/loot,
+  feat boards, equipment logic, interactions/prompts, declarative gameplay UI, sounds and their
+  creator pages remain game modules or future shared layers.
+- Erelia/Vaylora-specific content and gameplay will be built on top of this framework in their
+  own projects (see [docs/VISUAL_CONTENT.md](docs/VISUAL_CONTENT.md)).
 
 Packs are strictly data-only (JSON + PNG) and the client never executes code from a pack.

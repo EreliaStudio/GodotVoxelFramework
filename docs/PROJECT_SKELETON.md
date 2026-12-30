@@ -1,8 +1,10 @@
 # Project skeleton — clone and build directly inside
 
-This repository is meant to be **cloned as a starting project**. `addons/voxel_framework/`
-is the generic engine layer; `game/` is the demo game layer and doubles as a working skeleton
-with a main menu, Solo/Multiplayer sessions, Save/Load and the in-game Voxel Studio.
+This repository is meant to be **cloned**: `addons/voxel_framework/` is the generic framework
+library, and `examples/mini_minecraft/` is a **separate example game layer** (a small
+Minecraft-like game) built from it with a main menu, Solo/Multiplayer sessions, Save/Load and
+the in-game Voxel Studio. The framework never imports the example; copy the addon into any
+Godot project and use the example as a session/menu template.
 
 ![Project-skeleton main menu](screenshots/main-menu.png)
 
@@ -10,14 +12,38 @@ with a main menu, Solo/Multiplayer sessions, Save/Load and the in-game Voxel Stu
 
 | Path | Role |
 | --- | --- |
-| `addons/voxel_framework/` | Generic native voxel framework (C++ GDExtension + GDScript runtime): content packs, shapes/voxels/models/animations, occlusion mesher, streaming `VoxelWorld`, pass generator, ENet server/client/launcher, save store, prefab runtime/editor, Voxel Studio, creator pages. Nothing here imports demo files. |
-| `game/main.gd`, `game/main.tscn` | Skeleton game entry scene: main menu, session modes, room/course build, player, HUD, proxies, pause menu, save requests, Studio wiring. Replace/extend this with your game. |
-| `game/demo_world_generator.gd` | Example pass pipeline (native terrain + caves + ores + prefab ruins). Replace with your own `VoxelGenerator` subclass or use `terrain_profile`. |
-| `game/demo_custom_content.gd` | Example custom content type (`biome`) and custom creator page (`Biomes`) installed in Studio. |
-| `game/player.gd`, `predefined_room.gd`, `physics_course.gd` | Demo FPS/TPS controller and demo structures. |
+| `addons/voxel_framework/` | Generic native voxel framework (C++ GDExtension + GDScript runtime): content packs, shapes/voxels/models/animations, generic visual catalogue (`runtime/visual/`: entity/effect types, pages, runtime), occlusion mesher, streaming `VoxelWorld`, pass generator, ENet server/client/launcher, save store, prefab runtime/editor, Voxel Studio, creator pages. Nothing here imports example files. |
+| `examples/mini_minecraft/main.gd`, `examples/mini_minecraft/main.tscn` | Example game entry scene: main menu, session modes, room/course build, player, HUD, proxies, pause menu, save requests, Studio wiring. Copy/replace it for your game. |
+| `examples/mini_minecraft/mini_world_generator.gd` | Example pass pipeline (native terrain + caves + ores + prefab ruins). Replace with your own `VoxelGenerator` subclass or use `terrain_profile`. |
+| `examples/mini_minecraft/mini_game_content.gd` | Example custom content type (`biome`) and custom creator page (`Biomes`) installed in Studio. |
+| `examples/mini_minecraft/mini_game_visuals.gd` | Example visual seeds using the framework catalogue: `golem_sentinel` + looping aura, `statue_guardian` + arcane pulse, impact burst. |
+| `examples/mini_minecraft/player.gd`, `predefined_room.gd`, `physics_course.gd` | Demo FPS/TPS controller and demo structures. |
 | `starter_pack/` | Seed data-only content pack (JSON + PNG). Copied into `user://pack` on first launch. |
 | `tests/`, `tools/`, `scripts/` | Headless test suites, validators, screenshot capture helper and build/test scripts. |
 | `docs/` | Architecture, generation, multiplayer, Studio, content pack, extension and save references. |
+
+## Declaring visuals before gameplay
+
+Everything visual lives in the data-only pack and is edited in Voxel Studio:
+
+- **Forme** / **Voxel**: block shapes (CSG) and voxels (shape + atlas/fallback colours).
+- **Partie** / **Modèle** / **Animation**: free CSG parts (arms, legs, heads, weapons...),
+  models assembled through articulation slots, rigid transform animation clips.
+- **Entités visuelles** / **Effets visuels** (generic visual kit): `VoxelVisualKit.install(pack,
+  studio)` registers `entity` and `effect` content types + Studio pages with 3D previews. An
+  entity definition references a shared model, scale, animation roles (`idle`, `walk`, `run`,
+  `attack`, `hurt`, `death`) and an optional looping aura; an effect definition is a `pulse`,
+  `burst` or `model` recipe with colours, particles, light, lifetime and loop. Runtime classes
+  are `VoxelVisualEntity` and `VoxelVisualEffect`; they contain no game rules.
+- **Game content types/pages**: `biome` in the example; future `monster`, `feat`, `equipment`,
+  `recipe`... registered by your game scripts with `VoxelContentPack.register_content_type`
+  and `VoxelStudio.register_content_page`.
+
+The example installs the visual catalogue early (so its snapshot/hash and dedicated server see
+the same types/definitions) and seeds the example visuals in `mini_game_visuals.gd`. See
+[VISUAL_CONTENT.md](VISUAL_CONTENT.md) for the catalogue, runtime usage and open extension
+classes (including Erelia/Vaylora gameplay sketches). The full framework-vs-example layout is in
+the root [README](../README.md#framework-vs-example-game).
 
 ## Main menu and modes
 
@@ -74,7 +100,7 @@ Inside the game, **Échap** opens the pause menu: Studio, host/join controls, sa
 --headless [--path <project>] [scene] -- --voxel-server --port <port> --ready-file <path> --parent-pid <pid> [extra...]
 ```
 
-Your game's main scene must handle `--voxel-server` like `game/main.gd` does:
+Your game's main scene must handle `--voxel-server` like `examples/mini_minecraft/main.gd` does:
 
 1. Parse args (`VoxelServerLauncher.get_arg(OS.get_cmdline_user_args(), "--port", "7777")`,
    `--ready-file`, `--parent-pid`, optional `--load-save`).
@@ -87,8 +113,10 @@ Your game's main scene must handle `--voxel-server` like `game/main.gd` does:
    `server.mark_game_ready(meta)`, write the ready-file, and quit when the parent pid is no
    longer alive (`VoxelServerLauncher.is_parent_alive(parent_pid)`) or on shutdown.
 
-Copy the dedicated/session parts of `game/main.gd` as a template; the addon classes do the
-rest.
+Copy the dedicated/session parts of `examples/mini_minecraft/main.gd` as a template; the addon
+classes do the rest. The example installs `MiniVoxelContent`/`MiniVoxelVisuals` before building
+its snapshot in both client and dedicated branches so the pack hash and `snapshot["custom"]`
+stay identical on both sides.
 
 ## Turning the demo into your game
 
@@ -102,18 +130,21 @@ rest.
 4. Add game-specific content types and creator pages with
    `VoxelContentPack.register_content_type` / `VoxelStudio.register_content_page` (see
    [EXTENDING_CONTENT.md](EXTENDING_CONTENT.md)).
-5. Replace/reuse `game/` UI, player, structures and game events; keep Studio opened through
-   `studio.open_studio()` and the main scene handling `--voxel-server` so Solo/launcher keep
-   working.
+5. Replace/reuse `examples/mini_minecraft/` UI, player, structures and game events; install
+   the generic visual catalogue (`VoxelVisualKit.install(pack, studio)`) before building the
+   snapshot and before opening Studio, keep `studio.open_studio()` and keep the main scene
+   handling `--voxel-server` so Solo/dedicated keep working.
 6. Run `GODOT=/path/to/godot scripts/test.sh` and keep `tools/validate.gd` green.
 
 ## What is generic vs game layer
 
 - **Generic addon**: packs/hash, generation passes/base terrain, streaming per observer,
   authoritative server/client transport, edit journal, save store, prefab runtime/editor,
+  generic visual catalogue (`VoxelVisualKit`, `VoxelVisualEntity`, `VoxelVisualEffect`),
   occlusion mesher, shared model/material cache, Studio and custom creator pages.
 - **Game layer**: main menu layout, room/course content, player controller, which prefabs are
-  scattered, gameplay events, save metadata (e.g. `structure_built`), proxies' look.
+  scattered, which visual entities/effects are seeded, gameplay events, save metadata (e.g.
+  `structure_built`), proxies' look.
 - **Still planned platform pieces**: HTTP pack distribution/auto-update (handshake already
   rejects hash mismatches and reports `server_hash`), server-side GDScript mod loading/sandbox,
   prediction/reconciliation, data-driven gameplay layer (entities/interactions/UI/effects).

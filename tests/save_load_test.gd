@@ -187,7 +187,7 @@ func _run() -> void:
 	var demo_path := ProjectSettings.globalize_path(VoxelSaveStore.DEFAULT_DIR.path_join(DEMO_SLOT + ".json"))
 	if FileAccess.file_exists(demo_path):
 		DirAccess.remove_absolute(demo_path)
-	var scene: PackedScene = load("res://game/main.tscn")
+	var scene: PackedScene = load("res://examples/mini_minecraft/main.tscn")
 	var main: Node = scene.instantiate()
 	root.add_child(main)
 	await process_frame

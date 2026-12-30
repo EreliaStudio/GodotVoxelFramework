@@ -63,7 +63,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	var scene: PackedScene = load("res://game/main.tscn")
+	var scene: PackedScene = load("res://examples/mini_minecraft/main.tscn")
 	var main: Node = scene.instantiate()
 	root.add_child(main)
 	await process_frame
