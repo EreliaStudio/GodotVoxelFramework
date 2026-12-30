@@ -2,6 +2,37 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.18.0] — 2026-12-30
+
+Restore the framework/game boundary: framework provides generation interfaces only.
+
+### Changed
+
+- Removed all concrete generation implementations from the addon: Perlin/noise passes,
+  data-only generation profiles/rules, caves, ores, replace, base/empty and prefab
+  placement/scatter passes (`VoxelNoiseTerrainPass`, `VoxelDataTerrainPass`,
+  `VoxelGenerationData`, `VoxelCavesPass`, `VoxelOreVeinsPass`, `VoxelReplacePass`,
+  `VoxelPrefabPlacementPass`, `VoxelPrefabScatterPass`, `VoxelBaseTerrainPass`,
+  `VoxelEmptyChunkPass`) and the native C++ `VoxelNativeGenerator` concrete engine were moved
+  out of `addons/voxel_framework/`.
+- All of them now live in the example game layer under
+  `examples/mini_minecraft/generation/` with `Mini*` class names (`MiniGenerationData`,
+  `MiniDataTerrainPass`, `MiniNoiseTerrainPass`, `MiniCavesPass`, `MiniOreVeinsPass`,
+  `MiniReplacePass`, `MiniBaseTerrainPass`, `MiniEmptyChunkPass`,
+  `MiniPrefabPlacementPass`, `MiniPrefabScatterPass`). `MiniVoxelWorldGenerator` extends the
+  generic `VoxelGenerator` again and registers those game passes.
+- Framework keeps only: `VoxelGenerationPass` (chunk + optional per-column pass interface),
+  `VoxelGenerationContext`, `VoxelGenerationColumn` column cache, generic `VoxelGenerator`
+  pipeline/engine (ordering, columns, prefab buffer, marker registry, `WorkerThreadPool`
+  threading), `VoxelPrefabBuffer`, `VoxelCallablePass`, and a header-only native C++ pass
+  interface `src/world/voxel_generation_pass.hpp` (`NativeGenerationPass`,
+  `NativeGenerationColumn`, `NativeGenerationContext`) with no implementation.
+- Tests: generator_test 104 → 94 (native engine section removed; demo assertions check
+  game-layer passes); full suite 803 → 793 assertions.
+- Docs updated: `GENERATION.md` documents interfaces/engine and the example game passes;
+  README, MINI_MINECRAFT, ARCHITECTURE, COMMON_FOUNDATION, addon README; versions 0.18.0.
+- Next steps: gameplay data layer and a public C++ plugin loader for native game pass modules.
+
 ## [0.17.0] — 2026-12-30
 
 Native C++ world-generation engine (`VoxelNativeGenerator`).

@@ -1,4 +1,4 @@
-class_name VoxelReplacePass
+class_name MiniReplacePass
 extends VoxelGenerationPass
 ## Generic replacement/surface pass: swaps matching voxel ids for `to_id` over a world-Y
 ## range, optionally only on a fraction of cells (`chance`, deterministic per world cell).

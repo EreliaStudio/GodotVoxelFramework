@@ -1,4 +1,4 @@
-class_name VoxelCavesPass
+class_name MiniCavesPass
 extends VoxelGenerationPass
 ## Deterministic 3D-noise caves carved below the local surface. `surface_margin` keeps the
 ## top layers intact so terrain, structures and spawn areas stay solid; `carve_ids` limits

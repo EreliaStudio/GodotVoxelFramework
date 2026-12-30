@@ -1,6 +1,6 @@
-class_name VoxelDataTerrainPass
+class_name MiniDataTerrainPass
 extends VoxelGenerationPass
-## Data-only terrain pass driven by a `VoxelGenerationData` profile (JSON file or dictionary).
+## Data-only terrain pass driven by a `MiniGenerationData` profile (JSON file or dictionary).
 ## Every column is computed once through `populate_column()` (noise/constant fields, height,
 ## flat regions, first matching biome/surface rule) and cached by the generator, then reused
 ## for terrain filling and by later passes (filters, scatter, structures).
@@ -9,7 +9,7 @@ extends VoxelGenerationPass
 ## `voxel_map`, so the same generation data can be reused across generations even if registry
 ## ids change. Supply the profile from the distributed pack or from server-only `mods/`.
 
-var generation_data: VoxelGenerationData
+var generation_data: MiniGenerationData
 var data_path: String = ""
 var data: Dictionary = {}
 var pack: VoxelContentPack
@@ -39,17 +39,17 @@ func _ensure_data() -> bool:
 		_ensure_attempted = true
 		if generation_data == null:
 			if not data.is_empty():
-				generation_data = VoxelGenerationData.new()
+				generation_data = MiniGenerationData.new()
 				generation_data.load_dict(data)
 			elif data_path != "":
-				generation_data = VoxelGenerationData.load_file(data_path)
+				generation_data = MiniGenerationData.load_file(data_path)
 			else:
-				generation_data = VoxelGenerationData.new()
-				generation_data.errors.append("VoxelDataTerrainPass: aucune generation data fournie (data, data_path ou generation_data).")
+				generation_data = MiniGenerationData.new()
+				generation_data.errors.append("MiniDataTerrainPass: aucune generation data fournie (data, data_path ou generation_data).")
 		if generation_data != null and not generation_data.errors.is_empty():
-			push_warning("VoxelDataTerrainPass '%s': %s" % [pass_name, " ; ".join(generation_data.errors)])
+			push_warning("MiniDataTerrainPass '%s': %s" % [pass_name, " ; ".join(generation_data.errors)])
 	if pack != null and voxel_map.is_empty():
-		voxel_map = VoxelGenerationData.voxel_map_from_pack(pack)
+		voxel_map = MiniGenerationData.voxel_map_from_pack(pack)
 	return generation_data != null and generation_data.is_valid()
 
 
@@ -68,7 +68,7 @@ func _resolve_voxel(value) -> int:
 		if not _warned_missing_voxel.has(key):
 			_warned_missing_voxel[key] = true
 			_warning_mutex.unlock()
-			push_warning("VoxelDataTerrainPass '%s': voxel inconnu '%s'." % [pass_name, key])
+			push_warning("MiniDataTerrainPass '%s': voxel inconnu '%s'." % [pass_name, key])
 		else:
 			_warning_mutex.unlock()
 	return 0

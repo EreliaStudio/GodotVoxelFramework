@@ -161,15 +161,15 @@ stay identical on both sides.
 
 ## What is generic vs game layer
 
-- **Generic addon**: packs/hash, generation passes + column cache + data-only generation
-  profiles (`VoxelGenerationData`/`VoxelDataTerrainPass`) + `VoxelPrefabBuffer` (prefabs larger
-  than a chunk) + generated markers, translucent voxels, negative-Y chunks, base terrain,
-  streaming per observer, authoritative server/client transport, edit journal, save store,
-  prefab runtime/editor,
+- **Generic addon**: packs/hash, pass/column-pass interfaces + generic pipeline engine (column
+  cache, `VoxelPrefabBuffer`, generated markers, threaded execution; no concrete generation
+  pass or Perlin/profile/rules), header-only native C++ pass interface, translucent voxels,
+  negative-Y chunks, streaming per observer, authoritative server/client transport, edit
+  journal, save store, prefab runtime/editor,
   generic visual entity catalogue (`VoxelVisualKit`, `VoxelVisualEntity`, `VoxelVisualPreview`),
   occlusion mesher, shared model/material cache, Studio and custom creator pages.
-- **Game layer**: main menu layout, server-only prefab/generation JSON content in `mods/`,
-  which passes/prefabs are configured, player controller, which visual entities are seeded,
+- **Game layer**: main menu layout, concrete generation passes (`examples/mini_minecraft/generation/`),
+  server-only prefab/generation JSON content in `mods/`, which passes/prefabs are configured, player controller, which visual entities are seeded,
   gameplay events, save metadata (e.g. `structure_built`), proxies' look. Visual effects will return later as an explicit,
   non-pre-attached system (see design notes).
 - **Still planned platform pieces**: HTTP pack distribution/auto-update (handshake already

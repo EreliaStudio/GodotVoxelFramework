@@ -1,4 +1,4 @@
-class_name VoxelPrefabScatterPass
+class_name MiniPrefabScatterPass
 extends VoxelGenerationPass
 ## Scatters data-only prefabs (loaded by id via `PrefabRuntime` / `PrefabStore`, or supplied
 ## inline through `prefab_data`) on a deterministic world-aligned grid. Anchors, turn, variant

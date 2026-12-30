@@ -8,8 +8,8 @@ extends RefCounted
 
 var pass_name: String = "pass"
 var enabled: bool = true
-## Set to true by passes that define the terrain surface height (for example
-## `VoxelNoiseTerrainPass`). Later passes can then query `context.height_at(wx, wz)`.
+## Set to true by game passes that define the surface height. Later passes can then query
+## `context.height_at(wx, wz)`.
 var provides_height: bool = false
 ## Set to true by passes that populate `VoxelGenerationColumn` data (height, fields,
 ## biome/rule ids, ...). Populated columns are cached once per (x, z) by the generator and

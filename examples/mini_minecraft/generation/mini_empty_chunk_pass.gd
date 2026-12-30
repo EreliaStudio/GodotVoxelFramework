@@ -1,4 +1,4 @@
-class_name VoxelEmptyChunkPass
+class_name MiniEmptyChunkPass
 extends VoxelGenerationPass
 ## Resets the working chunk to all air. Useful for fully custom generators that do not want
 ## the native terrain base (then add height/biome/structure passes after it).

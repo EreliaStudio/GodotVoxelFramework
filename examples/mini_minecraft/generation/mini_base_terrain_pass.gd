@@ -1,4 +1,4 @@
-class_name VoxelBaseTerrainPass
+class_name MiniBaseTerrainPass
 extends VoxelGenerationPass
 ## Fills the chunk with the world's native C++ terrain profile (`VoxelWorld.generate_chunk_volume`:
 ## height noise/octaves, surface/subsurface/fill layers, trees and plateau). It is the usual

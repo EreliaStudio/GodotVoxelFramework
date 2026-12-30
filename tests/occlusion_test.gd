@@ -219,7 +219,7 @@ func _run() -> void:
 	trans_world.set_stream_center(Vector3(4.5, 4.5, 4.5))
 	trans_world.set_registry(glass_registry)
 	var trans_gen := VoxelGenerator.new()
-	trans_gen.add_pass(VoxelEmptyChunkPass.new())
+	trans_gen.add_pass(MiniEmptyChunkPass.new())
 	trans_gen.attach(trans_world)
 	root.add_child(trans_world)
 	for _i in 600:

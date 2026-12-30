@@ -12,9 +12,11 @@ It provides:
   + Studio **Entités** page), `VoxelVisualEntity` (pure visual model/scale/roles, open subclass
   hook, no auto-attached effects) and `VoxelVisualPreview`; visual effects are not part of the
   framework for now (future design notes in `docs/VISUAL_CONTENT.md`);
-- native C++ world generation engine (`VoxelNativeGenerator`: data profiles, columns, prefabs,
-  placement/scatter, prefab buffer, markers, caves/ores/replace, native worker threads) plus the
-  GDScript pass pipeline (`VoxelGenerator`, `VoxelGenerationPass`, built-in passes, callables);
+- generic world-generation interfaces and engine only: `VoxelGenerationPass` (chunk pass +
+  optional column pass), `VoxelGenerationContext`, `VoxelGenerationColumn`, `VoxelGenerator`
+  pipeline/column cache/prefab buffer/markers/threading, and header-only native C++ pass
+  interface (`src/world/voxel_generation_pass.hpp`). No concrete generation pass (noise,
+  profiles, rules, caves, prefabs) is implemented in the addon; games implement them.
 - `VoxelWorld` streaming (per-player observers, remote-source client chunks, native/edits signals);
 - authoritative ENet multiplayer (`VoxelServer`, `VoxelClient`, `VoxelNetworkChannel`,
   `VoxelServerLauncher`, `VoxelRemotePlayerProxy`);

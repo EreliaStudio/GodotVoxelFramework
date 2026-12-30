@@ -1,4 +1,4 @@
-class_name VoxelPrefabPlacementPass
+class_name MiniPrefabPlacementPass
 extends VoxelGenerationPass
 ## Places an explicit list of data-only prefabs (fixed structures: spawn room, dungeon,
 ## village piece, ...). Each placement goes through the generator's `VoxelPrefabBuffer`, so
@@ -60,7 +60,7 @@ func _load_placement_data(placement: Dictionary) -> Dictionary:
 	var loaded := PrefabRuntime.load_prefab(prefab_id, dir)
 	if not bool(loaded.get("ok", false)):
 		_failed_cache[cache_key] = true
-		push_warning("VoxelPrefabPlacementPass: %s" % str(loaded.get("error", "prefab introuvable")))
+		push_warning("MiniPrefabPlacementPass: %s" % str(loaded.get("error", "prefab introuvable")))
 		return {}
 	var data: Dictionary = loaded.get("data", {})
 	_data_cache[cache_key] = data

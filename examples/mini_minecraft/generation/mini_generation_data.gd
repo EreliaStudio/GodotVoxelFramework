@@ -1,4 +1,4 @@
-class_name VoxelGenerationData
+class_name MiniGenerationData
 extends RefCounted
 ## Data-only world-generation profile (JSON) that games/server mods can supply without code:
 ## per-column noise/constant fields, height derivation with flat regions, and ordered surface
@@ -22,7 +22,7 @@ extends RefCounted
 ## }
 ##
 ## The data pack is loaded from a file (or dictionary) and can be reused for every new world
-## generation. `VoxelDataTerrainPass` resolves rule voxel *names* through the current content
+## generation. `MiniDataTerrainPass` resolves rule voxel *names* through the current content
 ## pack / voxel map so registry ids stay stable across generations. Fields are sampled once per
 ## column by the generator's column cache (`VoxelGenerationColumn`).
 
@@ -45,8 +45,8 @@ var errors: Array = []
 var _noise_cache: Dictionary = {}
 
 
-static func load_file(path: String) -> VoxelGenerationData:
-	var result := VoxelGenerationData.new()
+static func load_file(path: String) -> MiniGenerationData:
+	var result := MiniGenerationData.new()
 	if not FileAccess.file_exists(path):
 		result.errors.append("Generation data introuvable : %s" % path)
 		return result

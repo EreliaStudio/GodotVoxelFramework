@@ -1,4 +1,4 @@
-class_name VoxelNoiseTerrainPass
+class_name MiniNoiseTerrainPass
 extends VoxelGenerationPass
 ## Generic 2D-noise terrain pass (Perlin by default, `FastNoiseLite` noise type configurable).
 ## Fills each chunk column from Y=0 up to the sampled surface height with optional surface,

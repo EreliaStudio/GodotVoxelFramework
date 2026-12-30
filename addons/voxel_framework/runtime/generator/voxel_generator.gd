@@ -5,7 +5,9 @@ extends RefCounted
 ## generation jobs), emits `chunk_requested(coord)` when a chunk enters any observer's stream,
 ## and the generator runs all passes and supplies the finished volume (`supply_chunk_volume`).
 ## On a dedicated/host server the generator therefore produces authoritative chunks; clients
-## never run it (they receive chunks from the server).
+## never run it (they receive chunks from the server). The framework provides only this
+## generic pipeline engine, the pass interface, column cache and prefab buffer/marker
+## services: concrete generation passes live in the game layer.
 ##
 ## `worker_threads = 1` (default) runs chunks synchronously on the main thread. Set
 ## `worker_threads > 1` to dispatch chunk generation jobs to Godot's native WorkerThreadPool:

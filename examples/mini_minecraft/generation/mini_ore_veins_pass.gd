@@ -1,4 +1,4 @@
-class_name VoxelOreVeinsPass
+class_name MiniOreVeinsPass
 extends VoxelGenerationPass
 ## Replaces host voxels with an ore/vein voxel wherever a deterministic 3D noise field
 ## exceeds `threshold` in the configured world-Y range. Cross-chunk consistent thanks to
