@@ -2,6 +2,52 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.8.0] — 2026-12-30
+
+Shared Erelia/Vaylora foundation audit: prefab runtime, shared model caches and configurable terrain profile.
+
+### Added
+
+- **Prefab runtime** (`runtime/prefab/prefab_runtime.gd`, `PrefabRuntime`):
+  - `transform_cell` / `transform_position` / `transform_block` / `transform_marker` using the
+    Sparkle quarter-turn convention (cell `(x,z)->(z,-x)`, continuous `(x,z)->(z,1-x)`), block
+    `turns` composed modulo 4 with vertical `flip` preserved;
+  - `build_prefab(data, origin, turns)` returns world-space block edits, markers (with `cell`,
+    `local_position`, `prefab_position`), world/local `AABB` bounds and counts;
+  - `load_prefab(id_or_name, dir)`, `find_markers(markers, tag)`, `find_marker(markers, tag)`;
+  - `apply_to_world(world, prefab, origin, turns, dir)` applies blocks through
+    `VoxelWorld.apply_voxel_edits`, returns `ok`, `applied`, `missing` (blocks in unloaded
+    chunks), markers and bounds.
+- **Shared model runtime improvements** (`VoxelModelInstance`):
+  - `setup_from_snapshot(snapshot, model_id, mesh_cache)` spawns shared models directly from a
+    content pack snapshot and returns `false`/clears for unknown model ids;
+  - the optional cache dictionary now also shares materials under `@material:<part_id>` in
+    addition to baked part meshes, so instances using the same cache reuse meshes and materials.
+- **Configurable terrain profile** (`VoxelWorld.terrain_profile`):
+  - data-driven built-in generator: height `base`/`amplitude`/`min`/`max`/`cutoff_y` + octave
+    list (`frequency`, `weight`, `offset`, `seed_offset`), `layers` (`surface`, `subsurface`,
+    `fill`, `subsurface_depth`), `trees` (`enabled`, `density`, `min_surface_height`,
+    `trunk_min`, `trunk_max`, `trunk`, `leaves`), `plateau` (`enabled`, bounds, `top`,
+    `tree_margin`);
+  - defaults reproduce the previous starter terrain exactly; partial overrides are merged with
+    defaults; `get_terrain_profile()` returns the effective profile; changing the profile
+    restarts streaming and regenerates chunks; worker threads receive the profile copy.
+- **Audit documentation**: new [docs/COMMON_FOUNDATION.md](docs/COMMON_FOUNDATION.md) with the
+  Erelia/Vaylora status matrix, how to share packs/models/prefabs between both games, what
+  stays game-specific and the remaining common gaps (multiplayer transport, pack distribution,
+  generation passes, gameplay data layer); updated README, ARCHITECTURE, STUDIO.
+- **Tests**: `tests/shared_foundation_test.gd` (46 checks): identical packs/hashes/models/
+  animations across two game directories, snapshot spawning and shared mesh/material caches,
+  prefab runtime transforms/placement/markers/bounds/missing-chunk reporting, custom terrain
+  profiles (flat/layers/trees/plateau disabled + live profile reload); wired into
+  `scripts/test.sh`.
+
+### Changed
+
+- Demo-only terrain constants (plateau, layers, tree shape parameters, default octaves) are
+  now defaults of the C++ `TerrainProfile` instead of hardcoded generator branches.
+- CMake and `project.godot` versions bumped to 0.8.0.
+
 ## [0.7.0] — 2026-12-30
 
 Extensible content framework: game-defined content types and custom Voxel Creator pages.

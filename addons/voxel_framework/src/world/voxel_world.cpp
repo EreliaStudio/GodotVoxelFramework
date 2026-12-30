@@ -13,32 +13,6 @@ namespace vx
 {
 	namespace
 	{
-		constexpr int32_t IdStone = 1;
-		constexpr int32_t IdDirt = 2;
-		constexpr int32_t IdGrass = 3;
-		constexpr int32_t IdWood = 4;
-		constexpr int32_t IdLeaves = 5;
-
-		// Flat spawn plateau reserved for the predefined room structure. Kept in sync with
-		// game/predefined_room.gd (PLATEAU_* constants).
-		constexpr int kPlateauMinX = -14;
-		constexpr int kPlateauMaxX = 15;
-		constexpr int kPlateauMinZ = -19;
-		constexpr int kPlateauMaxZ = 30;
-		constexpr int kPlateauTopCell = 10;
-		constexpr int kPlateauTreeMargin = 3;
-
-		[[nodiscard]] bool in_spawn_plateau(int x, int z) noexcept
-		{
-			return x >= kPlateauMinX && x <= kPlateauMaxX && z >= kPlateauMinZ && z <= kPlateauMaxZ;
-		}
-
-		[[nodiscard]] bool in_plateau_tree_margin(int x, int z) noexcept
-		{
-			return x >= kPlateauMinX - kPlateauTreeMargin && x <= kPlateauMaxX + kPlateauTreeMargin &&
-				   z >= kPlateauMinZ - kPlateauTreeMargin && z <= kPlateauMaxZ + kPlateauTreeMargin;
-		}
-
 		[[nodiscard]] double now_ms() noexcept
 		{
 			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -87,19 +61,249 @@ namespace vx
 			return (a + (b - a) * ux) + ((c + (d - c) * ux) - (a + (b - a) * ux)) * uz;
 		}
 
-		[[nodiscard]] float terrain_noise(float x, float z, int seed) noexcept
+		[[nodiscard]] TerrainProfile default_terrain_profile()
 		{
-			float value = 0.0f;
-			value += value_noise(x * 0.035f, z * 0.035f, seed) * 0.65f;
-			value += value_noise(x * 0.085f + 13.7f, z * 0.085f - 4.1f, seed + 17) * 0.25f;
-			value += value_noise(x * 0.19f - 3.3f, z * 0.19f + 9.2f, seed + 41) * 0.10f;
-			return value;
+			TerrainProfile profile;
+			profile.octaves = {
+				{0.035f, 0.65f, 0.0f, 0.0f, 0},
+				{0.085f, 0.25f, 13.7f, -4.1f, 17},
+				{0.19f, 0.10f, -3.3f, 9.2f, 41},
+			};
+			return profile;
+		}
+
+		[[nodiscard]] bool in_plateau(const TerrainProfile &profile, int x, int z) noexcept
+		{
+			return profile.plateau_enabled &&
+				   x >= profile.plateau_min_x && x <= profile.plateau_max_x &&
+				   z >= profile.plateau_min_z && z <= profile.plateau_max_z;
+		}
+
+		[[nodiscard]] bool in_plateau_tree_margin(const TerrainProfile &profile, int x, int z) noexcept
+		{
+			if (!profile.plateau_enabled)
+			{
+				return false;
+			}
+			return x >= profile.plateau_min_x - profile.plateau_tree_margin && x <= profile.plateau_max_x + profile.plateau_tree_margin &&
+				   z >= profile.plateau_min_z - profile.plateau_tree_margin && z <= profile.plateau_max_z + profile.plateau_tree_margin;
+		}
+
+		[[nodiscard]] int terrain_height(const TerrainProfile &profile, int world_x, int world_z, int seed) noexcept
+		{
+			if (in_plateau(profile, world_x, world_z))
+			{
+				return profile.plateau_top;
+			}
+			float noise = 0.0f;
+			for (const NoiseOctave &octave : profile.octaves)
+			{
+				noise += value_noise(
+						static_cast<float>(world_x) * octave.frequency + octave.offset_x,
+						static_cast<float>(world_z) * octave.frequency + octave.offset_y,
+						seed + octave.seed_offset) *
+						 octave.weight;
+			}
+			const int height = static_cast<int>(std::round(profile.base_height + noise * profile.amplitude));
+			return std::clamp(height, profile.min_height, profile.max_height);
+		}
+
+		[[nodiscard]] godot::Dictionary sub_dict(const godot::Dictionary &parent, const char *key)
+		{
+			if (!parent.has(key))
+			{
+				return {};
+			}
+			const godot::Variant value = parent[key];
+			return value.get_type() == godot::Variant::DICTIONARY ? godot::Dictionary(value) : godot::Dictionary();
+		}
+
+		[[nodiscard]] bool read_array(const godot::Dictionary &parent, const char *key, godot::Array &out)
+		{
+			if (!parent.has(key))
+			{
+				return false;
+			}
+			const godot::Variant value = parent[key];
+			if (value.get_type() != godot::Variant::ARRAY)
+			{
+				return false;
+			}
+			out = godot::Array(value);
+			return true;
+		}
+
+		[[nodiscard]] float read_float(const godot::Dictionary &dict, const char *key, float fallback)
+		{
+			if (dict.has(key))
+			{
+				const godot::Variant value = dict[key];
+				if (value.get_type() == godot::Variant::FLOAT || value.get_type() == godot::Variant::INT)
+				{
+					return static_cast<float>(value);
+				}
+			}
+			return fallback;
+		}
+
+		[[nodiscard]] int read_int(const godot::Dictionary &dict, const char *key, int fallback)
+		{
+			if (dict.has(key))
+			{
+				const godot::Variant value = dict[key];
+				if (value.get_type() == godot::Variant::FLOAT || value.get_type() == godot::Variant::INT)
+				{
+					return static_cast<int>(std::llround(static_cast<double>(value)));
+				}
+			}
+			return fallback;
+		}
+
+		[[nodiscard]] bool read_bool(const godot::Dictionary &dict, const char *key, bool fallback)
+		{
+			if (dict.has(key))
+			{
+				const godot::Variant value = dict[key];
+				if (value.get_type() == godot::Variant::BOOL)
+				{
+					return static_cast<bool>(value);
+				}
+			}
+			return fallback;
 		}
 
 		[[nodiscard]] godot::Vector3 floor_vec(const godot::Vector3 &v) noexcept
 		{
 			return {std::floor(v.x), std::floor(v.y), std::floor(v.z)};
 		}
+	}
+
+	TerrainProfile VoxelWorld::_parse_terrain_profile(const godot::Dictionary &config)
+	{
+		TerrainProfile profile = default_terrain_profile();
+		const godot::Dictionary height = sub_dict(config, "height");
+		profile.base_height = read_float(height, "base", profile.base_height);
+		profile.amplitude = read_float(height, "amplitude", profile.amplitude);
+		profile.min_height = read_int(height, "min", profile.min_height);
+		profile.max_height = read_int(height, "max", profile.max_height);
+		profile.cutoff_y = read_int(height, "cutoff_y", profile.cutoff_y);
+		if (profile.max_height < profile.min_height)
+		{
+			profile.max_height = profile.min_height;
+		}
+		if (profile.amplitude < 0.0f)
+		{
+			profile.amplitude = 0.0f;
+		}
+		godot::Array octave_values;
+		if (read_array(height, "octaves", octave_values))
+		{
+			profile.octaves.clear();
+			for (int64_t i = 0; i < octave_values.size(); ++i)
+			{
+				if (octave_values[i].get_type() != godot::Variant::DICTIONARY)
+				{
+					continue;
+				}
+				const godot::Dictionary octave_dict = octave_values[i];
+				NoiseOctave octave;
+				octave.frequency = read_float(octave_dict, "frequency", 0.05f);
+				octave.weight = read_float(octave_dict, "weight", 1.0f);
+				octave.seed_offset = read_int(octave_dict, "seed_offset", 0);
+				godot::Array offset_values;
+				if (read_array(octave_dict, "offset", offset_values) && offset_values.size() >= 2)
+				{
+					const godot::Variant ox = offset_values[0];
+					const godot::Variant oz = offset_values[1];
+					if ((ox.get_type() == godot::Variant::FLOAT || ox.get_type() == godot::Variant::INT) &&
+						(oz.get_type() == godot::Variant::FLOAT || oz.get_type() == godot::Variant::INT))
+					{
+						octave.offset_x = static_cast<float>(ox);
+						octave.offset_y = static_cast<float>(oz);
+					}
+				}
+				profile.octaves.push_back(octave);
+			}
+		}
+		const godot::Dictionary layers = sub_dict(config, "layers");
+		profile.layer_surface = read_int(layers, "surface", profile.layer_surface);
+		profile.layer_subsurface = read_int(layers, "subsurface", profile.layer_subsurface);
+		profile.layer_fill = read_int(layers, "fill", profile.layer_fill);
+		profile.subsurface_depth = std::max(0, read_int(layers, "subsurface_depth", profile.subsurface_depth));
+		const godot::Dictionary trees = sub_dict(config, "trees");
+		profile.trees_enabled = read_bool(trees, "enabled", profile.trees_enabled);
+		profile.tree_density = std::max(1, read_int(trees, "density", profile.tree_density));
+		profile.tree_min_surface = read_int(trees, "min_surface_height", profile.tree_min_surface);
+		profile.tree_trunk_min = std::max(1, read_int(trees, "trunk_min", profile.tree_trunk_min));
+		profile.tree_trunk_max = std::max(profile.tree_trunk_min, read_int(trees, "trunk_max", profile.tree_trunk_max));
+		profile.tree_trunk_id = read_int(trees, "trunk", profile.tree_trunk_id);
+		profile.tree_leaf_id = read_int(trees, "leaves", profile.tree_leaf_id);
+		const godot::Dictionary plateau = sub_dict(config, "plateau");
+		profile.plateau_enabled = read_bool(plateau, "enabled", profile.plateau_enabled);
+		profile.plateau_min_x = read_int(plateau, "min_x", profile.plateau_min_x);
+		profile.plateau_max_x = read_int(plateau, "max_x", profile.plateau_max_x);
+		profile.plateau_min_z = read_int(plateau, "min_z", profile.plateau_min_z);
+		profile.plateau_max_z = read_int(plateau, "max_z", profile.plateau_max_z);
+		profile.plateau_top = read_int(plateau, "top", profile.plateau_top);
+		profile.plateau_tree_margin = std::max(0, read_int(plateau, "tree_margin", profile.plateau_tree_margin));
+		return profile;
+	}
+
+	godot::Dictionary VoxelWorld::_terrain_profile_to_dict(const TerrainProfile &profile)
+	{
+		godot::Dictionary result;
+		godot::Dictionary height;
+		height["base"] = profile.base_height;
+		height["amplitude"] = profile.amplitude;
+		height["min"] = profile.min_height;
+		height["max"] = profile.max_height;
+		height["cutoff_y"] = profile.cutoff_y;
+		godot::Array octaves;
+		for (const NoiseOctave &octave : profile.octaves)
+		{
+			godot::Dictionary entry;
+			entry["frequency"] = octave.frequency;
+			entry["weight"] = octave.weight;
+			entry["seed_offset"] = octave.seed_offset;
+			godot::Array offset;
+			offset.push_back(octave.offset_x);
+			offset.push_back(octave.offset_y);
+			entry["offset"] = offset;
+			octaves.append(entry);
+		}
+		height["octaves"] = octaves;
+		result["height"] = height;
+		godot::Dictionary layers;
+		layers["surface"] = profile.layer_surface;
+		layers["subsurface"] = profile.layer_subsurface;
+		layers["fill"] = profile.layer_fill;
+		layers["subsurface_depth"] = profile.subsurface_depth;
+		result["layers"] = layers;
+		godot::Dictionary trees;
+		trees["enabled"] = profile.trees_enabled;
+		trees["density"] = profile.tree_density;
+		trees["min_surface_height"] = profile.tree_min_surface;
+		trees["trunk_min"] = profile.tree_trunk_min;
+		trees["trunk_max"] = profile.tree_trunk_max;
+		trees["trunk"] = profile.tree_trunk_id;
+		trees["leaves"] = profile.tree_leaf_id;
+		result["trees"] = trees;
+		godot::Dictionary plateau;
+		plateau["enabled"] = profile.plateau_enabled;
+		plateau["min_x"] = profile.plateau_min_x;
+		plateau["max_x"] = profile.plateau_max_x;
+		plateau["min_z"] = profile.plateau_min_z;
+		plateau["max_z"] = profile.plateau_max_z;
+		plateau["top"] = profile.plateau_top;
+		plateau["tree_margin"] = profile.plateau_tree_margin;
+		result["plateau"] = plateau;
+		return result;
+	}
+
+	VoxelWorld::VoxelWorld()
+	{
+		_terrain_profile = _parse_terrain_profile(godot::Dictionary());
+		_worker_terrain_profile = _terrain_profile;
 	}
 
 	void VoxelWorld::_bind_methods()
@@ -143,6 +347,10 @@ namespace vx
 		godot::ClassDB::bind_method(godot::D_METHOD("set_stream_target", "path"), &VoxelWorld::set_stream_target);
 		godot::ClassDB::bind_method(godot::D_METHOD("get_stream_target"), &VoxelWorld::get_stream_target);
 		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::NODE_PATH, "stream_target"), "set_stream_target", "get_stream_target");
+
+		godot::ClassDB::bind_method(godot::D_METHOD("set_terrain_profile", "profile"), &VoxelWorld::set_terrain_profile);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_terrain_profile"), &VoxelWorld::get_terrain_profile);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::DICTIONARY, "terrain_profile"), "set_terrain_profile", "get_terrain_profile");
 
 		godot::ClassDB::bind_method(godot::D_METHOD("set_collision_enabled", "enabled"), &VoxelWorld::set_collision_enabled);
 		godot::ClassDB::bind_method(godot::D_METHOD("get_collision_enabled"), &VoxelWorld::get_collision_enabled);
@@ -338,6 +546,17 @@ namespace vx
 	godot::NodePath VoxelWorld::get_stream_target() const
 	{
 		return _stream_target;
+	}
+
+	void VoxelWorld::set_terrain_profile(const godot::Dictionary &profile)
+	{
+		_terrain_profile = _parse_terrain_profile(profile);
+		_needs_restart = true;
+	}
+
+	godot::Dictionary VoxelWorld::get_terrain_profile() const
+	{
+		return _terrain_profile_to_dict(_terrain_profile);
 	}
 
 	void VoxelWorld::set_collision_enabled(bool enabled)
@@ -721,6 +940,7 @@ namespace vx
 		_main_mesher = std::make_unique<Mesher>(_worker_spec, _worker_cache);
 		_worker_seed = _seed;
 		_worker_chunk_size = _chunk_size;
+		_worker_terrain_profile = _terrain_profile;
 		{
 			const std::lock_guard<std::mutex> lock(_mutex);
 			_stop = false;
@@ -745,6 +965,7 @@ namespace vx
 		const std::shared_ptr<OcclusionCache> cache = _worker_cache;
 		const int seed = _worker_seed;
 		const int chunk_size = _worker_chunk_size;
+		const TerrainProfile terrain_profile = _worker_terrain_profile;
 		Mesher mesher(spec, cache);
 		for (;;)
 		{
@@ -766,7 +987,7 @@ namespace vx
 			result.remesh = !job.generate;
 			if (job.generate)
 			{
-				auto volume = std::make_shared<Volume>(_generate_volume(job.coord, seed, chunk_size));
+				auto volume = std::make_shared<Volume>(_generate_volume(job.coord, seed, chunk_size, terrain_profile));
 				const double generated = now_ms();
 				NeighbourVolumes neighbours;
 				{
@@ -1773,14 +1994,14 @@ namespace vx
 	// Terrain generation
 	// ==================================================================
 
-	Volume VoxelWorld::_generate_volume(const ChunkCoord &coord, int seed, int chunk_size) const
+	Volume VoxelWorld::_generate_volume(const ChunkCoord &coord, int seed, int chunk_size, const TerrainProfile &profile) const
 	{
 		Volume volume;
 		volume.allocate(godot::Vector3i(chunk_size, chunk_size, chunk_size));
 		const int origin_x = coord.x * chunk_size;
 		const int origin_y = coord.y * chunk_size;
 		const int origin_z = coord.z * chunk_size;
-		if (origin_y >= 40)
+		if (origin_y >= profile.cutoff_y)
 		{
 			return volume;
 		}
@@ -1791,7 +2012,7 @@ namespace vx
 			{
 				const int wx = origin_x + lx;
 				const int wz = origin_z + lz;
-				const int height = _terrain_height(wx, wz, seed);
+				const int height = terrain_height(profile, wx, wz, seed);
 				for (int ly = 0; ly < chunk_size; ++ly)
 				{
 					const int wy = origin_y + ly;
@@ -1799,25 +2020,31 @@ namespace vx
 					{
 						continue;
 					}
-					int32_t id = IdStone;
+					int32_t id = profile.layer_fill;
 					if (wy == height)
 					{
-						id = IdGrass;
+						id = profile.layer_surface;
 					}
-					else if (wy >= height - 3)
+					else if (profile.subsurface_depth > 0 && wy >= height - profile.subsurface_depth)
 					{
-						id = IdDirt;
+						id = profile.layer_subsurface;
 					}
 					volume.set(lx, ly, lz, id);
 				}
 			}
 		}
+		if (!profile.trees_enabled)
+		{
+			return volume;
+		}
+		const std::uint64_t density = static_cast<std::uint64_t>(std::max(1, profile.tree_density));
+		const int trunk_span = std::max(1, profile.tree_trunk_max - profile.tree_trunk_min + 1);
 		// Deterministic trees (trunks + leaf blobs, may cross chunk borders).
 		for (int tz = origin_z - 2; tz < origin_z + chunk_size + 2; ++tz)
 		{
 			for (int tx = origin_x - 2; tx < origin_x + chunk_size + 2; ++tx)
 			{
-				if (in_plateau_tree_margin(tx, tz))
+				if (in_plateau_tree_margin(profile, tx, tz))
 				{
 					continue;
 				}
@@ -1825,16 +2052,16 @@ namespace vx
 					static_cast<std::uint64_t>(static_cast<std::uint32_t>(tx)) * 0x9e3779b185ebca87ull ^
 					static_cast<std::uint64_t>(static_cast<std::uint32_t>(tz)) * 0xc2b2ae3d27d4eb4full ^
 					static_cast<std::uint64_t>(static_cast<std::uint32_t>(seed)) * 0x165667b19e3779f9ull);
-				if ((h & 0xff) != 0)
+				if ((h % density) != 0)
 				{
 					continue;
 				}
-				const int height = _terrain_height(tx, tz, seed);
-				if (height < 7)
+				const int height = terrain_height(profile, tx, tz, seed);
+				if (height < profile.tree_min_surface)
 				{
 					continue;
 				}
-				const int trunk_height = 4 + static_cast<int>((h >> 8) & 1);
+				const int trunk_height = profile.tree_trunk_min + static_cast<int>((h >> 8) % static_cast<std::uint64_t>(trunk_span));
 				for (int y = height + 1; y <= height + trunk_height; ++y)
 				{
 					const int lx = tx - origin_x;
@@ -1842,7 +2069,7 @@ namespace vx
 					const int lz = tz - origin_z;
 					if (lx >= 0 && lx < chunk_size && ly >= 0 && ly < chunk_size && lz >= 0 && lz < chunk_size)
 					{
-						volume.set(lx, ly, lz, IdWood);
+						volume.set(lx, ly, lz, profile.tree_trunk_id);
 					}
 				}
 				const int top = height + trunk_height;
@@ -1868,7 +2095,7 @@ namespace vx
 							{
 								if (volume.at(lx, ly, lz) == 0)
 								{
-									volume.set(lx, ly, lz, IdLeaves);
+									volume.set(lx, ly, lz, profile.tree_leaf_id);
 								}
 							}
 						}
@@ -1879,24 +2106,14 @@ namespace vx
 		return volume;
 	}
 
-	int VoxelWorld::_terrain_height(int world_x, int world_z, int seed) const
-	{
-		if (in_spawn_plateau(world_x, world_z))
-		{
-			return kPlateauTopCell;
-		}
-		const float n = terrain_noise(static_cast<float>(world_x), static_cast<float>(world_z), seed);
-		return std::clamp(6 + static_cast<int>(std::round(n * 10.0f)), 3, 24);
-	}
-
 	int VoxelWorld::get_terrain_height_at(int world_x, int world_z) const
 	{
-		return _terrain_height(world_x, world_z, _seed);
+		return terrain_height(_terrain_profile, world_x, world_z, _seed);
 	}
 
 	godot::Dictionary VoxelWorld::debug_generate_chunk(const godot::Vector3i &chunk_coord) const
 	{
-		const Volume volume = _generate_volume({chunk_coord.x, chunk_coord.y, chunk_coord.z}, _seed, _chunk_size);
+		const Volume volume = _generate_volume({chunk_coord.x, chunk_coord.y, chunk_coord.z}, _seed, _chunk_size, _terrain_profile);
 		godot::Dictionary result;
 		result["hash"] = godot::String(hex_hash(volume_hash(volume)).c_str());
 		result["voxel_count"] = volume.voxel_count();

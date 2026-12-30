@@ -64,7 +64,22 @@ func clear() -> void:
 	playing = false
 
 
-func _make_material(part_def: VoxelModelPart) -> StandardMaterial3D:
+## Convenience helper for games sharing models through the content pack snapshot:
+## builds an instance from `snapshot["models"][model_id]` using the shared parts/animations.
+func setup_from_snapshot(snapshot: Dictionary, model_id: String, mesh_cache: Dictionary = {}) -> bool:
+	var models: Dictionary = snapshot.get("models", {})
+	var model_resource = models.get(model_id)
+	if not (model_resource is VoxelModel):
+		clear()
+		return false
+	setup(model_resource, snapshot.get("parts", {}), snapshot.get("animations", {}), mesh_cache)
+	return true
+
+
+func _make_material(part_def: VoxelModelPart, part_id: String, cache: Dictionary) -> StandardMaterial3D:
+	var cache_key := "@material:" + part_id
+	if cache.has(cache_key):
+		return cache[cache_key]
 	var material := StandardMaterial3D.new()
 	material.roughness = 0.85
 	material.metallic = 0.0
@@ -75,6 +90,8 @@ func _make_material(part_def: VoxelModelPart) -> StandardMaterial3D:
 		material.albedo_color = Color.WHITE
 	else:
 		material.albedo_color = part_def.get_base_color()
+	if part_id != "":
+		cache[cache_key] = material
 	return material
 
 
@@ -142,7 +159,7 @@ func _create_node(index: int, node: Dictionary, nodes: Array, created: Dictionar
 			var mesh_instance := MeshInstance3D.new()
 			mesh_instance.name = "Mesh_" + node_name
 			mesh_instance.mesh = mesh
-			mesh_instance.material_override = _make_material(part_def)
+			mesh_instance.material_override = _make_material(part_def, part_id, mesh_cache)
 			element.add_child(mesh_instance)
 
 	_elements[node_name] = {

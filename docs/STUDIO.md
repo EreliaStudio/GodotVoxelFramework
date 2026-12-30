@@ -143,6 +143,31 @@ Saved as `user://prefabs/<id>.json` (or `prefab_dir`); `id` is the sanitized low
   Markers are authoring metadata: the game layer reads them (spawns, anchors, connections,
   chests, triggers…) and nothing renders them to the player.
 
+### Placing prefabs at runtime (`PrefabRuntime`)
+
+`PrefabRuntime` (addon `runtime/prefab/prefab_runtime.gd`) turns a saved prefab into live
+world data:
+
+```gdscript
+var placed := PrefabRuntime.apply_to_world(world, "maison_demo", Vector3i(10, 12, 22), 1)
+# placed.ok, placed.applied, placed.missing, placed.edits, placed.markers, placed.bounds
+var spawn_points := PrefabRuntime.find_markers(placed.markers, "spawnA")
+var chest := PrefabRuntime.find_marker(placed.markers, "ChestA")   # {} if absent
+
+# Or build without applying (to batch several prefabs or inspect markers/cells):
+var built := PrefabRuntime.build_prefab(prefab_data, Vector3i(4, 8, -2), turns)
+```
+
+- `turns` rotates the prefab around its local origin using the same quarter-turn convention as
+  voxel shapes: cell `(x, z) -> (z, -x)`, continuous `(x, z) -> (z, 1 - x)`; block `turns` add
+  modulo 4 and vertical `flip` is preserved.
+- `apply_to_world` writes the blocks through `world.apply_voxel_edits` (synchronous remesh /
+  collision update) and returns world-space markers (`position`, `cell`, `tag`, `text`, `id`)
+  for the game layer (spawns, anchors, connections, chests, triggers, model/lighting points…).
+  Blocks located in chunks that are not currently loaded are counted in `missing` so the game
+  can decide to load the area first or retry.
+- `load_prefab(id_or_name, prefab_dir)` finds a prefab by sanitized id, filename or name.
+
 ## Implementation files
 
 | File | Role |
@@ -152,6 +177,7 @@ Saved as `user://prefabs/<id>.json` (or `prefab_dir`); `id` is the sanitized low
 | `addons/voxel_framework/runtime/prefab/prefab_stage.gd` | `PrefabStage`: grid plane + lines, `MultiMesh` batching, DDA + grid raycast, marker gizmos/labels, serialization, render layer 2. |
 | `addons/voxel_framework/runtime/prefab/prefab_fly_camera.gd` | `PrefabFlyCamera`: creative free-fly camera. |
 | `addons/voxel_framework/runtime/prefab/prefab_store.gd` | `PrefabStore`: sanitization, validation, JSON save/load/list/delete. |
+| `addons/voxel_framework/runtime/prefab/prefab_runtime.gd` | `PrefabRuntime`: prefab loading, quarter-turn transforms, block edits/markers/bounds, `apply_to_world`. |
 
 `tests/tests.gd` covers store/stage/editor basics and `VoxelStudio` tabs, switching, dirty
 confirmation and close/reopen; `tests/studio_test.gd` drives the real game scene through F7/F8,

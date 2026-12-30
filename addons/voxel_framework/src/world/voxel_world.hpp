@@ -49,6 +49,46 @@ namespace vx
 		}
 	};
 
+	struct NoiseOctave
+	{
+		float frequency = 0.05f;
+		float weight = 1.0f;
+		float offset_x = 0.0f;
+		float offset_y = 0.0f;
+		int seed_offset = 0;
+	};
+
+	/// Data-driven built-in terrain generator profile (configurable from GDScript via
+	/// VoxelWorld.terrain_profile). Defaults reproduce the framework starter terrain; games
+	/// override height noise/layers/trees/plateau for their own world identity.
+	struct TerrainProfile
+	{
+		float base_height = 6.0f;
+		float amplitude = 10.0f;
+		int min_height = 3;
+		int max_height = 24;
+		int cutoff_y = 40;
+		std::vector<NoiseOctave> octaves;
+		int32_t layer_surface = 3;
+		int32_t layer_subsurface = 2;
+		int32_t layer_fill = 1;
+		int subsurface_depth = 3;
+		bool trees_enabled = true;
+		int tree_density = 256;
+		int tree_min_surface = 7;
+		int tree_trunk_min = 4;
+		int tree_trunk_max = 5;
+		int32_t tree_trunk_id = 4;
+		int32_t tree_leaf_id = 5;
+		bool plateau_enabled = true;
+		int plateau_min_x = -14;
+		int plateau_max_x = 15;
+		int plateau_min_z = -19;
+		int plateau_max_z = 30;
+		int plateau_top = 10;
+		int plateau_tree_margin = 3;
+	};
+
 	/// Authoritative voxel world: 3D chunk grid with worker-thread generation + occlusion
 	/// meshing, immutable volume snapshots shared with workers, multi-observer streaming
 	/// (local player + extra observers such as networked players), synchronous edits
@@ -154,6 +194,8 @@ namespace vx
 		bool _remote_source = false;
 		godot::Vector3 _stream_center{0.0f, 16.0f, 0.0f};
 		godot::NodePath _stream_target;
+		TerrainProfile _terrain_profile;
+		TerrainProfile _worker_terrain_profile;
 		bool _collision_enabled = true;
 		bool _needs_restart = true;
 		bool _stream_dirty = true;
@@ -244,14 +286,15 @@ namespace vx
 			std::array<VolumePtr, kDirectionCount> &out_neighbours) const;
 		int _apply_edits(std::map<ChunkCoord, std::vector<LocalEdit>> &edits);
 
-		[[nodiscard]] Volume _generate_volume(const ChunkCoord &coord, int seed, int chunk_size) const;
-		[[nodiscard]] int _terrain_height(int world_x, int world_z, int seed) const;
+		[[nodiscard]] static TerrainProfile _parse_terrain_profile(const godot::Dictionary &config);
+		[[nodiscard]] static godot::Dictionary _terrain_profile_to_dict(const TerrainProfile &profile);
+		[[nodiscard]] Volume _generate_volume(const ChunkCoord &coord, int seed, int chunk_size, const TerrainProfile &profile) const;
 
 	protected:
 		static void _bind_methods();
 
 	public:
-		VoxelWorld() = default;
+		VoxelWorld();
 		~VoxelWorld() override;
 		void _ready() override;
 		void _process(double delta) override;
@@ -277,6 +320,8 @@ namespace vx
 		[[nodiscard]] godot::Vector3 get_stream_center() const;
 		void set_stream_target(const godot::NodePath &path);
 		[[nodiscard]] godot::NodePath get_stream_target() const;
+		void set_terrain_profile(const godot::Dictionary &profile);
+		[[nodiscard]] godot::Dictionary get_terrain_profile() const;
 		void set_collision_enabled(bool enabled);
 		[[nodiscard]] bool get_collision_enabled() const;
 

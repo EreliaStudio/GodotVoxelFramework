@@ -35,7 +35,7 @@ VoxelStudio (runtime/studio) ──► VoxelCreator (content document)
 | `VoxelModelPart` | Free geometric forms (`box` / `prism`, add/subtract, position/rotation/size) baked through CSG, articulation slots, deterministic UV-atlas unwrap, `build_mesh()`, `generate_texture(size)`. |
 | `VoxelModel` | Editable model description: array of node dictionaries `{name, part_id, parent, slot, position, rotation, scale}` with validation. |
 | `VoxelAnimation` | Reusable clip: duration, loop, tracks `{target: rotation|translation|scale, node, slot, keys}` with keyframe validation. |
-| `VoxelWorld` | 3D chunk grid (`16³` default, 8–32), worker pool (`worker_threads`, 1–4) for terrain generation (`seed`, trees, flattened spawn plateau) and occlusion meshing from immutable snapshots, multi-observer streaming (local target + extra networked-player observers with radii/priority/hysteresis), `MeshInstance3D` + `StaticBody3D` per chunk, DDA voxel raycast, `set_voxel` / `set_voxel_oriented` / `apply_voxel_edits` with neighbour-aware synchronous remesh, remote chunk source (`chunk_requested` / `export_chunk_volume` / `supply_chunk_volume`), stats and `get_chunk_info`. |
+| `VoxelWorld` | 3D chunk grid (`16³` default, 8–32), worker pool (`worker_threads`, 1–4) for terrain generation (`seed`, configurable `terrain_profile`: height octaves, layer ids/depth, trees, plateau) and occlusion meshing from immutable snapshots, multi-observer streaming (local target + extra networked-player observers with radii/priority/hysteresis), `MeshInstance3D` + `StaticBody3D` per chunk, DDA voxel raycast, `set_voxel` / `set_voxel_oriented` / `apply_voxel_edits` with neighbour-aware synchronous remesh, remote chunk source (`chunk_requested` / `export_chunk_volume` / `supply_chunk_volume`) usable as a custom generator hook too, stats and `get_chunk_info`. |
 
 `src/content/voxel_mesh.*` holds `Volume` (voxel IDs + per-cell orientation byte), the baked
 shape specification (`MeshSpec`: per-definition 8 `OrientedShape`s with `outer[6]` boundary
@@ -56,7 +56,9 @@ Godot triangles with baked UVs/colours.
 Multi-observer streaming, the remote chunk source API and the planned ENet layer are detailed
 in [MULTIPLAYER.md](MULTIPLAYER.md). Game-defined content types and custom creator pages are
 documented in [EXTENDING_CONTENT.md](EXTENDING_CONTENT.md); the demo example lives in
-`game/demo_custom_content.gd` (installed by `game/main.gd`).
+`game/demo_custom_content.gd` (installed by `game/main.gd`). The shared Erelia/Vaylora
+foundation matrix and remaining common gaps are tracked in
+[COMMON_FOUNDATION.md](COMMON_FOUNDATION.md).
 
 **Orientation** follows Sparkle's voxel shape convention:
 
@@ -87,9 +89,12 @@ Sparkle shapes.
   preserved).
 - **`VoxelModelInstance`** (`model_instance.gd`) — builds a `Node3D` tree from a model: root
   element(s), one shared `Node3D` joint per `(parent node, slot)`, child elements with baked
-  part meshes and materials. Animation tracks set joint rotations (base + value), element
-  translations (base + value) and scales (base * value) every frame; cached keyframe channels
-  are rebuilt only when the clip changes.
+  part meshes and materials. `setup_from_snapshot(snapshot, model_id, cache)` spawns shared
+  models directly from the pack snapshot; the optional mesh cache also stores shared materials
+  under `@material:<part_id>`, so all instances using the same cache reuse meshes and
+  materials. Animation tracks set joint rotations (base + value), element translations
+  (base + value) and scales (base * value) every frame; cached keyframe channels are rebuilt
+  only when the clip changes.
 - **`VoxelPreviewStage`** (`preview_stage.gd`) — SubViewport with its own `World3D`,
   environment, sun/fill lights, orbit camera (right/middle drag, wheel zoom), click picking
   signal, AABB framing and slot marker helpers.
@@ -119,7 +124,9 @@ Sparkle shapes.
 - **Prefab runtime** (`prefab/`): `PrefabStore` (data-only JSON prefabs), `PrefabStage` (1×1
   grid at `y=0`, MultiMesh voxel batching, DDA/grid raycast, marker gizmos/labels),
   `PrefabFlyCamera` (creative fly), `PrefabEditor` (per-tab embedded prefab HUD, inventory,
-  shortcut bar, R/T placement, marker dialog, save/load).
+  shortcut bar, R/T placement, marker dialog, save/load) and `PrefabRuntime` (load prefabs by
+  id/name, quarter-turn transforms using the Sparkle Y-turn convention, block edit generation,
+  world-space marker transform/tag lookup, `apply_to_world` with `applied`/`missing`).
 
 ### Demo game (`game/`)
 
@@ -258,7 +265,10 @@ chunk source request/supply flow and cross-chunk occlusion reconciliation/edit/c
 `tests/extensibility_test.gd` (117 checks) covers custom content types (registration, CRUD,
 validation, builders, snapshot, hash/zip, reload, file helpers), the VoxelCreator page registry
 and `VoxelCreatorPage` lifecycle, `VoxelCreatorSchemaPage` field types/CRUD/signals, studio
-custom page registration and the demo "Biomes" page. `tools/validate.gd` validates the
+custom page registration and the demo "Biomes" page; `tests/shared_foundation_test.gd` (46
+checks) covers the Erelia/Vaylora shared base (two-game pack/model/animation sharing, model
+cache and snapshot spawning, prefab runtime transforms/placement/markers, configurable terrain
+profile). `tools/validate.gd` validates the
 bundled starter pack; `tools/capture.gd` renders screenshots of the game, content pages and
 studio prefab documents (`--page`, `--tps`, `--prefab`, `--inventory`, `--marker-dialog`,
 `--prefab-demo`; windowed with Xvfb + software Vulkan in CI-like runs).

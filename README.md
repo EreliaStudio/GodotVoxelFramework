@@ -1,6 +1,6 @@
 # Godot Voxel Framework
 
-**v0.7.0 — extensible content framework for voxel games: custom content types & creator pages, Sparkle-grade occlusion mesher, multiplayer-ready streaming, in-game Voxel Studio and physics playground.**
+**v0.8.0 — shared voxel foundation for Erelia & Vaylora: shared data-only models/content, prefab runtime, configurable terrain, custom creator pages, Sparkle-grade occlusion mesher, multiplayer-ready streaming and in-game Voxel Studio.**
 A Godot 4.8 addon built on a C++23 GDExtension (`godot-cpp` 10.0.1-stable) plus runtime GDScript.
 It ships a small playable voxel demo (first/third person, physics test course, predefined spawn
 room) and a **ready-made in-game Voxel Studio**: a dedicated HUD with an **open-files bar** to
@@ -172,6 +172,27 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   biomes) and its `Biomes` page (fields, validator, preview) in the studio.
 - Guide: [docs/EXTENDING_CONTENT.md](docs/EXTENDING_CONTENT.md).
 
+### Shared foundation for Erelia & Vaylora
+
+- **Prefab runtime** (`PrefabRuntime`): load saved prefabs by id/name, rotate blocks and
+  markers by quarter turns (same Y-turn convention as voxel shapes, block orientation
+  composition including vertical flip), compute world edits/markers/bounds, query markers by
+  tag (`find_markers`/`find_marker`) and apply blocks to a loaded `VoxelWorld`
+  (`apply_to_world`, with `applied`/`missing` reporting for unloaded chunks).
+- **Shared models** (`VoxelModelInstance`): `setup_from_snapshot(snapshot, model_id, cache)`
+  spawns models directly from the shared content snapshot; the optional cache now shares both
+  baked meshes and materials (`@material:<part_id>`) between every instance using it, so both
+  games reuse the same models/materials efficiently.
+- **Configurable terrain profile** (`VoxelWorld.terrain_profile`): height noise
+  base/amplitude/min/max/cutoff + octaves, layer voxel ids/depths, tree ids/density/trunk
+  settings, plateau rectangle/top/margin. Defaults keep the starter terrain; each game sets its
+  own profile and changing it reloads chunks. Complex generators can use the remote-source
+  `chunk_requested` / `supply_chunk_volume` hook until native generation passes land.
+- **Audit guide**: [docs/COMMON_FOUNDATION.md](docs/COMMON_FOUNDATION.md) — status matrix,
+  how to share packs/models/prefabs between both games, what stays game-specific and the
+  remaining common gaps (multiplayer transport, pack distribution, generation passes, gameplay
+  data layer).
+
 ![Custom Biomes page in Voxel Studio](docs/screenshots/studio-biomes.png)
 
 ### Runtime
@@ -207,7 +228,9 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   vertical flip), matching Sparkle's `Shape::Orientation`. Default `slab`, `slope`, `stairs`
   geometry and orientation transforms come from Sparkle's voxel shape fixtures.
 - **Model runtime** (`VoxelModelInstance`): builds part hierarchy through slots, caches baked
-  part meshes, plays animations without touching geometry, exposes joints/slots.
+  part meshes **and materials** in a shared dictionary, plays animations without touching
+  geometry, exposes joints/slots, and spawns shared models from a pack snapshot with
+  `setup_from_snapshot(snapshot, model_id, cache)`.
 - **Content pack** (`VoxelContentPack`): JSON + PNG directory, canonical content hash (SHA-256),
   zip export, format validation, snapshot builder for C++ resources.
 
@@ -234,6 +257,10 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   storage/CRUD/validation/build/snapshot/hash/zip/reload/file helpers), the creator page
   registry + `VoxelCreatorPage` lifecycle, `VoxelCreatorSchemaPage` (all field types, CRUD,
   signals, preview, validation), studio custom page registration and the demo Biomes example.
+- `tests/shared_foundation_test.gd` — **46 assertions** on the shared Erelia/Vaylora base:
+  identical two-game packs/models/animations, snapshot spawning + shared mesh/material cache,
+  prefab runtime rotation/placement/markers/`apply_to_world`, configurable terrain profile
+  (layers, trees, plateau, reload).
 - `tests/studio_test.gd` — **46 integration assertions** on the real game scene: F7/F8 and pause
   menu open calls, HUD/player pause/light masks/camera restore, open-files tabs, prefab
   save/load with markers, prefab list opening tabs, dirty-tab save-and-close confirmation, pack
@@ -262,11 +289,11 @@ addons/voxel_framework/
   src/model/voxel_model.*         VoxelModelPart, VoxelModel, VoxelAnimation
   src/world/voxel_world.*         multi-observer chunk streaming, remote source, terrain, edits
   runtime/content_pack.gd         VoxelContentPack (JSON + PNG, hash, zip, resources)
-  runtime/model_instance.gd       VoxelModelInstance (hierarchy + animation player)
+  runtime/model_instance.gd       VoxelModelInstance (snapshot spawn, shared mesh/material cache, animation player)
   runtime/preview_stage.gd        reusable orbit preview viewport
   runtime/creator/                VoxelCreator shell, page registry, VoxelCreatorPage base, VoxelCreatorSchemaPage, 5 built-in pages
   runtime/studio/voxel_studio.gd  VoxelStudio: open-files HUD, tabs, embedded documents, open API
-  runtime/prefab/                 PrefabEditor, PrefabStage, PrefabFlyCamera, PrefabStore
+  runtime/prefab/                 PrefabEditor, PrefabStage, PrefabFlyCamera, PrefabStore, PrefabRuntime
 game/                             playable demo
   main.gd, player.gd, main.tscn   game loop, FPS/TPS player, hotbar, menus, studio wiring
   demo_custom_content.gd          example custom content type (Biome) + custom Biomes page
@@ -274,13 +301,13 @@ game/                             playable demo
   physics_course.gd               collision/physics test course (walls, murets, stairs, ramp)
 starter_pack/                     bundled data-only content pack (v1.1.0)
 tools/                            starter pack generator, Sparkle shape fixtures, validate, capture
-tests/                            tests.gd, occlusion_test.gd, world_streaming_test.gd, extensibility_test.gd, walk_test.gd, studio_test.gd
-docs/                             ARCHITECTURE.md, CONTENT_PACK.md, STUDIO.md, MULTIPLAYER.md, EXTENDING_CONTENT.md, screenshots
+tests/                            tests.gd, occlusion_test.gd, world_streaming_test.gd, extensibility_test.gd, shared_foundation_test.gd, walk_test.gd, studio_test.gd
+docs/                             ARCHITECTURE.md, COMMON_FOUNDATION.md, CONTENT_PACK.md, STUDIO.md, MULTIPLAYER.md, EXTENDING_CONTENT.md, screenshots
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/CONTENT_PACK.md](docs/CONTENT_PACK.md),
-[docs/STUDIO.md](docs/STUDIO.md), [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) and
-[docs/EXTENDING_CONTENT.md](docs/EXTENDING_CONTENT.md).
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/COMMON_FOUNDATION.md](docs/COMMON_FOUNDATION.md),
+[docs/CONTENT_PACK.md](docs/CONTENT_PACK.md), [docs/STUDIO.md](docs/STUDIO.md),
+[docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) and [docs/EXTENDING_CONTENT.md](docs/EXTENDING_CONTENT.md).
 
 ## Not implemented yet (next milestones)
 
@@ -294,14 +321,17 @@ The planned platform layer is not built yet:
   server-side GDScript mods.
 - **Pack distribution**: server-driven pack handshake (client `client_hash` + capability
   manifest, `required_capabilities`, HTTP zip download, atomic extraction, live updates).
-- **Prefab runtime**: instancing saved prefabs in the world, reading their tagged markers
-  (anchors, connections, spawns, chests) and materials/lighting; the editor, tabs and JSON
-  format are in place, the game layer is still to come.
+- **Prefab gameplay layer**: `PrefabRuntime` now places prefab blocks into the world and
+  returns transformed markers (anchors, spawns, chests…), but game-specific marker behaviours
+  (spawns, NPC/model placement, chests, doors, lights/materials) remain to be built per game or
+  as a shared schema once Erelia and Vaylora converge.
 - **Gameplay data types**: entity definitions, interactions/prompts, declarative UI + data-driven
   renderer, effect primitives, sounds (including animation/effect editors).
-- **Generator passes**: the current world uses a built-in deterministic terrain generator;
-  Sparkle-style pluggable passes (masks/dependencies, C++ data-driven + server GDScript passes)
-  are still to do.
+- **Generator passes**: the built-in generator is now data-driven through
+  `VoxelWorld.terrain_profile` (height octaves, layers, trees, plateau) and games can plug a
+  custom generator through the remote-source `chunk_requested`/`supply_chunk_volume` hook;
+  Sparkle-style pluggable passes (biome distribution, strata, prefab scattering,
+  masks/dependencies, native/server GDScript passes) are still to do.
 - Erelia-specific content (biomes, prefab gameplay, levels) will be built on top of this framework.
 
 Packs are strictly data-only (JSON + PNG) and the client never executes code from a pack.

@@ -48,6 +48,13 @@ echo "== Extensibility tests (custom content types, custom creator pages, schema
 }
 grep -E "\[ext\] (RESULT|PASS|FAIL)" "$LOG_DIR/vf_extensibility.log"
 
+echo "== Shared foundation tests (models, prefab runtime, terrain profile)"
+"$GODOT" --headless --path "$ROOT" -s tests/shared_foundation_test.gd > "$LOG_DIR/vf_shared.log" 2>&1 || {
+  grep -nE "FAIL|SCRIPT ERROR|ERROR:" -A3 "$LOG_DIR/vf_shared.log" | head -40 >&2
+  exit 1
+}
+grep -E "\[shared\] (RESULT|PASS|FAIL)" "$LOG_DIR/vf_shared.log"
+
 echo "== Walkability integration test (predefined room)"
 "$GODOT" --headless --path "$ROOT" -s tests/walk_test.gd > "$LOG_DIR/vf_walk.log" 2>&1 || {
   grep -nE "FAIL|SCRIPT ERROR|ERROR:" -A3 "$LOG_DIR/vf_walk.log" | head -40 >&2
