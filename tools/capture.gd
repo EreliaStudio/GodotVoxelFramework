@@ -1,6 +1,9 @@
 extends SceneTree
 ## Headless/windowed capture helper for screenshots and smoke tests.
-## Usage: godot --path . -s tools/capture.gd -- --out <png> [--page shape|voxel|part|model|animation] [--item <id>] [--frames 90]
+## Usage: godot --path . -s tools/capture.gd -- --out <png>
+##   [--page shape|voxel|part|model|animation] [--item <id>] [--frames 90]
+##   [--camera "x,y,z" --yaw deg --pitch deg --tps]  (in-game view)
+##   [--prefab [--prefab-demo] [--inventory] [--marker-dialog] --camera "x,y,z" --yaw deg --pitch deg]
 
 var _out := ""
 var _page := ""
@@ -9,6 +12,11 @@ var _frames := 90
 var _camera := ""
 var _yaw := 0.0
 var _pitch := 0.0
+var _tps := false
+var _prefab := false
+var _prefab_demo := false
+var _open_inventory := false
+var _marker_dialog := false
 
 
 func _initialize() -> void:
@@ -37,6 +45,16 @@ func _initialize() -> void:
 			"--pitch":
 				i += 1
 				_pitch = float(args[i]) if i < args.size() else 0.0
+			"--tps":
+				_tps = true
+			"--prefab":
+				_prefab = true
+			"--prefab-demo":
+				_prefab_demo = true
+			"--inventory":
+				_open_inventory = true
+			"--marker-dialog":
+				_marker_dialog = true
 		i += 1
 	call_deferred("_run")
 
@@ -48,8 +66,10 @@ func _run() -> void:
 	for _i in 30:
 		await process_frame
 	if _page != "":
-		var creator = main.get("creator")
-		creator.open_creator(main.get("pack"))
+		var studio: VoxelStudio = main.get("studio")
+		studio.open_studio()
+		await process_frame
+		var creator: VoxelCreator = studio.get_pack_editor()
 		creator.open_page(_page)
 		for _i in 8:
 			await process_frame
@@ -71,7 +91,9 @@ func _run() -> void:
 				break
 		for _i in 12:
 			await process_frame
-		if _camera != "":
+		if _prefab:
+			await _capture_prefab(main)
+		elif _camera != "":
 			var parts := _camera.split(",")
 			if parts.size() >= 3:
 				var cam := Vector3(float(parts[0]), float(parts[1]), float(parts[2]))
@@ -82,10 +104,93 @@ func _run() -> void:
 					player.set("yaw", deg_to_rad(_yaw))
 					player.set("pitch", deg_to_rad(_pitch))
 					player.call("apply_look")
-					for _i in 10:
+					if _tps:
+						player.call("set_third_person", true)
+					for _i in 12:
 						await process_frame
 	if _out != "":
 		var image := root.get_texture().get_image()
 		var err := image.save_png(_out)
 		print("[capture] saved ", _out, " err=", err, " size=", image.get_size(), " page=", _page, " item=", _item)
 	quit(0)
+
+
+func _capture_prefab(main: Node) -> void:
+	var studio: VoxelStudio = main.get("studio")
+	if _prefab_demo:
+		studio.new_prefab_document("")
+		await process_frame
+		var editor: PrefabEditor = studio.get_active_prefab_editor()
+		_populate_prefab_demo(editor)
+		editor._set_name_text("maison_demo")
+		await process_frame
+		editor.save_current_prefab()
+		for _i in 6:
+			await process_frame
+	else:
+		var opened := studio.open_prefab_document("maison_demo")
+		if not bool(opened.get("ok", false)):
+			studio.new_prefab_document("")
+		await process_frame
+	var active_editor: PrefabEditor = studio.get_active_prefab_editor()
+	if active_editor == null:
+		return
+	if _camera != "":
+		var parts := _camera.split(",")
+		if parts.size() >= 3:
+			var cam := Vector3(float(parts[0]), float(parts[1]), float(parts[2]))
+			active_editor.fly_camera.call("set_view", cam, deg_to_rad(_yaw), deg_to_rad(_pitch))
+			active_editor.set("_camera_initialized", true)
+		for _i in 12:
+			await process_frame
+	if _marker_dialog:
+		var stage: PrefabStage = active_editor.stage
+		if not stage.markers.is_empty():
+			active_editor.call("_open_marker_dialog_for_id", int(stage.markers[0]["id"]))
+			for _i in 8:
+				await process_frame
+	elif _open_inventory:
+		active_editor.call("_open_inventory")
+		for _i in 8:
+			await process_frame
+
+
+func _populate_prefab_demo(editor: PrefabEditor) -> void:
+	var stage: PrefabStage = editor.stage
+	stage.auto_rebuild = false
+	stage.clear_all()
+	for z in range(-3, 4):
+		for x in range(-3, 4):
+			stage.set_voxel(Vector3i(x, 0, z), 7)
+	for sx in [-3, 3]:
+		for sz in [-3, 3]:
+			for y in range(1, 5):
+				stage.set_voxel(Vector3i(sx, y, sz), 8)
+			stage.set_voxel(Vector3i(sx, 5, sz), 10)
+	for x in range(-2, 3):
+		for y in range(1, 4):
+			stage.set_voxel(Vector3i(x, y, -3), 20, 0, false)
+	stage.set_voxel(Vector3i(0, 2, -3), 14, 0, false)
+	for x in [-2, -1, 1, 2]:
+		for y in range(1, 4):
+			stage.set_voxel(Vector3i(x, y, 3), 20, 0, false)
+	stage.set_voxel(Vector3i(0, 3, 3), 20, 0, false)
+	for sx in [-3, 3]:
+		for z in range(-2, 3):
+			for y in range(1, 4):
+				stage.set_voxel(Vector3i(sx, y, z), 20, 1, false)
+		stage.set_voxel(Vector3i(sx, 2, 0), 14, 1, false)
+	stage.set_voxel(Vector3i(-2, 1, -2), 13)
+	stage.set_voxel(Vector3i(-2, 2, -2), 12, 0, false)
+	stage.set_voxel(Vector3i(0, 0, 4), 24, 1, false)
+	for x in [-3, -2, -1, 1, 2, 3]:
+		stage.set_voxel(Vector3i(x, 0, 5), 23, 0, false)
+	stage.auto_rebuild = true
+	stage._rebuild_blocks()
+	stage._rebuild_markers()
+	stage.changed.emit()
+	stage.add_marker(Vector3(0.5, 1.0, 0.5), "spawnA", "Spawn du joueur — regarde la porte (sud)")
+	stage.add_marker(Vector3(0.5, 0.0, 6.4), "anchor", "Point d'entrée du prefab")
+	stage.add_marker(Vector3(2.5, 1.0, -2.5), "ChestA", "Coffre de départ — butin niveau 1")
+	stage.add_marker(Vector3(1.5, 2.5, -2.375), "connection", "Vers le niveau suivant")
+	editor._set_name_text("maison_demo")

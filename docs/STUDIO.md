@@ -1,0 +1,149 @@
+# Voxel Studio — ready-made in-game editor
+
+`VoxelStudio` is the out-of-the-box editing suite shipped with the addon
+(`addons/voxel_framework/runtime/studio/voxel_studio.gd`). Future games built on the framework
+do not have to rebuild authoring tools: they add one node and wire **one open call**. The studio
+provides a dedicated HUD with an **open-files bar** at the top (one tab per open document), the
+full content editor and embedded prefab editors. Prefabs are plain editor documents — there is
+no console involved.
+
+## Game integration
+
+```gdscript
+# In your game scene/script:
+var studio: VoxelStudio
+
+func _ready() -> void:
+    studio = VoxelStudio.new()
+    add_child(studio)
+    studio.setup(pack, snapshot)                 # VoxelContentPack + C++ snapshot
+    studio.pack_saved.connect(_reload_content)   # optional: rebuild world/registry on save
+    studio.opened.connect(func(): player.set_playing(false))
+    studio.closed.connect(func(): _enter_playing())
+
+# Wire this single "open" function to a key or a pause-menu button:
+func _on_open_editor_pressed() -> void:
+    studio.open_studio()
+```
+
+That is the whole integration. `VoxelStudio` owns its 3D stage (isolated at a far world offset,
+render layer 2, its own sun and camera environment), its cameras, mouse capture and UI input.
+It does **not** need the host to hide its world; it masks the host lights while open and
+restores the previous camera and light masks when closed. The host only pauses/resumes its own
+player through `opened` / `closed` (in the demo, `main.gd` does exactly that).
+
+### API summary
+
+| Member | Purpose |
+| --- | --- |
+| `setup(pack, snapshot := {})` | Bind the working `VoxelContentPack` and C++ snapshot (built from the pack if omitted). |
+| `open_studio(prefab_name := "")` | **Main open call.** Opens the studio on the last active document (or the content pack); with a name, opens/activates that prefab document. |
+| `new_prefab_document(prefab_name := "")` | Opens the studio and creates a new empty prefab tab (unique name if omitted). |
+| `open_prefab_document(prefab_name)` | Opens the studio and loads a saved prefab into a tab, or activates its existing tab; returns `{ok, doc_id, name, id, blocks, markers, marker_list, ...}`. Pristine active prefab tabs are reused. |
+| `close_studio()` | Hides the studio, restores the previous camera/mouse/lights and emits `closed`. |
+| `close_document(doc_id)` | Closes a prefab tab (asks confirmation when dirty). |
+| `on_pack_reloaded(pack, snapshot := {})` | Sync the studio after the host reloaded the pack/registry. |
+| `get_pack_editor() -> VoxelCreator` | Embedded content editor (pages, validation, `save_pack()`). |
+| `get_active_prefab_editor() -> PrefabEditor` | Active prefab document (or `null` when the content tab is active). |
+| `get_open_documents() -> Array` | Snapshot of open tabs: `{id, kind, title, active, dirty, name, ...}`. |
+| `prefab_dir` | Directory for saved prefabs (default `user://prefabs`). |
+| Signals | `opened()`, `closed()`, `pack_saved(pack)`, `prefab_saved(path, prefab_name)`, `active_document_changed(doc_id)`. |
+
+Host pack reload flow: when the content document saves, `VoxelStudio` rebuilds its snapshot,
+updates every open prefab editor's registry/inventory/hotbar and emits `pack_saved(pack)`. The
+host then reloads its world/registry and may call `studio.on_pack_reloaded(pack, snapshot)` to
+share the rebuilt snapshot (optional, the studio already updated itself).
+
+## Open-files bar (top HUD)
+
+- **Content tab** — `Contenu · <pack name>` (with `●` when the pack has unsaved edits). It hosts
+  the five Voxel Creator pages: **Forme**, **Voxel**, **Partie**, **Modèle**, **Animation**, with
+  validation status and **Enregistrer**.
+- **Prefab tabs** — `Prefab · <name>` (with `●` when dirty), each with a `×` close button. Any
+  number of prefabs can stay open simultaneously; each tab keeps its own stage, camera, hotbar,
+  markers and modal state. Clicking a tab activates its editor/camera/UI.
+- **`+ Prefab`** — creates a new empty prefab document (auto name `nouveau_prefab`,
+  `nouveau_prefab_2`, … avoiding open and saved names) and switches to it.
+- **`Fermer (Échap)`** — closes the studio. Reopening restores all still-open tabs and the last
+  active document. Closing a dirty prefab tab opens a confirmation modal: **Enregistrer et
+  fermer**, **Fermer sans enregistrer** or **Annuler**.
+- The content tab is permanent (it is never closed; closing the studio just returns to the game).
+
+## Content document (pack editor)
+
+The embedded `VoxelCreator` keeps all existing pages (shapes with CSG face picking, voxels with
+atlas slots and orientation preview, free-form parts with CSG bake and generated textures,
+models assembled through articulation slots, animations with tracks and timeline preview).
+**Enregistrer** saves JSON + PNG to the working pack (`user://pack` by default) and emits
+`pack_saved` so the host reloads the world and every open prefab document picks up the new
+voxel registry.
+
+## Prefab documents (embedded editor)
+
+Each prefab document is an embedded `PrefabEditor` (`runtime/prefab/prefab_editor.gd`) with its
+own `PrefabStage` and `PrefabFlyCamera` under the studio's isolated world root:
+
+- **Empty stage** — only a dark plane and a **1×1 grid at `y=0`** (48×48 cells, blocks in cells
+  `y=0..47`), rendered with batched `MultiMesh`es; no terrain, no streaming, no collision.
+- **Creative fly camera** — `ZQSD`/`WASD` horizontal flight, `Espace` up, `Maj` down, `Ctrl` fast
+  (22 m/s), `Alt` slow (3 m/s), mouse look; `Tab` toggles a UI cursor for panels/buttons.
+- **Blocks** — right click places, left click breaks; `R` rotates 0/90/180/270°, `T` flips
+  vertically; a translucent ghost previews the oriented shape at the aimed cell; invalid
+  placement cells show a red highlight.
+- **Creative inventory + shortcut bar** — `E` opens the inventory listing every pack voxel with
+  its atlas icon, name, shape and ID; the 9-slot shortcut bar (`1`–`9`, mouse wheel) receives
+  items by clicking them in the inventory; **Vider l'emplacement** clears a slot.
+- **Tagged markers** — `M` toggles markers mode: right click creates a marker on the aimed grid
+  cell or block face (top face = standing surface); left click near a marker or a click in the
+  right-hand marker list edits it. The dialog requires a tag, offers suggestion chips (`anchor`,
+  `connection`, `spawnA`, `ChestA`), and stores a free **text note** that is never shown to the
+  player in game. In the editor markers are colored gizmos with billboard tag/text labels.
+- **Prefab list** (left panel) — clicking a saved prefab emits `open_prefab_requested`; the
+  studio loads it into a pristine tab or creates/activates its tab.
+- **Toolbar** — name field, dirty indicator (`● non enregistré` / `✓ enregistré`), **Vider**
+  (clears blocks + markers of the current document, keeping it dirty) and **Enregistrer**
+  (`Ctrl+S` also works). Saving writes JSON including markers; the tab title and the prefab lists
+  of all open documents update immediately.
+
+### Prefab file format
+
+Saved as `user://prefabs/<id>.json` (or `prefab_dir`); `id` is the sanitized lower-case name
+(spaces/dashes/dots become `_`, other non-alphanumeric characters dropped).
+
+```json
+{
+  "format": 1,
+  "id": "maison_demo",
+  "name": "maison_demo",
+  "blocks": [
+    {"pos": [0, 0, 0], "id": 7, "turns": 0, "flip": false},
+    {"pos": [0, 1, 3], "id": 20, "turns": 1, "flip": false}
+  ],
+  "markers": [
+    {"id": 1, "tag": "spawnA", "text": "Spawn du joueur", "position": [0.5, 1.0, 0.5]},
+    {"id": 2, "tag": "ChestA", "text": "Coffre de départ", "position": [2.5, 1.0, -2.5]}
+  ]
+}
+```
+
+- `blocks` are sorted by cell; `pos` is the voxel cell, `id` the voxel registry ID, `turns`
+  ∈ 0..3 and `flip` the vertical inversion (same convention as `VoxelWorld`:
+  `orientation = turns | (flip ? 4 : 0)`).
+- `markers` keep their creation IDs; `position` is a world-space point (face centre / grid
+  centre), `tag` is the lookup key used by the game layer and `text` is the hidden note.
+  Markers are authoring metadata: the game layer reads them (spawns, anchors, connections,
+  chests, triggers…) and nothing renders them to the player.
+
+## Implementation files
+
+| File | Role |
+| --- | --- |
+| `addons/voxel_framework/runtime/studio/voxel_studio.gd` | `VoxelStudio`: open-files HUD, document tabs, embedded content + prefab documents, isolated 3D world/sun, light masking, close confirmation, open/close API. |
+| `addons/voxel_framework/runtime/prefab/prefab_editor.gd` | `PrefabEditor`: embedded prefab HUD, fly camera controls, inventory/shortcut bar, R/T placement, marker dialog, save/load of the document. |
+| `addons/voxel_framework/runtime/prefab/prefab_stage.gd` | `PrefabStage`: grid plane + lines, `MultiMesh` batching, DDA + grid raycast, marker gizmos/labels, serialization, render layer 2. |
+| `addons/voxel_framework/runtime/prefab/prefab_fly_camera.gd` | `PrefabFlyCamera`: creative free-fly camera. |
+| `addons/voxel_framework/runtime/prefab/prefab_store.gd` | `PrefabStore`: sanitization, validation, JSON save/load/list/delete. |
+
+`tests/tests.gd` covers store/stage/editor basics and `VoxelStudio` tabs, switching, dirty
+confirmation and close/reopen; `tests/studio_test.gd` drives the real game scene through F7/F8,
+the pause menu, prefab save/load with markers, tab close confirmation and pack-save reload.

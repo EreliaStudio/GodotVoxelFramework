@@ -15,7 +15,7 @@ func _init() -> void:
 		"format": 1,
 		"id": "starter",
 		"name": "Starter Pack",
-		"version": "1.0.0",
+		"version": "1.1.0",
 		"description": "Bundled sample content for the Godot Voxel Framework demo.",
 		"atlas": {"texture": "textures/atlas.png", "grid": [4, 4]},
 	}
@@ -70,6 +70,22 @@ func _make_shapes(pack: VoxelContentPack) -> void:
 	_add_sparkle_shape(pack, "slab", "Dalle (slab)", "slab.json")
 	_add_sparkle_shape(pack, "slope", "Pente (slope)", "slope.json")
 	_add_sparkle_shape(pack, "stairs", "Escalier (stair)", "stair.json")
+
+	# Thin full-height wall panel (1 x 1 x 0.25) running along X in its base orientation.
+	var wall := VoxelShape.new()
+	wall.make_box(1.0)
+	wall.subtract_box(Vector3(-0.05, -0.05, -0.05), Vector3(1.05, 1.05, 0.375))
+	wall.subtract_box(Vector3(-0.05, -0.05, 0.625), Vector3(1.05, 1.05, 1.05))
+	_add_shape(pack, "wall", "Mur (panneau fin)", wall)
+
+	# Waist-high low wall (0.75 high, 0.25 thick) with a slightly wider top cap.
+	var muret := VoxelShape.new()
+	muret.make_box(1.0)
+	muret.subtract_box(Vector3(-0.05, 0.75, -0.05), Vector3(1.05, 1.05, 1.05))
+	muret.subtract_box(Vector3(-0.05, -0.05, -0.05), Vector3(1.05, 1.05, 0.375))
+	muret.subtract_box(Vector3(-0.05, -0.05, 0.625), Vector3(1.05, 1.05, 1.05))
+	muret.add_box(Vector3(0.0, 0.63, 0.33), Vector3(1.0, 0.75, 0.67))
+	_add_shape(pack, "muret", "Muret (0.75 de haut)", muret)
 
 	var post := VoxelShape.new()
 	post.make_box(1.0)
@@ -134,6 +150,12 @@ func _make_voxels(pack: VoxelContentPack) -> void:
 	_add_voxel(pack, "slope_planks", "Pente en bois", 17, "slope", 8, {}, Color(0.62, 0.45, 0.27))
 	_add_voxel(pack, "slope_stone", "Pente de pierre", 18, "slope", 0, {}, Color(0.55, 0.58, 0.63))
 	_add_voxel(pack, "slope_bricks", "Pente en briques", 19, "slope", 9, {}, Color(0.6, 0.62, 0.66))
+	_add_voxel(pack, "wall_stone", "Mur en pierre", 20, "wall", 0, {}, Color(0.55, 0.58, 0.63))
+	_add_voxel(pack, "muret_stone", "Muret en pierre", 21, "muret", 0, {}, Color(0.55, 0.58, 0.63))
+	_add_voxel(pack, "wall_planks", "Mur en bois", 22, "wall", 8, {}, Color(0.62, 0.45, 0.27))
+	_add_voxel(pack, "muret_planks", "Muret en bois", 23, "muret", 8, {}, Color(0.62, 0.45, 0.27))
+	_add_voxel(pack, "stairs_stone", "Escalier en pierre", 24, "stairs", 0, {}, Color(0.55, 0.58, 0.63))
+	_add_voxel(pack, "stairs_bricks", "Escalier en briques", 25, "stairs", 9, {}, Color(0.6, 0.62, 0.66))
 
 
 func _slot(slot_name: String, position: Array, rotation: Array = [0, 0, 0]) -> Dictionary:

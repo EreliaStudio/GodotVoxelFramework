@@ -1,0 +1,212 @@
+extends SceneTree
+## Integration test for the reusable in-game Voxel Studio: one open call from the game, open
+## files bar (content pack + prefab tabs), prefab save/load with markers, tab switching,
+## dirty-tab confirmation, pack save reload and clean return to gameplay.
+
+var _passed := 0
+var _failed := 0
+
+
+func _check(cond: bool, label: String) -> void:
+	if cond:
+		_passed += 1
+		print("[studio] ok   ", label)
+	else:
+		_failed += 1
+		print("[studio] FAIL ", label)
+
+
+func _remove_dir(path: String) -> void:
+	var dir := DirAccess.open(path)
+	if dir == null:
+		return
+	for file_name in dir.get_files():
+		DirAccess.remove_absolute(path.path_join(file_name))
+	for sub in dir.get_directories():
+		_remove_dir(path.path_join(sub))
+	DirAccess.remove_absolute(path)
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _key(code: Key) -> InputEventKey:
+	var ev := InputEventKey.new()
+	ev.physical_keycode = code
+	ev.keycode = code
+	ev.pressed = true
+	return ev
+
+
+func _find_tab_button(studio: VoxelStudio, text_part: String) -> Button:
+	for wrap in studio._tabs_box.get_children():
+		if wrap is HBoxContainer:
+			var button := (wrap as HBoxContainer).get_child(0) as Button
+			if button != null and button.text.contains(text_part):
+				return button
+	return null
+
+
+func _run() -> void:
+	var test_dir := "user://test_studio_main"
+	_remove_dir(test_dir)
+	var scene: PackedScene = load("res://game/main.tscn")
+	var main: Node = scene.instantiate()
+	root.add_child(main)
+	var frames := 0
+	while frames < 900 and not bool(main.get("_spawn_ready")):
+		await process_frame
+		frames += 1
+	_check(bool(main.get("_spawn_ready")), "main scene spawns and builds room + course (%d frames)" % frames)
+	var studio: VoxelStudio = main.get("studio")
+	var player = main.get("player")
+	var hud: Control = main.get("_hud")
+	studio.prefab_dir = test_dir
+	var opened_events := [0]
+	studio.opened.connect(func(): opened_events[0] += 1)
+
+	# ---- Single open call from the game (F7 -> studio.open_studio()) ----
+	main.call("_unhandled_input", _key(KEY_F7))
+	await process_frame
+	var pack_editor := studio.get_pack_editor()
+	_check(studio.is_open() and str(main.get("_state")) == "studio", "F7 opens Voxel Studio through its open function")
+	_check(opened_events[0] == 1 and str(studio.get_active_document_id()) == "pack" and pack_editor.visible, "studio opens on the content pack document and emits opened")
+	_check(not hud.visible and not bool(player.get("physics_enabled")), "opening the studio hides the game HUD and pauses the player")
+	_check(studio._tabs_box.get_child_count() == 1, "open-files bar starts with the content pack tab")
+	_check(studio.get_open_documents()[0]["title"].contains("Contenu"), "content tab shows the pack name")
+	_check(pack_editor.get_page("voxel") != null and pack_editor.get_page("model") != null and pack_editor.get_page("animation") != null, "content document embeds the five Voxel Creator pages")
+	_check(studio._masked_lights.size() > 0, "studio isolates its prefab lighting from the game lights while open")
+	main.call("_unhandled_input", _key(KEY_F7))
+	_check(studio.is_open() and str(main.get("_state")) == "studio", "gameplay shortcuts are ignored while the studio is open")
+	studio.call("_input", _key(KEY_ESCAPE))
+	await process_frame
+	_check(not studio.is_open() and str(main.get("_state")) == "playing", "Escape closes the studio and returns to gameplay")
+	_check(hud.visible and bool(player.get("physics_enabled")) and player.camera.current, "closing the studio restores HUD, player controls and camera")
+	_check(studio._masked_lights.is_empty(), "closing the studio restores game light masks")
+
+	# ---- F8 -> new prefab tab directly in the studio ----
+	main.call("_unhandled_input", _key(KEY_F8))
+	await process_frame
+	var editor1: PrefabEditor = studio.get_active_prefab_editor()
+	var doc1_id := studio.get_active_document_id()
+	_check(studio.is_open() and opened_events[0] == 2 and editor1 != null, "F8 opens the studio on a new prefab document")
+	_check(studio._tabs_box.get_child_count() == 2 and editor1.fly_camera.current and not player.camera.current, "new prefab tab is active, owns the camera and sits next to the content tab")
+	_check(editor1.get_display_name() == "nouveau_prefab" and editor1.stage.block_count() == 0 and editor1.stage.markers.is_empty(), "new prefab tab starts empty")
+	_check(studio._tabs_box.get_child(0) is HBoxContainer, "tabs are rendered in the open-files bar")
+	editor1.stage.auto_rebuild = false
+	editor1.stage.set_voxel(Vector3i(0, 0, 0), 20, 1, false)
+	editor1.stage.set_voxel(Vector3i(0, 1, 0), 22, 0, true)
+	editor1.stage.auto_rebuild = true
+	editor1.stage._rebuild_blocks()
+	editor1.stage.add_marker(Vector3(0.5, 1.0, 0.5), "spawnA", "Spawn joueur")
+	editor1.stage.add_marker(Vector3(2.5, 1.0, -1.5), "ChestA", "Coffre de départ")
+	editor1._name_edit.text = "maison_test"
+	_check(editor1.is_dirty(), "editing blocks, markers or name marks the prefab tab dirty")
+	var saved1 := editor1.save_current_prefab()
+	_check(bool(saved1.get("ok", false)) and editor1.get_loaded_id() == "maison_test" and not editor1.is_dirty(), "Enregistrer saves the prefab document with markers")
+	var file1 := PrefabStore.load_file(test_dir.path_join("maison_test.json"))
+	var file1_data: Dictionary = file1.get("data", {})
+	_check(bool(file1.get("ok", false)) and (file1_data.get("blocks", []) as Array).size() == 2 and (file1_data.get("markers", []) as Array).size() == 2, "saved prefab JSON contains 2 blocks and 2 markers")
+	var tags: Array = []
+	for marker_variant in file1_data.get("markers", []):
+		tags.append(str((marker_variant as Dictionary).get("tag", "")))
+	_check(tags.has("spawnA") and tags.has("ChestA"), "marker tags are saved in the prefab file")
+	var tab1 := _find_tab_button(studio, "maison_test")
+	_check(tab1 != null and not tab1.text.contains("●"), "tab title follows the saved prefab name")
+
+	# ---- + Prefab creates a second prefab document ----
+	studio.call("_on_new_prefab_tab_pressed")
+	await process_frame
+	var editor2: PrefabEditor = studio.get_active_prefab_editor()
+	var doc2_id := studio.get_active_document_id()
+	_check(doc2_id != doc1_id and editor2.get_display_name() == "nouveau_prefab" and studio._tabs_box.get_child_count() == 3, "the + Prefab button opens another empty prefab tab")
+	editor2.stage.set_voxel(Vector3i(1, 0, 1), 8, 0, false)
+	editor2.stage.add_marker(Vector3(1.5, 1.0, 1.5), "anchor", "Point d'entrée")
+	editor2._name_edit.text = "atelier"
+	var saved2 := editor2.save_current_prefab()
+	_check(bool(saved2.get("ok", false)) and PrefabStore.list_prefabs(test_dir).size() == 2, "second prefab document saves under its own name")
+	_check(PrefabStore.list_prefabs(test_dir).size() == 2, "prefab list shows both saved documents")
+
+	# ---- Clicking a saved prefab in the editor list opens its tab ----
+	editor2.call("_on_prefab_entry_pressed", "maison_test")
+	await process_frame
+	_check(studio.get_active_document_id() == doc1_id and studio._tabs_box.get_child_count() == 3, "clicking a saved prefab opens or activates its tab")
+	_check(editor1.stage.block_count() == 2 and editor1.stage.marker_count() == 2 and not editor2._active, "activating an already open prefab keeps its blocks and markers")
+	var atelier_tab := _find_tab_button(studio, "atelier")
+	_check(atelier_tab != null, "each open prefab has its own tab button")
+	if atelier_tab != null:
+		atelier_tab.pressed.emit()
+	await process_frame
+	_check(studio.get_active_document_id() == doc2_id and editor2.fly_camera.current, "clicking a tab activates its document and camera")
+
+	# ---- Closing a dirty tab asks confirmation, save-and-close persists markers ----
+	editor2.stage.add_marker(Vector3(3.5, 0.0, 3.5), "spawnB", "Point B")
+	_check(editor2.is_dirty(), "added marker marks the second prefab dirty")
+	var atelier_tab_wrap: HBoxContainer = null
+	for wrap in studio._tabs_box.get_children():
+		if wrap is HBoxContainer and ((wrap as HBoxContainer).get_child(0) as Button).text.contains("atelier"):
+			atelier_tab_wrap = wrap as HBoxContainer
+	_check(atelier_tab_wrap != null and atelier_tab_wrap.get_child_count() >= 2, "prefab tabs have a close button")
+	if atelier_tab_wrap != null:
+		(atelier_tab_wrap.get_child(1) as Button).pressed.emit()
+	_check(studio._confirm_root.visible and studio._tabs_box.get_child_count() == 3, "closing a dirty tab opens the confirmation dialog")
+	studio.call("_on_confirm_save_and_close")
+	await process_frame
+	_check(not studio._confirm_root.visible and studio._tabs_box.get_child_count() == 2, "Enregistrer et fermer closes the dirty tab")
+	var file2 := PrefabStore.load_file(test_dir.path_join("atelier.json"))
+	var file2_data: Dictionary = file2.get("data", {})
+	_check(bool(file2.get("ok", false)) and (file2_data.get("markers", []) as Array).size() == 2, "save-and-close persisted the new marker")
+	_check(studio.get_active_document_id() == doc1_id and editor1._active and editor1.fly_camera.current, "closing the active tab activates the previous prefab tab")
+
+	# ---- Pack save from the content document reloads the game ----
+	var pack_saved_events := [0]
+	studio.pack_saved.connect(func(_p): pack_saved_events[0] += 1)
+	pack_editor.call("notify_changed", "test", true)
+	_check(str(studio.get_open_documents()[0]["title"]).contains("●"), "dirty content pack tab shows a dirty marker")
+	pack_editor.call("save_pack")
+	await process_frame
+	_check(pack_saved_events[0] == 1 and not pack_editor.dirty, "saving the content pack emits studio.pack_saved and clears dirty")
+	var reload_frames := 0
+	while reload_frames < 600 and not bool(main.get("_spawn_ready")):
+		await process_frame
+		reload_frames += 1
+	_check(bool(main.get("_spawn_ready")), "host reloads world, room and course after the pack save (%d frames)" % reload_frames)
+	_check(studio.is_open() and studio.get_active_document_id() == doc1_id and editor1.stage.block_count() == 2 and editor1.stage.marker_count() == 2, "studio stays open on the same prefab tab with its content after pack reload")
+	_check(str(studio.get_open_documents()[0]["title"]).find("●") < 0, "content tab is clean after save")
+
+	# ---- Reopening restores open tabs; pause menu uses the same open call ----
+	studio.close_studio()
+	await process_frame
+	_check(str(main.get("_state")) == "playing" and bool(player.get("physics_enabled")) and player.camera.current, "studio closes cleanly to gameplay")
+	main.call("_open_pause")
+	await process_frame
+	_check(str(main.get("_state")) == "menu" and (main.get("_pause_menu") as Control).visible, "Escape pause menu opens")
+	main.call("_open_studio")
+	await process_frame
+	_check(studio.is_open() and str(main.get("_state")) == "studio" and not (main.get("_pause_menu") as Control).visible, "pause menu open button calls studio.open_studio()")
+	_check(studio.get_open_documents().size() == 2 and studio.get_active_document_id() == doc1_id, "reopening the studio restores open tabs and the last active prefab document")
+	studio.call("_input", _key(KEY_ESCAPE))
+	await process_frame
+	main.call("_open_pause")
+	await process_frame
+	main.call("_unhandled_input", _key(KEY_F7))
+	await process_frame
+	_check(studio.is_open() and str(main.get("_state")) == "studio", "F7 from the pause menu opens the studio too")
+	studio._activate_doc("pack")
+	await process_frame
+	studio.close_studio()
+	await process_frame
+	main.call("_unhandled_input", _key(KEY_F7))
+	await process_frame
+	_check(studio.is_open() and studio.get_active_document_id() == "pack", "studio remembers the last active document (content pack)")
+	studio.call("_input", _key(KEY_ESCAPE))
+	await process_frame
+	_check(str(main.get("_state")) == "playing" and bool(player.get("physics_enabled")), "Escape leaves the studio and resumes gameplay")
+
+	_remove_dir(test_dir)
+	main.queue_free()
+	await process_frame
+	print("[studio] RESULT passed=%d failed=%d" % [_passed, _failed])
+	print("[studio] %s" % ("PASS" if _failed == 0 else "FAIL"))
+	quit(0 if _failed == 0 else 1)

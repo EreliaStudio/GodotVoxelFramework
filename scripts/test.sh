@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Full headless validation: build, import, contract tests, starter pack validation.
+# Full headless validation: build, import, contract tests, physics/studio integration tests, starter pack validation.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -33,6 +33,13 @@ echo "== Walkability integration test (predefined room)"
   exit 1
 }
 grep -E "\[walk\] (ok|RESULT|PASS|FAIL)" "$LOG_DIR/vf_walk.log" | tail -8
+
+echo "== Voxel Studio integration test (open-files tabs, prefab save/load with markers)"
+"$GODOT" --headless --path "$ROOT" -s tests/studio_test.gd > "$LOG_DIR/vf_studio.log" 2>&1 || {
+  grep -nE "FAIL|SCRIPT ERROR|ERROR:" -A3 "$LOG_DIR/vf_studio.log" | head -40 >&2
+  exit 1
+}
+grep -E "\[studio\] (RESULT|PASS|FAIL)" "$LOG_DIR/vf_studio.log" | tail -4
 
 echo "== Starter pack validation"
 "$GODOT" --headless --path "$ROOT" -s tools/validate.gd > "$LOG_DIR/vf_validate.log" 2>&1 || {

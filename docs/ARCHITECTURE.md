@@ -2,7 +2,9 @@
 
 The framework is one Godot addon (`addons/voxel_framework`) made of a C++23 GDExtension and a
 runtime GDScript layer. The demo game (`game/`) depends on the addon only through its public
-classes and the data-only content pack.
+classes and the data-only content pack. Game-specific demo content (predefined room, physics
+course, player) lives in `game/` and uses the same core classes and pack data; reusable tools
+(Voxel Studio, content creator, prefab editor) ship with the addon runtime.
 
 ## Layers
 
@@ -13,6 +15,14 @@ game/main.gd ──► VoxelCreator (runtime GDScript) ──► VoxelContentPac
      ▼                                                       ▼
 VoxelWorld (C++ 3D chunks) ◄── VoxelRegistry / MeshSpec ◄── build_snapshot()
 VoxelModelInstance (GDScript) ◄── VoxelModel / VoxelModelPart / VoxelAnimation
+
+VoxelStudio (runtime/studio) ──► VoxelCreator (content document)
+     │
+     ├──► PrefabEditor documents (runtime/prefab, one per open prefab tab)
+     │         ├──► PrefabStage (grid, MultiMesh, raycast, markers)
+     │         ├──► PrefabFlyCamera
+     │         └──► VoxelRegistry.build_definition_mesh(id, orientation)
+     └──► PrefabStore (user://prefabs/*.json, data-only)
 ```
 
 ### C++ GDExtension (`src/`)
@@ -25,7 +35,7 @@ VoxelModelInstance (GDScript) ◄── VoxelModel / VoxelModelPart / VoxelAnima
 | `VoxelModelPart` | Free geometric forms (`box` / `prism`, add/subtract, position/rotation/size) baked through CSG, articulation slots, deterministic UV-atlas unwrap, `build_mesh()`, `generate_texture(size)`. |
 | `VoxelModel` | Editable model description: array of node dictionaries `{name, part_id, parent, slot, position, rotation, scale}` with validation. |
 | `VoxelAnimation` | Reusable clip: duration, loop, tracks `{target: rotation|translation|scale, node, slot, keys}` with keyframe validation. |
-| `VoxelWorld` | 3D chunk grid (`16³` default), worker-thread terrain generation (`seed`, trees), mesh + `StaticBody3D` per chunk, streaming around a target, DDA voxel raycast, `set_voxel` / `set_voxel_oriented`, `get_voxel_orientation`, `reload_content`, stats. |
+| `VoxelWorld` | 3D chunk grid (`16³` default), worker-thread terrain generation (`seed`, trees, flattened spawn plateau), mesh + `StaticBody3D` per chunk, streaming around a target, DDA voxel raycast, `set_voxel` / `set_voxel_oriented`, `apply_voxel_edits`, `get_voxel_orientation`, `reload_content`, stats. |
 
 `src/content/voxel_mesh.*` holds `Volume` (voxel IDs + per-cell orientation byte), meshing
 (full-cube fast path, custom-shape faces, inner shells, atlas UVs) and hashing.
@@ -39,14 +49,18 @@ VoxelModelInstance (GDScript) ◄── VoxelModel / VoxelModelPart / VoxelAnima
 
 The default `slab`, `slope` and `stairs` shapes come from Sparkle's shape fixtures
 (`tools/sparkle_shapes/`), including the staircase profile (two half-height steps) and the
-slope wedge.
+slope wedge. `wall` (1×1×0.25 panel) and `muret` (0.75-high panel with a wider cap) are CSG
+shapes defined in `tools/make_starter_pack.gd`; both are oriented meshes/colliders like the
+Sparkle shapes.
 
 ### Runtime GDScript (`runtime/`)
 
 - **`VoxelContentPack`** (`content_pack.gd`) — owner of the data pack: reads/writes JSON + PNG,
   validates, computes canonical SHA-256 content hash, exports zip, builds C++ resource snapshots
   (`registry`, `parts`, `models`, `animations`). Part textures are cached per ID and stored in
-  `textures/parts/<id>.png`.
+  `textures/parts/<id>.png`. `load_or_create()` seeds `user://pack` from `res://starter_pack/`
+  on first launch and replaces it when the bundled starter pack version is newer (same-version
+  creator edits are preserved).
 - **`VoxelModelInstance`** (`model_instance.gd`) — builds a `Node3D` tree from a model: root
   element(s), one shared `Node3D` joint per `(parent node, slot)`, child elements with baked
   part meshes and materials. Animation tracks set joint rotations (base + value), element
@@ -57,37 +71,138 @@ slope wedge.
   signal, AABB framing and slot marker helpers.
 - **`VoxelCreator`** + `creator/*_page.gd` — runtime UI (Slate & Cyan theme) with five pages.
   Pages edit dictionaries in the working pack, invalidate the snapshot and emit change
-  notifications; the top bar shows live validation and saves the pack (`pack_saved`).
+  notifications; the top bar shows live validation and saves the pack (`pack_saved`). It can run
+  standalone or embedded in `VoxelStudio` (`setup(pack, embedded, top_inset)` hides its close
+  button, offsets its page bar below the studio open-files bar and emits `dirty_changed`).
+- **`VoxelStudio`** (`studio/voxel_studio.gd`) — ready-made in-game editor suite: dedicated HUD
+  with an open-files tab bar (content pack + prefab documents), embedded content/prefab
+  editors, open/close API (`setup`, `open_studio`, `new_prefab_document`,
+  `open_prefab_document`, `close_studio`, `on_pack_reloaded`) and host-isolation helpers (far
+  world offset, render layer 2 + own sun, host light masking/restoration, camera restore,
+  dirty-tab close confirmation).
+- **Prefab runtime** (`prefab/`): `PrefabStore` (data-only JSON prefabs), `PrefabStage` (1×1
+  grid at `y=0`, MultiMesh voxel batching, DDA/grid raycast, marker gizmos/labels),
+  `PrefabFlyCamera` (creative fly), `PrefabEditor` (per-tab embedded prefab HUD, inventory,
+  shortcut bar, R/T placement, marker dialog, save/load).
 
 ### Demo game (`game/`)
 
-`main.gd` builds the environment, lights, `VoxelWorld` (seed 2026), a first-person
-`CharacterBody3D` player (`player.gd`), HUD/hotbar, pause menu and the creator overlay. The
-generator flattens a spawn plateau (`world.cpp` constants, kept in sync with
-`game/predefined_room.gd`). Once the chunks covering the structure are streamed, `main.gd`
-builds the predefined room in one batch (`PredefinedRoom.build` → `VoxelWorld.apply_voxel_edits`):
-large open-air hall with brick walls/windows, inverted-slab mezzanine with slab curbs and
-posts reached by a slope ramp, 4-wide `stairs_planks` grand staircase to a landing and upper
-door, covered corridor with windows, and a smaller raised covered room. Showcase
-`VoxelModelInstance`s (walking/idle golems, statue) stand inside the rooms. The player
-controller has 0.5-block step-up logic for the stair steps and walks the 45° slope ramp
-(`tests/walk_test.gd` validates both paths with physics).
+`main.gd` builds the environment, lights, `VoxelWorld` (seed 2026), a `CharacterBody3D` player
+(`player.gd`), HUD/hotbar (10 slots, keys `1`–`0`), pause menu and the reusable Voxel Studio.
+The generator flattens a spawn plateau (`world.cpp` constants, kept in sync
+with `game/predefined_room.gd`). Once the chunks covering the structures are streamed, `main.gd`
+builds the predefined room and the physics course in batches (`apply_voxel_edits`):
 
-Saving from the creator reloads the registry, restarts chunk streaming, rebuilds the room and
-showcase models and refreshes the hotbar. `R` / `F` adjust the placement orientation; placing
-uses `world.set_voxel_oriented`.
+- **Predefined room** (`predefined_room.gd`): large open-air hall with brick walls/windows,
+  inverted-slab mezzanine with slab curbs and posts reached by a slope ramp, 4-wide
+  `stairs_planks` grand staircase to a landing and upper door, covered corridor with windows,
+  and a smaller raised covered room. Showcase `VoxelModelInstance`s (walking/idle golems,
+  statue) stand inside the rooms.
+- **Physics course** (`physics_course.gd`, cells `x[10..14]`, `z[4..28]`, entirely inside the
+  room chunk range): obstacle rows crossed from the `z=28` connector — `slab_planks` curb
+  (0.5, stepped over), `muret_stone` (0.75, blocks walking, jumpable), `planks` block step (1.0,
+  jump required), 2-high `wall_stone` row with a 2-wide doorway — then a 4-block platform
+  (`top y=15`, cells `z[12..15]`) reached by 2-wide `stairs_stone` (`x[11..12]`) or a 2-wide
+  `slope_stone` ramp (`x[13..14]`) climbing north from `z=19..16`; the platform top has
+  `muret_stone`/`muret_planks` guard rails and an open drop lane on `x=10` (`y=15`, cells
+  `z=14..15`) falling 4 blocks. North of the platform, a 3-high thin `wall_stone` enclosure
+  (`x[10..14]`, `z[5..10]`) with brick/ore corner pillars, two doorways with lintels and an
+  interior partition (`x=12`, `z[7..9]`) forms an S-shaped path.
+- **Player** (`player.gd`): capsule controller with 0.5-block step-up (`_try_step_up`), 52°
+  slope limit, gravity/jump/sprint. `V` toggles FPS/TPS: a `CameraPivot` carries a
+  `SpringArm3D` (sphere probe radius 0.22, margin 0.25, player RID excluded) whose length is 0
+  in FPS and 4.2 m in TPS (mouse wheel 2–7 m); the arm pulls the camera in against walls and
+  hides the procedural avatar below 0.9 m. Aiming always starts at the player's eye along the
+  camera forward vector so interaction reach stays constant in both views.
+- **Hotbar**: bricks, stone/wood walls and murets, stone/wood stairs, stone/wood slopes, stone
+  slab (keys `1`–`0`); placement uses `R` rotation and `F` vertical flip.
+- **Voxel Studio** (`F7` content document, `F8` new prefab document, pause menu buttons):
+  `main.gd` creates a `VoxelStudio`, calls `setup(pack, snapshot)`, wires `pack_saved`,
+  `opened` and `closed`, and only calls `studio.open_studio()` / `studio.new_prefab_document()`
+  from its keys/menu. On `opened` main hides its HUD, pauses the player and enters the `studio`
+  state; on `closed` it restores the HUD/player/camera. There is no console: prefabs are edited
+  and saved through the studio UI only.
+
+Saving from the content document reloads the registry, restarts chunk streaming, rebuilds the
+room, the physics course and showcase models, refreshes the hotbar and updates every open prefab
+document's registry/inventory/hotbar; the pack save emits `pack_saved` to the host and updates
+the open-files tab titles. `R` / `F` adjust the playful placement orientation; placing uses
+`world.set_voxel_oriented`.
+
+### Voxel Studio (addon `runtime/studio/` + `runtime/prefab/`)
+
+`VoxelStudio` is reusable by any game using the addon. It renders its own 3D world under a
+`StudioWorld` root shifted to `WORLD_OFFSET = (0, 4000, 0)`, lights prefab geometry on
+`PrefabStage.RENDER_LAYER = 2` with its own `DirectionalLight3D` (`light_cull_mask = 2`), masks
+bit 2 on every host light while open and restores the saved masks on close. Each prefab document
+camera overrides the environment via `Camera3D.environment` (sky/ambient/tonemap), the previous
+active camera is captured on `open_studio()` and restored when the content tab is active or the
+studio closes. The host never has to hide its world; it only pauses/resumes its own controls
+through `opened`/`closed` (the studio handles mouse capture and cameras itself).
+
+- **UI shell** (`CanvasLayer` 12): `_doc_layer` with document UIs full-rect (under the bar),
+  opaque top bar with the open-files tabs (`Contenu · <pack>` + `Prefab · <name>` tabs with
+  dirty `●`, close `×`, **+ Prefab**, **Fermer (Échap)**), toast label, and a close-confirmation
+  modal. Tabs rebuild from `state_changed` signals of editors / `dirty_changed` of the pack
+  editor. Closing a dirty prefab tab opens the confirmation modal (save-and-close, discard,
+  cancel). `_input` routes Escape: confirm modal → active prefab modal/inventory/cursor
+  (`PrefabEditor.handle_escape()`) → close the studio.
+- **Documents** (in memory while the studio object lives): the content document is one embedded
+  `VoxelCreator`; each prefab document is a `PrefabEditor` Node3D under `_world_root` plus its
+  UI Control under `_doc_layer`. Activating a document hides/deactivates the previous one
+  (prefab camera `current = false`, fly controls off, UI hidden, focus released) and activates
+  the new one (UI shown, fly controls/capture re-evaluated, prefab camera current, host camera
+  restored for the content tab). `open_prefab_document(name)` activates an already-open tab
+  with that loaded id/name, otherwise loads a saved prefab into a pristine active prefab tab or
+  a new tab; `new_prefab_document()` always creates a new tab with a unique name;
+  `_unique_new_prefab_name()` avoids open and saved ids.
+- **`PrefabStage`** draws a dark 48×48 plane at `y=0` with 1×1 grid lines (`ArrayMesh` lines with
+  vertex colours, brighter axes/major lines). Cells are stored in a dictionary
+  `Vector3i -> {id, turns, flip}` for `x,z ∈ [-24, 23]`, `y ∈ [0, 47]`. Rendering groups cells by
+  `id:orientation`, builds `VoxelRegistry.build_definition_mesh(definition, orientation)` once
+  per group (cached) and feeds `MultiMesh` instances. All visual instances use render layer 2.
+  Aiming uses a DDA voxel raycast over the dictionary plus a fallback intersection with the
+  `y=0` plane (grid placement cell `(floor(x), 0, floor(z))`). Markers are stored separately
+  (`id, tag, text, position`) and rendered as editor-only gizmos: a colored sphere plus
+  billboard `Label3D`s (tag and hidden text, `no_depth_test`).
+- **`PrefabEditor`** builds the per-document UI (doc toolbar with name/dirty/Vider/Enregistrer,
+  left controls/placement/prefabs panel, right marker panel, 9-slot shortcut bar, crosshair,
+  creative inventory overlay, marker dialog). The editor aims in **local coordinates** (its
+  `fly_camera.position`/basis relative to the document root under `_world_root`), converts
+  marker positions with `to_global()` for camera projection; its UI top offsets start below the
+  studio open-files bar (`_top_inset = 58`). Cursor mode (`Tab`), inventory (`E`), markers
+  (`M`), `R`/`T`, Ctrl+S, hotbar keys, wheel and clicks are handled while the document is
+  active; `handle_escape()` closes modal/cursor states for the studio. The prefab list emits
+  `open_prefab_requested(id)` so the studio opens/activates the matching tab. Saving updates
+  `_loaded_id`, refreshes all open documents' prefab lists via the studio and emits `saved`.
+- **`PrefabStore`** saves/loads `user://prefabs/<sanitized_name>.json` (or `prefab_dir`):
+  `{format: 1, id, name, blocks: [{pos:[x,y,z], id, turns, flip}], markers: [{id, tag, text,
+  position:[x,y,z]}]}`. Blocks are sorted by cell; validation checks format, name, block
+  positions/ids/turns/duplicates, marker tags/text/positions/ids. Markers are never rendered by
+  the game: they are metadata for the future game layer (spawns, anchors, connections, chests).
 
 ## Threading
 
 Chunk generation and meshing run on a single C++ worker thread fed by a priority queue. The
 main thread drains completed chunks, creates `MeshInstance3D` / `StaticBody3D` nodes, handles
 streaming/unloading, and performs edits by rebuilding only the touched chunk. Content reload
-stops the worker, frees chunk nodes and restarts generation with the new registry spec.
+stops the worker, frees chunk nodes and restarts generation with the new registry spec. The
+prefab editors run entirely on the main thread (interactive edits rebuild MultiMeshes
+synchronously).
 
 ## Testing
 
 `tests/tests.gd` is a headless `SceneTree` script: core content tests, orientation meshes,
-CSG part bakes/textures, animation sampling, pack hash/zip, a live `VoxelWorld` streaming test
-with edit/raycast/orientation/determinism, and scripted interactions with every creator page.
-`tools/validate.gd` validates the bundled starter pack; `tools/capture.gd` renders screenshots
-of the game and each creator page (windowed with Xvfb + software Vulkan in CI-like runs).
+wall/muret shapes, CSG part bakes/textures, animation sampling, pack hash/zip and starter-pack
+version upgrade, a live `VoxelWorld` streaming test with room/course geometry,
+edit/raycast/orientation/determinism, scripted interactions with every creator page, and the
+prefab store/stage/creator (grid, raycast, markers, R/T orientation, inventory, save/load).
+`tests/walk_test.gd` runs 23 physics integration checks: room ramp/stairs/corridor, course
+walls, doorways, slab step-up, muret blocking and jump, planks step jump, 2-high wall, stone
+stairs, slope ramp, platform drop/landing, and FPS/TPS camera arm length, wall pull-in and body
+visibility. `tests/studio_test.gd` drives the real game scene through the Voxel Studio (46
+checks: open/close wiring, open-files tabs, prefab save/load with markers, dirty-tab
+confirmation, pack-save reload, camera/light restoration). `tools/validate.gd` validates the
+bundled starter pack; `tools/capture.gd` renders screenshots of the game, content pages and
+studio prefab documents (`--page`, `--tps`, `--prefab`, `--inventory`, `--marker-dialog`,
+`--prefab-demo`; windowed with Xvfb + software Vulkan in CI-like runs).

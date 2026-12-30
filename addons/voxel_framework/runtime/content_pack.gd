@@ -30,12 +30,51 @@ var _snapshot: Dictionary = {}
 # ---------------------------------------------------------------------------
 
 static func load_or_create(dir_path: String = DEFAULT_DIR, seed_dir: String = STARTER_DIR) -> VoxelContentPack:
-	if not FileAccess.file_exists(dir_path.path_join("pack.json")):
+	var local_manifest := _read_json(dir_path.path_join("pack.json"))
+	var seed_manifest := _read_json(seed_dir.path_join("pack.json"))
+	var should_seed := local_manifest.is_empty()
+	if not should_seed and not seed_manifest.is_empty():
+		# A newer bundled starter pack (version bump) replaces the working copy so new default
+		# shapes/voxels reach existing players; edits made in the creator survive same-version runs.
+		if _version_greater(str(seed_manifest.get("version", "0")), str(local_manifest.get("version", "0"))):
+			_remove_tree(dir_path)
+			should_seed = true
+	if should_seed:
+		_remove_tree(dir_path)
 		_copy_tree(seed_dir, dir_path)
 	var pack := VoxelContentPack.new()
 	pack.pack_dir = dir_path
 	pack.load_dir(dir_path)
 	return pack
+
+
+static func _version_parts(version: String) -> Array:
+	var parts: Array = []
+	for piece in version.split("."):
+		parts.append(int(piece) if piece.is_valid_int() else 0)
+	return parts
+
+
+static func _version_greater(a: String, b: String) -> bool:
+	var pa := _version_parts(a)
+	var pb := _version_parts(b)
+	for i in maxi(pa.size(), pb.size()):
+		var va := int(pa[i]) if i < pa.size() else 0
+		var vb := int(pb[i]) if i < pb.size() else 0
+		if va != vb:
+			return va > vb
+	return false
+
+
+static func _remove_tree(path: String) -> void:
+	var dir := DirAccess.open(path)
+	if dir == null:
+		return
+	for file_name in dir.get_files():
+		DirAccess.remove_absolute(path.path_join(file_name))
+	for sub in dir.get_directories():
+		_remove_tree(path.path_join(sub))
+	DirAccess.remove_absolute(path)
 
 
 static func _copy_tree(source: String, target: String) -> void:
@@ -129,7 +168,7 @@ func _write_defs(folder: String, defs: Dictionary) -> void:
 		_write_json(dir_path.path_join(str(id) + ".json"), defs[id])
 
 
-func _read_json(path: String) -> Dictionary:
+static func _read_json(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
 		return {}
 	var file := FileAccess.open(path, FileAccess.READ)

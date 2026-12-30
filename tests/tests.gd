@@ -50,12 +50,21 @@ func _run() -> void:
 	_remove_dir_recursive("user://exports")
 	_pack = VoxelContentPack.load_or_create("user://test_pack")
 	_pack.load_dir("user://test_pack")
-	_check(_pack.shape_defs.size() == 7, "starter pack loads 7 shapes")
-	_check(_pack.voxel_defs.size() == 19, "starter pack loads 19 voxels")
+	_check(_pack.shape_defs.size() == 9, "starter pack loads 9 shapes")
+	_check(_pack.voxel_defs.size() == 25, "starter pack loads 25 voxels")
 	_check(_pack.part_defs.size() == 6, "starter pack loads 6 model parts")
 	_check(_pack.model_defs.size() == 2, "starter pack loads 2 models")
 	_check(_pack.anim_defs.size() == 2, "starter pack loads 2 animations")
 	_check(_pack.validate().is_empty(), "starter pack validates clean: %s" % str(_pack.validate()))
+	# A working copy from an older bundled pack version is replaced by the new starter pack.
+	_remove_dir_recursive("user://test_pack_old")
+	DirAccess.make_dir_recursive_absolute("user://test_pack_old")
+	var old_file := FileAccess.open("user://test_pack_old/pack.json", FileAccess.WRITE)
+	old_file.store_string('{"format": 1, "id": "old", "name": "Old", "version": "1.0.0"}')
+	old_file.close()
+	var upgraded := VoxelContentPack.load_or_create("user://test_pack_old")
+	_check(str(upgraded.manifest.get("version", "")) == "1.1.0" and upgraded.shape_defs.size() == 9 and upgraded.voxel_defs.size() == 25, "older working pack is reseeded from a newer bundled starter pack")
+	_remove_dir_recursive("user://test_pack_old")
 
 	# Sparkle-based default shapes.
 	for spec in [["slab", 6], ["slope", 5], ["stairs", 10]]:
@@ -64,6 +73,16 @@ func _run() -> void:
 		_check(shape != null and shape.polygon_count() == int(spec[1]), "shape %s has %d polygons (got %d)" % [spec[0], int(spec[1]), shape.polygon_count() if shape != null else -1])
 		_check(shape != null and shape.validate().is_empty(), "shape %s validates clean" % spec[0])
 		_check(shape != null and not shape.is_full_cube(), "shape %s is not a full cube" % spec[0])
+
+	# Wall / muret custom shapes (thin panel and low wall with cap).
+	for shape_id in ["wall", "muret"]:
+		var custom_shape: VoxelShape = _pack.shape_resource(shape_id)
+		_check(custom_shape != null, "shape %s exists" % shape_id)
+		_check(custom_shape != null and custom_shape.polygon_count() >= 6, "shape %s has CSG polygons (%d)" % [shape_id, custom_shape.polygon_count() if custom_shape != null else -1])
+		_check(custom_shape != null and custom_shape.validate().is_empty(), "shape %s validates clean" % shape_id)
+		_check(custom_shape != null and not custom_shape.is_full_cube(), "shape %s is not a full cube" % shape_id)
+	var wall_shape: VoxelShape = _pack.shape_resource("wall")
+	_check(wall_shape != null and wall_shape.polygon_count() == 6, "wall is a thin 1x1x0.25 panel")
 
 	# Oriented mesh variants via VoxelRegistry.
 	var registry: VoxelRegistry = _pack.build_registry()
@@ -77,6 +96,18 @@ func _run() -> void:
 	_check(_mesh_signature(mesh0) != _mesh_signature(mesh1), "slope horizontal orientation 90° changes geometry")
 	_check(_mesh_signature(mesh0) != _mesh_signature(mesh4), "slope vertical flip changes geometry")
 	_check(mesh0.get_surface_count() == 1 and _mesh_signature(mesh0) == _mesh_signature(registry.build_definition_mesh(slope_voxel, 0)), "oriented mesh build is deterministic")
+	var wall_voxel: VoxelDefinition = registry.get_definition(20)
+	var wall_m0: ArrayMesh = registry.build_definition_mesh(wall_voxel, 0)
+	var wall_m1: ArrayMesh = registry.build_definition_mesh(wall_voxel, 1)
+	_check(wall_m0 != null and wall_m0.get_surface_count() == 1, "wall voxel 20 builds a textured mesh")
+	_check(_mesh_signature(wall_m0) != _mesh_signature(wall_m1), "wall 90° orientation changes geometry")
+	var muret_voxel: VoxelDefinition = registry.get_definition(21)
+	var muret_m0: ArrayMesh = registry.build_definition_mesh(muret_voxel, 0)
+	var muret_m1: ArrayMesh = registry.build_definition_mesh(muret_voxel, 1)
+	var muret_m4: ArrayMesh = registry.build_definition_mesh(muret_voxel, 4)
+	_check(muret_m0 != null and muret_m0.get_surface_count() == 1, "muret voxel 21 builds a textured mesh")
+	_check(_mesh_signature(muret_m0) != _mesh_signature(muret_m1), "muret 90° orientation changes geometry")
+	_check(_mesh_signature(muret_m0) != _mesh_signature(muret_m4), "muret vertical flip changes geometry")
 
 	# Model parts: free forms + CSG + generated texture.
 	var part := VoxelModelPart.new()
@@ -180,6 +211,25 @@ func _run() -> void:
 	_check(world.get_voxel(Vector3i(-3, 18, 0)) == 14 and world.get_voxel_orientation(Vector3i(-3, 18, 0)) == 1, "corridor side window oriented through X")
 	_check(world.get_voxel(Vector3i(0, 22, -10)) != 0 and world.get_voxel(Vector3i(0, 23, -10)) == 0, "small room has a roof")
 	_check(world.get_voxel(Vector3i(0, 10, 23)) == 8, "paved path cell at spawn")
+	var room_chunks := PredefinedRoom.required_chunks()
+	var course_covered := true
+	for coord in PhysicsCourse.required_chunks():
+		if not room_chunks.has(coord):
+			course_covered = false
+	_check(course_covered, "physics course fits inside the chunks streamed for the room")
+	var applied_course := PhysicsCourse.build(world, {})
+	_check(applied_course > 300, "physics course applies its voxel edits in one batch (%d edits)" % applied_course)
+	_check(world.get_voxel(Vector3i(10, 11, 27)) == 12 and world.get_voxel_orientation(Vector3i(10, 11, 27)) == 0 and world.get_voxel(Vector3i(14, 11, 27)) == 12, "course obstacle rows start with a 5-wide slab curb")
+	_check(world.get_voxel(Vector3i(11, 11, 25)) == 21 and world.get_voxel_orientation(Vector3i(11, 11, 25)) == 0 and world.get_voxel(Vector3i(14, 11, 25)) == 21, "course has a 5-wide stone muret row along X")
+	_check(world.get_voxel(Vector3i(12, 11, 23)) == 7 and world.get_voxel(Vector3i(10, 11, 23)) == 7 and world.get_voxel(Vector3i(12, 12, 23)) == 0, "course has a 5-wide 1-block-high planks step row")
+	_check(world.get_voxel(Vector3i(11, 12, 21)) == 20 and world.get_voxel_orientation(Vector3i(11, 12, 21)) == 0 and world.get_voxel(Vector3i(10, 12, 21)) == 20, "course has a 2-high stone wall row along X")
+	_check(world.get_voxel(Vector3i(12, 11, 21)) == 0 and world.get_voxel(Vector3i(13, 12, 21)) == 0 and world.get_voxel(Vector3i(11, 11, 21)) == 20, "course tall wall has a 2-wide 2-high doorway")
+	_check(world.get_voxel(Vector3i(11, 14, 16)) == 24 and world.get_voxel_orientation(Vector3i(11, 14, 16)) == 1, "course stone stairs ascend toward -Z")
+	_check(world.get_voxel(Vector3i(13, 14, 16)) == 18 and world.get_voxel_orientation(Vector3i(13, 14, 16)) == 1, "course stone slope ramp ascends toward -Z")
+	_check(world.get_voxel(Vector3i(12, 14, 14)) == 7 and world.get_voxel(Vector3i(12, 15, 12)) == 21 and world.get_voxel_orientation(Vector3i(12, 15, 12)) == 0, "platform top has a plank floor and a stone muret rail")
+	_check(world.get_voxel(Vector3i(10, 15, 14)) == 0 and world.get_voxel(Vector3i(10, 15, 15)) == 0 and world.get_voxel(Vector3i(10, 15, 13)) == 23, "platform west drop lane is open behind a wooden muret")
+	_check(world.get_voxel(Vector3i(12, 12, 8)) == 20 and world.get_voxel_orientation(Vector3i(12, 12, 8)) == 1, "course enclosure interior partition is a thin wall along Z")
+	_check(world.get_voxel(Vector3i(12, 11, 5)) == 0 and world.get_voxel(Vector3i(12, 14, 5)) == 20, "north doorway is open under its lintel")
 	var batch_edits: Array = [
 		{"cell": Vector3i(8, 12, 9), "id": 15, "turns": 1, "flip": true},
 		{"cell": Vector3i(8, 13, 9), "id": 17, "turns": 2},
@@ -236,7 +286,7 @@ func _run() -> void:
 	voxel_page._on_new()
 	_check(_pack.voxel_defs.size() == voxel_count + 1, "voxel page creates a new voxel")
 	var new_voxel_id: String = voxel_page._selected_id
-	_check(int(_pack.voxel_defs[new_voxel_id]["registry_id"]) == 20, "new voxel takes next registry id")
+	_check(int(_pack.voxel_defs[new_voxel_id]["registry_id"]) == 26, "new voxel takes next registry id")
 	var first_slot: String = str(voxel_page._shape_slots()[0]) if not voxel_page._shape_slots().is_empty() else ""
 	voxel_page._selected_slot = first_slot
 	voxel_page._on_atlas_cell_selected(4)
@@ -334,8 +384,221 @@ func _run() -> void:
 	_check(edited_reader.open("user://test_export_edited.zip") == OK, "edited pack zip opens")
 	edited_reader.close()
 
+	print("[test] === Prefab documents & Voxel Studio ===")
+	_remove_dir_recursive("user://test_prefabs")
+	_remove_dir_recursive("user://test_prefabs_ui")
+	var store_blocks := [
+		{"pos": [2, 0, -1], "id": 20, "turns": 1, "flip": false},
+		{"pos": [0, 0, 0], "id": 8, "turns": 2, "flip": true},
+	]
+	var store_markers := [
+		{"id": 1, "tag": "spawnA", "text": "Spawn du joueur", "position": Vector3(0.5, 1.0, 0.5)},
+		{"id": 2, "tag": "anchor", "text": "Entrée", "position": Vector3(0.5, 0.0, 3.0)},
+	]
+	var save_result := PrefabStore.save_prefab("Maison Test", store_blocks, store_markers, "user://test_prefabs")
+	_check(bool(save_result.get("ok", false)) and str(save_result.get("path", "")) == "user://test_prefabs/maison_test.json", "prefab store saves a sanitized data-only JSON file")
+	_check(FileAccess.file_exists("user://test_prefabs/maison_test.json"), "prefab file exists on disk")
+	var loaded_prefab := PrefabStore.load_file(str(save_result.get("path", "")))
+	_check(bool(loaded_prefab.get("ok", false)), "saved prefab loads back")
+	var loaded_data: Dictionary = loaded_prefab.get("data", {})
+	_check(str(loaded_data.get("name", "")) == "Maison Test" and (loaded_data.get("blocks", []) as Array).size() == 2 and (loaded_data.get("markers", []) as Array).size() == 2, "loaded prefab keeps name, blocks and markers")
+	var first_block: Dictionary = loaded_data["blocks"][0]
+	_check(first_block["pos"] == [0.0, 0.0, 0.0] and int(first_block["turns"]) == 2 and bool(first_block["flip"]), "prefab blocks are sorted and keep orientation bits")
+	var second_block: Dictionary = loaded_data["blocks"][1]
+	_check(second_block["pos"] == [2.0, 0.0, -1.0] and int(second_block["id"]) == 20 and int(second_block["turns"]) == 1, "prefab blocks keep registry ids and horizontal turns")
+	var listed := PrefabStore.list_prefabs("user://test_prefabs")
+	_check(listed.size() == 1 and str(listed[0]["name"]) == "Maison Test" and int(listed[0]["blocks"]) == 2 and int(listed[0]["markers"]) == 2, "prefab list reports block and marker counts")
+	var bad_data := {"format": 1, "name": "", "blocks": [{"pos": [0, 0], "id": 0, "turns": 9}], "markers": [{"tag": "", "position": [0, 0, 0], "text": 3}]}
+	_check(PrefabStore.validate(bad_data).size() >= 4, "prefab validation rejects malformed data")
+	_check(not bool(PrefabStore.save_data(bad_data, "user://test_prefabs").get("ok", true)), "invalid prefab is not written")
+
+	var stage := PrefabStage.new()
+	root.add_child(stage)
+	stage.setup(registry)
+	_check(stage.cells.is_empty() and stage.markers.is_empty() and stage._grid_root != null, "prefab stage starts empty with its 1x1 grid at y=0")
+	_check(stage._grid_root.get_node_or_null("GridLines") != null and stage._grid_root.get_node_or_null("GridPlane") != null, "prefab grid renders a plane and 1x1 grid lines")
+	stage.set_voxel(Vector3i(0, 0, 0), 8, 1, true)
+	_check(stage.block_count() == 1 and stage.get_voxel(Vector3i(0, 0, 0))["turns"] == 1 and bool(stage.get_voxel(Vector3i(0, 0, 0))["flip"]), "prefab stage stores oriented voxels")
+	var orient_key := "8:5"
+	_check(stage._multimeshes.has(orient_key) and (stage._multimeshes[orient_key] as MultiMeshInstance3D).visible and (stage._multimeshes[orient_key] as MultiMeshInstance3D).multimesh.instance_count == 1, "prefab stage batches oriented voxels in a MultiMesh")
+	_check(not stage.set_voxel(Vector3i(0, -1, 0), 8), "prefab stage rejects cells below the grid plane")
+	_check(not stage.set_voxel(Vector3i(PrefabStage.GRID_HALF, 0, 0), 8), "prefab stage rejects cells outside the grid bounds")
+	_check(not stage.set_voxel(Vector3i(0, 1, 0), 999), "prefab stage rejects unknown voxel ids")
+	var hit := stage.raycast(Vector3(0.5, 5.0, 0.5), Vector3(0, -1, 0), 20.0)
+	_check(bool(hit.get("hit", false)) and str(hit.get("kind", "")) == "voxel" and hit.get("cell") == Vector3i(0, 0, 0) and hit.get("normal") == Vector3i(0, 1, 0) and hit.get("target_cell") == Vector3i(0, 1, 0), "prefab raycast hits voxels and computes the placement cell")
+	var grid_hit := stage.raycast(Vector3(4.5, 5.0, 4.5), Vector3(0, -1, 0), 20.0)
+	_check(bool(grid_hit.get("hit", false)) and str(grid_hit.get("kind", "")) == "grid" and grid_hit.get("target_cell") == Vector3i(4, 0, 4) and float(grid_hit.get("distance", 0.0)) > 4.9 and float(grid_hit.get("distance", 0.0)) < 5.1, "prefab raycast falls back to the y=0 grid")
+	_check(stage.marker_position_for_hit(hit) == Vector3(0.5, 1.0, 0.5), "marker position on a top face sits on the surface")
+	_check(stage.marker_position_for_hit(grid_hit) == Vector3(4.5, 0.0, 4.5), "marker position on the grid is at y=0")
+	var marker_info := stage.add_marker(Vector3(0.5, 1.0, 0.5), " spawnA ", "Spawn du joueur")
+	_check(int(marker_info["id"]) == 1 and str(marker_info["tag"]) == "spawnA" and stage.marker_count() == 1, "prefab stage adds tagged markers")
+	var tag_label_found := false
+	var text_label_found := false
+	for child in stage._marker_root.get_child(0).get_children():
+		if child is Label3D:
+			if (child as Label3D).text == "spawnA":
+				tag_label_found = true
+			elif (child as Label3D).text == "Spawn du joueur":
+				text_label_found = true
+	_check(tag_label_found and text_label_found, "marker gizmo shows tag and hidden-text labels in the editor")
+	_check(stage.update_marker(1, "ChestA", "Coffre"), "prefab stage updates a marker")
+	_check(stage.get_marker(1).get("tag") == "ChestA" and stage.get_marker(1).get("text") == "Coffre", "updated marker keeps id and new tag/text")
+	_check(stage.remove_marker(1) and stage.marker_count() == 0, "prefab stage removes a marker")
+	stage.clear_all()
+	stage.set_voxel(Vector3i(-1, 0, 2), 20, 3, true)
+	stage.set_voxel(Vector3i(1, 1, 0), 24, 1, false)
+	stage.add_marker(Vector3(0.5, 1.0, 2.5), "connection", "Vers le nord")
+	var prefab_data := stage.to_data("Mon Prefab!")
+	_check(str(prefab_data["id"]) == "mon_prefab" and (prefab_data["blocks"] as Array).size() == 2 and (prefab_data["markers"] as Array).size() == 1, "prefab stage serializes to clean prefab data")
+	_check(PrefabStore.validate(prefab_data).is_empty(), "stage output validates clean")
+	stage.clear_all()
+	var load_errors := stage.from_data(prefab_data)
+	_check(load_errors.is_empty() and stage.block_count() == 2 and stage.marker_count() == 1 and bool(stage.get_voxel(Vector3i(-1, 0, 2))["flip"]) and int(stage.get_voxel(Vector3i(-1, 0, 2))["turns"]) == 3, "prefab stage reloads blocks and markers from data")
+	_check(int(stage.add_marker(Vector3.ZERO, "anchor", "").get("id", 0)) == 2, "marker ids continue after loaded markers")
+	stage.queue_free()
+	await process_frame
+
+	var studio := VoxelStudio.new()
+	studio.prefab_dir = "user://test_studio_ui"
+	root.add_child(studio)
+	var opened_count := [0]
+	var closed_count := [0]
+	studio.opened.connect(func(): opened_count[0] += 1)
+	studio.closed.connect(func(): closed_count[0] += 1)
+	studio.setup(_pack, snap)
+	studio.open_studio()
+	await process_frame
+	var pack_editor := studio.get_pack_editor()
+	_check(studio.is_open() and studio.get_active_document_id() == "pack", "studio.open_studio() opens on the content pack document")
+	_check(pack_editor != null and pack_editor.visible and pack_editor.get_page("shape") != null and pack_editor.get_page("voxel") != null, "studio embeds the VoxelCreator pages as the content document")
+	_check(opened_count[0] == 1, "studio emits opened when opened")
+	var docs := studio.get_open_documents()
+	_check(docs.size() == 1 and str(docs[0]["kind"]) == "pack" and str(docs[0]["title"]).contains("Contenu"), "open-files bar starts with the content pack tab")
+	var prefab_doc := studio.new_prefab_document("")
+	await process_frame
+	var editor: PrefabEditor = studio.get_active_prefab_editor()
+	var prefab_doc_id := str(prefab_doc["id"])
+	_check(editor != null and studio.get_active_document_id() == prefab_doc_id and editor._active, "studio.new_prefab_document opens an active prefab tab")
+	_check(not pack_editor.visible and editor._ui_root.visible and editor.fly_camera.current, "switching to a prefab tab shows its editor and camera")
+	docs = studio.get_open_documents()
+	_check(docs.size() == 2 and str(docs[1]["title"]).begins_with("Prefab · "), "open-files bar shows content + prefab tabs")
+	_check(editor.get_display_name() == "nouveau_prefab" and editor.stage.block_count() == 0 and editor.stage.markers.is_empty(), "new prefab document starts empty with a unique name")
+	_check(editor._hotbar_ids.size() == 9 and int(editor._hotbar_ids[0]) == 8 and int(editor._hotbar_ids[1]) == 20 and int(editor._hotbar_ids[8]) == 17, "prefab editor builds its 9-slot shortcut bar")
+	editor.fly_camera.set_view(Vector3(0.5, 5.0, 5.0), 0.0, deg_to_rad(-48.0))
+	editor._process(0.016)
+	_check(bool(editor._target.get("hit", false)) and str(editor._target.get("kind", "")) == "grid", "prefab editor aims at the y=0 grid when empty")
+	editor._handle_right_click()
+	_check(int(editor.stage.get_voxel(Vector3i(0, 0, 0)).get("id", 0)) == 8, "right click places the selected block on the grid")
+	editor.fly_camera.set_view(Vector3(0.5, 5.0, 0.5), 0.0, deg_to_rad(-88.0))
+	editor._process(0.016)
+	_check(str(editor._target.get("kind", "")) == "voxel" and editor._target.get("cell") == Vector3i(0, 0, 0) and editor._target.get("target_cell") == Vector3i(0, 1, 0), "aiming at a placed block gives the adjacent placement cell")
+	var ev_r := InputEventKey.new()
+	ev_r.physical_keycode = KEY_R
+	ev_r.pressed = true
+	editor._unhandled_input(ev_r)
+	var ev_t := InputEventKey.new()
+	ev_t.physical_keycode = KEY_T
+	ev_t.pressed = true
+	editor._unhandled_input(ev_t)
+	_check(editor._place_turns == 1 and editor._place_flip, "R rotates and T flips the placement orientation")
+	editor._handle_right_click()
+	var placed_top := editor.stage.get_voxel(Vector3i(0, 1, 0))
+	_check(int(placed_top.get("id", 0)) == 8 and int(placed_top.get("turns", -1)) == 1 and bool(placed_top.get("flip", false)), "placed block stores R rotation and T vertical flip")
+	editor._process(0.016)
+	editor._handle_left_click()
+	_check(editor.stage.get_voxel(Vector3i(0, 1, 0)).is_empty(), "left click breaks the aimed block")
+	editor._open_inventory()
+	await process_frame
+	_check(editor._inventory_open and editor._inventory_root.visible, "inventory opens as a creative overlay")
+	_check(editor._inventory_grid.get_child_count() == _pack.voxel_defs.size(), "creative inventory lists every pack voxel (%d items)" % editor._inventory_grid.get_child_count())
+	_check(editor._inventory_hotbar.get_child_count() == 9, "inventory shows the 9 clickable shortcut slots")
+	editor._select_slot(2)
+	editor._on_inventory_item_pressed(21)
+	_check(int(editor._hotbar_ids[2]) == 21 and editor._selected_voxel_id() == 21, "clicking an inventory item assigns it to the selected shortcut slot")
+	editor._on_inventory_slot_pressed(0)
+	_check(editor._selected_slot == 0, "clicking a shortcut slot selects it")
+	editor._close_inventory()
+	editor._set_mode("markers")
+	editor.fly_camera.set_view(Vector3(0.5, 5.0, 5.0), 0.0, deg_to_rad(-48.0))
+	editor._process(0.016)
+	editor._handle_right_click()
+	_check(editor._marker_dialog_open and editor._marker_dialog.visible, "right click in marker mode opens the marker dialog")
+	editor._marker_tag_edit.text = ""
+	editor._on_marker_save_pressed()
+	_check(editor.stage.marker_count() == 0 and editor._marker_dialog_open and editor._marker_dialog_error.text != "", "marker dialog requires a non-empty tag")
+	editor._marker_tag_edit.text = "spawnA"
+	editor._marker_text_edit.text = "Spawn du joueur"
+	editor._on_marker_save_pressed()
+	_check(editor.stage.marker_count() == 1 and str(editor.stage.markers[0]["tag"]) == "spawnA" and str(editor.stage.markers[0]["text"]) == "Spawn du joueur" and not editor._marker_dialog_open, "marker dialog saves tag and hidden text")
+	editor._open_marker_dialog_for_id(1)
+	editor._marker_tag_edit.text = "anchor"
+	editor._marker_text_edit.text = "Entrée"
+	editor._on_marker_save_pressed()
+	_check(str(editor.stage.get_marker(1).get("tag", "")) == "anchor" and str(editor.stage.get_marker(1).get("text", "")) == "Entrée", "marker dialog edits an existing marker")
+	editor._set_mode("blocks")
+	editor._name_edit.text = "Maison UI"
+	_check(editor.is_dirty(), "renaming a prefab marks it dirty")
+	var first_summary := editor.save_current_prefab()
+	var ui_prefabs := PrefabStore.list_prefabs("user://test_studio_ui")
+	_check(bool(first_summary.get("ok", false)) and ui_prefabs.size() == 1 and str(ui_prefabs[0]["name"]) == "Maison UI" and int(ui_prefabs[0]["blocks"]) == 1 and int(ui_prefabs[0]["markers"]) == 1 and not editor.is_dirty(), "prefab editor saves blocks and markers from its tab")
+	_check(editor.get_loaded_id() == "maison_ui", "saved prefab remembers its loaded id")
+	docs = studio.get_open_documents()
+	_check(str(docs[1]["title"]).contains("Maison UI") and not bool(docs[1]["dirty"]), "open tab title follows the prefab name and dirty state")
+	var reopen_result := studio.open_prefab_document("maison_ui")
+	_check(bool(reopen_result.get("ok", false)) and studio.get_active_document_id() == prefab_doc_id and studio.get_open_documents().size() == 2, "opening an already open prefab activates its existing tab")
+	var second_doc := studio.new_prefab_document("deuxieme")
+	await process_frame
+	var editor2: PrefabEditor = studio.get_active_prefab_editor()
+	var second_doc_id := str(second_doc["id"])
+	editor2.stage.set_voxel(Vector3i(2, 0, 2), 20, 1, false)
+	editor2.stage.add_marker(Vector3(2.5, 1.0, 2.5), "anchor", "Entrée")
+	editor2.save_current_prefab()
+	_check(studio.get_open_documents().size() == 3, "each new prefab gets its own open tab")
+	editor2._on_prefab_entry_pressed("maison_ui")
+	await process_frame
+	_check(studio.get_active_document_id() == prefab_doc_id, "clicking a saved prefab in the list opens its tab")
+	studio.close_document(second_doc_id)
+	await process_frame
+	_check(studio.get_open_documents().size() == 2, "closing a clean prefab tab removes it")
+	var loaded_second := studio.open_prefab_document("deuxieme")
+	await process_frame
+	var third_editor: PrefabEditor = studio.get_active_prefab_editor()
+	var loaded_second_doc_id := str(loaded_second.get("doc_id", ""))
+	_check(bool(loaded_second.get("ok", false)) and loaded_second_doc_id != second_doc_id and loaded_second_doc_id != prefab_doc_id, "opening a closed prefab creates a new tab")
+	_check(third_editor.stage.block_count() == 1 and third_editor.stage.marker_count() == 1 and str(third_editor.stage.get_marker(1).get("tag", "")) == "anchor" and str(third_editor.stage.get_marker(1).get("text", "")) == "Entrée", "reopened prefab restores blocks and markers")
+	_check(int(third_editor.stage.get_voxel(Vector3i(2, 0, 2)).get("turns", -1)) == 1, "reopened prefab restores block orientation")
+	var draft_doc := studio.new_prefab_document("brouillon")
+	await process_frame
+	var draft_editor: PrefabEditor = studio.get_active_prefab_editor()
+	var draft_id := str(draft_doc["id"])
+	draft_editor.stage.set_voxel(Vector3i(1, 0, 1), 8, 0, false)
+	_check(draft_editor.is_dirty(), "editing a new prefab marks the tab dirty")
+	studio.close_document(draft_id)
+	_check(studio._confirm_root.visible and studio.get_open_documents().size() == 4, "closing a dirty prefab tab asks for confirmation")
+	studio._on_confirm_discard()
+	await process_frame
+	_check(not studio._confirm_root.visible and studio.get_open_documents().size() == 3, "discarding the confirmation closes the dirty tab")
+	studio._activate_doc("pack")
+	await process_frame
+	_check(studio.get_active_document_id() == "pack" and pack_editor.visible and not third_editor._ui_root.visible, "clicking the content tab switches back to the pack editor")
+	studio._activate_doc(loaded_second_doc_id)
+	await process_frame
+	_check(studio.get_active_document_id() == loaded_second_doc_id and third_editor._ui_root.visible and third_editor.fly_camera.current, "switching back to a prefab tab restores its editor and camera")
+	studio.close_studio()
+	await process_frame
+	_check(not studio.is_open() and closed_count[0] == 1 and not pack_editor.visible and not third_editor._active, "closing the studio deactivates documents and emits closed")
+	studio.open_studio()
+	await process_frame
+	_check(studio.is_open() and opened_count[0] == 2 and studio.get_active_document_id() == loaded_second_doc_id and studio.get_open_documents().size() == 3, "reopening the studio restores open tabs and the last active document")
+	studio.close_studio()
+	await process_frame
+	studio.queue_free()
+	await process_frame
+
 	# Final summary and cleanup.
 	_remove_dir_recursive("user://test_pack")
+	_remove_dir_recursive("user://test_prefabs")
+	_remove_dir_recursive("user://test_studio_ui")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_export.zip"))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_export_edited.zip"))
 	_remove_dir_recursive("user://exports")

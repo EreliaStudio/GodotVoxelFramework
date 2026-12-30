@@ -2,6 +2,64 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.5.0] — 2026-12-30
+
+Physics playground, FPS/TPS camera toggle and reusable in-game Voxel Studio.
+
+### Added
+
+- **Default shapes/voxels**: `wall` (thin 1×1×0.25 panel) and `muret` (0.75-high low wall with
+  cap) CSG shapes; starter pack grows to **9 shapes / 25 voxels** (v1.1.0) with `wall_stone`,
+  `muret_stone`, `wall_planks`, `muret_planks`, `stairs_stone`, `stairs_bricks`.
+  `VoxelContentPack.load_or_create` now replaces `user://pack` when the bundled starter pack
+  version is newer.
+- **Physics course** (`game/physics_course.gd`) east of the hall, built in the same batch as the
+  predefined room: obstacle rows (0.5 slab curb → 0.75 stone muret → 1-block planks step →
+  2-high stone wall with 2-wide doorway), a 4-block platform reached by 2-wide stone stairs or a
+  2-wide stone slope ramp, stone/wood muret guard rails, an open drop lane, and a 3-high
+  thin-wall enclosure with brick/ore corner pillars, doorway lintels and an S-path partition.
+- **FPS / TPS toggle** (`V`): third-person `SpringArm3D` camera with sphere probe/wall pull-in,
+  mouse-wheel zoom, procedural player avatar visible only in TPS, constant-reach aiming; HUD
+  shows grounded/air state, speed and FPS/TPS mode; player jump also accepts `ui_accept`.
+- **Reusable in-game Voxel Studio** in the addon (`addons/voxel_framework/runtime/studio/`,
+  `runtime/prefab/`): future games instantiate `VoxelStudio`, call `setup(pack, snapshot)` and
+  wire its single open call `open_studio()` to a key/menu (signals `opened`, `closed`,
+  `pack_saved`, `prefab_saved`). Everything else is provided out of the box:
+  - **dedicated HUD with an open-files bar**: tabs for the content pack (`Contenu · <pack>`) and
+    any number of prefab documents (`Prefab · <nom>`, `●` dirty marker, `×` close button with
+    save/discard/cancel confirmation), **+ Prefab** button, **Fermer (Échap)**; each document
+    keeps its own state; closing/reopening restores open tabs and the last active document;
+  - **content document**: embedded `VoxelCreator` (Forme, Voxel, Partie, Modèle, Animation pages,
+    validation, pack save) with dirty tab marker; saving updates all open prefab documents and
+    emits `pack_saved` for the host to reload its world;
+  - **prefab documents** (`PrefabEditor`, one per tab): empty stage with only a **1×1 grid at
+    y=0** (48×48 cells, batched `MultiMesh` rendering, DDA + grid raycast), creative fly camera
+    (ZQSD/WASD, Space/Shift, Ctrl/Alt), UI cursor (`Tab`), creative inventory (`E`) with atlas
+    icons and a 9-slot shortcut bar (`1`–`9`, mouse wheel), ghost preview, left-click break,
+    right-click place, `R` rotation (0/90/180/270°), `T` vertical inversion, **tagged markers**
+    (`M` mode: tag + hidden text note, suggestion chips `anchor`/`connection`/`spawnA`/`ChestA`,
+    colored editor gizmos + billboard labels, marker list, edit/delete dialog), **Vider** and
+    **Enregistrer** (`Ctrl+S`);
+  - **prefab files**: data-only JSON under `user://prefabs/<id>.json` (`PrefabStore`) with
+    sorted oriented blocks and markers (tag, hidden text, position); prefab list opens saved
+    prefabs into tabs; validation and roundtrip;
+  - **isolation**: the studio renders its prefab stages in an offset world with render layer 2
+    and its own sun, masks host lights while open, manages mouse capture/cameras and restores
+    the previous camera and light masks on close — games only pause/resume their own player via
+    `opened`/`closed`;
+  - no console: prefabs are edited and saved purely through the studio UI.
+- **Demo game** (`game/main.gd`): wires the studio with a single open call (pause menu button,
+  F7 = content pack, F8 = new prefab document), pauses/resumes the player through
+  `opened`/`closed`, reloads the world on `pack_saved`; 10-slot hotbar palette
+  walls/murets/stairs/ramps/slabs, HUD physics readout, updated hints. The earlier experimental
+  console and standalone prefab creator were removed in favour of the unified studio.
+- **Docs & screenshots**: `docs/STUDIO.md` (integration guide, API, prefab JSON format),
+  updated README/ARCHITECTURE/CONTENT_PACK, screenshots for the physics course, TPS view,
+  studio prefab document, creative inventory, marker dialog and content document.
+- **Tests**: 208 headless assertions (`tests/tests.gd`), 23 physics/camera assertions
+  (`tests/walk_test.gd`) and 46 Voxel Studio integration assertions (`tests/studio_test.gd`,
+  part of `scripts/test.sh`).
+
 ## [0.4.0] — 2026-12-30
 
 First milestone of the clean repository: generic content core, in-game creator and simple

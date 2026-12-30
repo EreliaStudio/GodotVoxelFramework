@@ -6,15 +6,15 @@ const PlayerScript = preload("res://game/player.gd")
 const ThemeBuilder = preload("res://addons/voxel_framework/runtime/theme.gd")
 const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
 
-const HOTBAR_REGISTRY_IDS := [3, 1, 7, 8, 12, 11, 15, 17, 13]
-const HOTBAR_SHORT_NAMES := {3: "Herbe", 1: "Pierre", 7: "Planches", 8: "Briques", 12: "Dalle bois", 11: "Dalle pierre", 15: "Escalier", 17: "Pente", 13: "Poteau"}
+const HOTBAR_REGISTRY_IDS := [8, 20, 21, 22, 23, 24, 15, 18, 17, 11]
+const HOTBAR_SHORT_NAMES := {8: "Brique", 20: "Mur pierre", 21: "Muret pierre", 22: "Mur bois", 23: "Muret bois", 24: "Escalier pierre", 15: "Escalier bois", 18: "Pente pierre", 17: "Pente bois", 11: "Dalle pierre"}
 const INTERACTION_DISTANCE := 6.5
 
 var pack: VoxelContentPack
 var snapshot: Dictionary = {}
 var world: VoxelWorld
 var player: CharacterBody3D
-var creator: VoxelCreator
+var studio: VoxelStudio
 var showcase_root: Node3D
 var showcase_mesh_cache: Dictionary = {}
 
@@ -66,6 +66,13 @@ func _ready() -> void:
 
 	_build_ui()
 	_build_hotbar()
+	studio = VoxelStudio.new()
+	studio.name = "VoxelStudio"
+	add_child(studio)
+	studio.setup(pack, snapshot)
+	studio.pack_saved.connect(_on_pack_saved)
+	studio.opened.connect(_on_studio_opened)
+	studio.closed.connect(_on_studio_closed)
 	_enter_playing()
 	_show_toast("Chargement du monde…")
 
@@ -124,7 +131,7 @@ func _build_ui() -> void:
 	title_box.add_child(Ui.title("GODOT VOXEL FRAMEWORK"))
 	title_box.add_child(Ui.muted("Shapes · Voxels · Parties · Modèles · Animations"))
 	title_box.add_child(Ui.divider())
-	var hints := Ui.label("F7  Ouvrir le créateur de contenu · Échap  Menu pause\n1–9  Choisir un voxel · R  Tourner · F  Renverser\nClic gauche  Casser · Clic droit  Poser", "BodyLabel")
+	var hints := Ui.label("F7  Voxel Studio (contenu + prefabs) · F8  Nouveau prefab · Échap  Pause\nV  Vue FPS / TPS · 1–0  Voxel · R  Tourner · F  Renverser\nClic gauche  Casser · Clic droit  Poser", "BodyLabel")
 	hints.add_theme_font_size_override("font_size", 12)
 	title_box.add_child(hints)
 	_stats_label = Ui.muted("")
@@ -197,9 +204,9 @@ func _build_ui() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_pause_menu.add_child(center)
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(430, 0)
+	panel.custom_minimum_size = Vector2(500, 0)
 	center.add_child(panel)
-	var box := Ui.vbox(12)
+	var box := Ui.vbox(9)
 	panel.add_child(box)
 	box.add_child(Ui.title("PAUSE"))
 	box.add_child(Ui.muted("Godot Voxel Framework · jeu de démonstration"))
@@ -207,23 +214,21 @@ func _build_ui() -> void:
 	var resume_btn := Ui.button("Reprendre", true)
 	resume_btn.pressed.connect(_resume)
 	box.add_child(resume_btn)
-	var creator_btn := Ui.button("Ouvrir le créateur de contenu  (F7)")
-	creator_btn.pressed.connect(_open_creator)
-	box.add_child(creator_btn)
+	var studio_btn := Ui.button("Ouvrir le Voxel Studio  (F7)")
+	studio_btn.tooltip_text = "Éditeur intégré : contenu (formes, voxels, parties, modèles, animations) et prefabs (blocs + marqueurs)"
+	studio_btn.pressed.connect(_open_studio)
+	box.add_child(studio_btn)
+	var prefab_btn := Ui.button("Nouveau prefab dans le studio  (F8)")
+	prefab_btn.pressed.connect(_open_new_prefab_in_studio)
+	box.add_child(prefab_btn)
 	var quit_btn := Ui.button("Quitter", false, true)
 	quit_btn.pressed.connect(func(): get_tree().quit())
 	box.add_child(quit_btn)
 	box.add_child(Ui.divider())
-	var help := Ui.muted("Le créateur modifie le pack de données dans user://pack (copie de démarrage du pack livré). Enregistrer recharge le monde, les voxels et les modèles.\nEn jeu : R tourne le voxel à poser, F le renverse verticalement (escaliers, pentes, dalles).")
+	var help := Ui.muted("F7 ouvre le Voxel Studio : barre de fichiers ouverts en haut (Contenu + onglets Prefab), HUD dédié pour créer formes, voxels, parties, modèles, animations et prefabs (grille 1×1 à y=0, vol créatif, inventaire, blocs orientables R/T, marqueurs taggés à texte caché).\nPrefabs enregistrés en JSON data-only dans user://prefabs (marqueurs compris).\nEn jeu : V bascule la vue FPS / TPS, R tourne le voxel à poser, F le renverse verticalement (escaliers, pentes, dalles).")
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	help.add_theme_font_size_override("font_size", 12)
 	box.add_child(help)
-
-	# Creator overlay (added last, on top).
-	creator = VoxelCreator.new()
-	creator.name = "VoxelCreator"
-	layer.add_child(creator)
-	creator.pack_saved.connect(_on_pack_saved)
-	creator.closed.connect(_on_creator_closed)
 
 
 func _enter_playing() -> void:
@@ -232,15 +237,14 @@ func _enter_playing() -> void:
 		_pause_menu.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if player != null:
+		if player.camera != null:
+			player.camera.current = true
 		player.set_playing(_spawn_ready)
 		if player.has_method("apply_look"):
 			player.apply_look()
 
 
 func _resume() -> void:
-	if creator != null and creator.visible:
-		creator.close_creator()
-		return
 	_enter_playing()
 
 
@@ -251,17 +255,40 @@ func _open_pause() -> void:
 	player.set_playing(false)
 
 
-func _open_creator() -> void:
-	_state = "creator"
-	_pause_menu.visible = false
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	player.set_playing(false)
-	creator.open_creator(pack)
+func _open_studio() -> void:
+	if studio == null:
+		return
+	studio.open_studio()
 
 
-func _on_creator_closed() -> void:
+func _open_new_prefab_in_studio() -> void:
+	if studio == null:
+		return
+	studio.new_prefab_document("")
+
+
+func _on_studio_opened() -> void:
+	_state = "studio"
+	if _pause_menu != null:
+		_pause_menu.visible = false
+	if _hud != null:
+		_hud.visible = false
+	if player != null:
+		player.set_playing(false)
+
+
+func _on_studio_closed() -> void:
+	_state = "playing"
+	if _hud != null:
+		_hud.visible = true
+	if _pause_menu != null:
+		_pause_menu.visible = false
+	if player != null:
+		player.visible = true
+		if player.camera != null:
+			player.camera.current = true
 	_enter_playing()
-	_show_toast("Retour au jeu")
+	_show_toast("Retour au jeu · F7 : Voxel Studio · F8 : nouveau prefab")
 
 
 func _on_pack_saved(p_pack: VoxelContentPack) -> void:
@@ -269,6 +296,8 @@ func _on_pack_saved(p_pack: VoxelContentPack) -> void:
 	snapshot = pack.build_snapshot(true)
 	world.set_registry(snapshot["registry"])
 	world.reload_content()
+	if studio != null:
+		studio.on_pack_reloaded(pack, snapshot)
 	showcase_mesh_cache.clear()
 	_spawn_showcase()
 	_build_hotbar()
@@ -333,6 +362,10 @@ func _build_hotbar() -> void:
 	_update_place_hint()
 
 
+func _hotbar_key_label(index: int) -> String:
+	return "0" if index == 9 else str(index + 1)
+
+
 func _refresh_hotbar() -> void:
 	Ui.clear(_hotbar)
 	for i in _hotbar_entries.size():
@@ -340,7 +373,7 @@ func _refresh_hotbar() -> void:
 		var panel := PanelContainer.new()
 		panel.theme_type_variation = "InspectorPanel" if i == _selected_slot else "CalloutPanel"
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		panel.custom_minimum_size = Vector2(122, 0)
+		panel.custom_minimum_size = Vector2(112, 0)
 		var box := Ui.vbox(2)
 		panel.add_child(box)
 		var top := Ui.hbox(5)
@@ -349,12 +382,12 @@ func _refresh_hotbar() -> void:
 		swatch.custom_minimum_size = Vector2(12, 12)
 		swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		top.add_child(swatch)
-		var text := Ui.label("%d · %s" % [i + 1, entry["name"]], "CalloutLabel" if i == _selected_slot else "BodyLabel")
-		text.add_theme_font_size_override("font_size", 12)
+		var text := Ui.label("%s · %s" % [_hotbar_key_label(i), entry["name"]], "CalloutLabel" if i == _selected_slot else "BodyLabel")
+		text.add_theme_font_size_override("font_size", 11)
 		text.add_theme_color_override("font_color", Color("#EAF6FF") if i == _selected_slot else Color("#BBCDE4"))
 		text.clip_text = true
 		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		text.custom_minimum_size.x = 88
+		text.custom_minimum_size.x = 80
 		top.add_child(text)
 		box.add_child(top)
 		_hotbar.add_child(panel)
@@ -364,7 +397,7 @@ func _update_place_hint() -> void:
 	if _hotbar_hint == null:
 		return
 	var angles := ["0°", "90°", "180°", "270°"]
-	_hotbar_hint.text = "Clic gauche : casser · Clic droit : poser · 1–9 : voxel · R : tourner · F : renverser · F7 : créateur\nPlacement : rotation %s · %s" % [angles[_place_turns], "renversé verticalement" if _place_flip else "sens normal"]
+	_hotbar_hint.text = "Clic gauche : casser · Clic droit : poser · 1–0 : voxel · R : tourner · F : renverser · V : vue FPS/TPS · F7 : créateur\nPlacement : rotation %s · %s" % [angles[_place_turns], "renversé verticalement" if _place_flip else "sens normal"]
 
 
 func _selected_voxel_id() -> int:
@@ -399,14 +432,15 @@ func _process(delta: float) -> void:
 			for voxel_key in pack.voxel_defs:
 				name_to_id[str(voxel_key)] = int(pack.voxel_defs[voxel_key].get("registry_id", 0))
 			var applied := PredefinedRoom.build(world, name_to_id)
+			var course_edits := PhysicsCourse.build(world, name_to_id)
 			_structure_built = true
-			print("[room] built predefined room: %d voxel edits applied" % applied)
+			print("[room] built predefined room: %d voxel edits applied · physics course: %d edits" % [applied, course_edits])
 		if _structure_built:
 			player.teleport(PredefinedRoom.SPAWN_POSITION)
 			_spawn_ready = true
 			if _state == "playing":
 				player.set_playing(true)
-			_show_toast("Salle prédéfinie prête · F7 pour ouvrir le créateur")
+			_show_toast("Salle et parcours physique prêts · V pour la vue TPS · F7 pour le créateur")
 
 	_stats_timer -= delta
 	if _stats_timer <= 0.0:
@@ -419,15 +453,19 @@ func _update_stats() -> void:
 		return
 	var stats: Dictionary = world.get_stats()
 	var p: Vector3 = player.global_position if player != null else Vector3.ZERO
+	var physics_state := "Génération…"
+	if _spawn_ready and player != null:
+		var h_speed := Vector2(player.velocity.x, player.velocity.z).length()
+		physics_state = "%s · %.1f m/s · %s" % ["Au sol" if player.is_on_floor() else "En l'air", h_speed, "TPS" if player.is_third_person() else "FPS"]
 	_stats_label.text = "Chunks %d · Triangles %d · FPS %d\nPosition %.1f, %.1f, %.1f · %s" % [
 		int(stats.get("loaded_chunks", 0)), int(stats.get("loaded_triangles", 0)), int(Engine.get_frames_per_second()),
-		p.x, p.y, p.z, "Prêt" if _spawn_ready else "Génération…"]
+		p.x, p.y, p.z, physics_state]
 
 
 func _handle_voxel_click(place: bool) -> void:
 	if not _spawn_ready or player == null or player.camera == null:
 		return
-	var origin: Vector3 = player.camera.global_position
+	var origin: Vector3 = player.get_eye_position()
 	var direction: Vector3 = -player.camera.global_transform.basis.z
 	var hit: Dictionary = world.raycast_voxel(origin, direction, INTERACTION_DISTANCE)
 	if not bool(hit.get("hit", false)):
@@ -448,31 +486,38 @@ func _handle_voxel_click(place: bool) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _state == "studio":
+		return
 	if event is InputEventKey:
 		var key := event as InputEventKey
 		if not key.pressed or key.echo:
 			return
 		match key.physical_keycode:
 			KEY_F7:
-				if creator.visible:
-					creator.close_creator()
-				else:
-					_open_creator()
+				if _state == "playing" or _state == "menu":
+					_open_studio()
+				get_viewport().set_input_as_handled()
+			KEY_F8:
+				if _state == "playing" or _state == "menu":
+					_open_new_prefab_in_studio()
 				get_viewport().set_input_as_handled()
 			KEY_ESCAPE:
-				if creator.visible:
-					creator.close_creator()
-				elif _state == "menu":
+				if _state == "menu":
 					_resume()
 				elif _state == "playing":
 					_open_pause()
 				get_viewport().set_input_as_handled()
-			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9:
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0:
 				if _state == "playing":
-					var index := int(key.physical_keycode - KEY_1)
-					if index < _hotbar_entries.size():
+					var index := int(key.physical_keycode - KEY_1) if key.physical_keycode != KEY_0 else 9
+					if index >= 0 and index < _hotbar_entries.size():
 						_selected_slot = index
 						_refresh_hotbar()
+					get_viewport().set_input_as_handled()
+			KEY_V:
+				if _state == "playing":
+					var third_person: bool = player.toggle_view()
+					_show_toast("Vue troisième personne (TPS) · V pour revenir en FPS" if third_person else "Vue première personne (FPS) · V pour passer en TPS")
 					get_viewport().set_input_as_handled()
 			KEY_R:
 				if _state == "playing":

@@ -2,7 +2,10 @@
 
 A content pack is a directory of **data only**: JSON definitions and PNG textures. It never
 contains scripts or executable content. At runtime the game copies `res://starter_pack/` to
-`user://pack/` on first launch; the in-game creator edits that copy.
+`user://pack/` on first launch; the in-game creator edits that copy. When the bundled starter
+pack has a newer `version` than the working copy, `VoxelContentPack.load_or_create()` replaces
+`user://pack/` with the new starter pack (v1.1.0 adds `wall`/`muret` shapes, six voxels and an
+updated atlas); same-version edits are kept.
 
 ```text
 pack/
@@ -23,7 +26,7 @@ pack/
   "format": 1,
   "id": "starter",
   "name": "Starter Pack",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "...",
   "atlas": { "texture": "textures/atlas.png", "grid": [4, 4] }
 }
@@ -53,8 +56,13 @@ Unit-cube convex polygons with a declared slot list:
 - Positions are in `[0, 1]³`; polygons must be convex, coplanar and consistently wound.
 - Default shapes `slab` (half-height slab), `slope` (wedge rising toward +X) and `stairs`
   (two-step staircase along +X) use sparkle's fixture geometry and orientation convention.
+- CSG default shapes: `wall` (1×1×0.25 panel running along X, centered on Z), `muret` (0.75-high
+  low wall, 0.25 thick, with a 0.34-deep top cap), plus `post`, `window` and `bracket`.
 - At runtime a shape has 8 oriented mesh variants (4 horizontal turns × vertical flip), used
-  for voxel cells carrying orientation bits.
+  for voxel cells carrying orientation bits. For `wall`/`muret`, `turns=0` runs along X and
+  `turns=1` runs along Z, so they form continuous walls when placed side by side.
+- The prefab editor (Voxel Studio) saves block orientations as `turns` (0..3) and `flip` (bool) using the same
+  convention (`orientation = turns | (flip ? 4 : 0)`).
 
 ## Voxel
 
