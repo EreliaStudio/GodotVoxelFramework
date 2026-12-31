@@ -1180,6 +1180,7 @@ namespace vx
 		godot::ClassDB::bind_method(godot::D_METHOD("extrude_face", "index", "depth"), &VoxelShape::extrude_face);
 		godot::ClassDB::bind_method(godot::D_METHOD("extrude_profile", "face_index", "profile", "depth"), &VoxelShape::extrude_profile);
 		godot::ClassDB::bind_method(godot::D_METHOD("push_pull_profile", "profile", "normal", "depth", "slot"), &VoxelShape::push_pull_profile);
+		godot::ClassDB::bind_method(godot::D_METHOD("push_pull_profile_with_holes", "profile", "holes", "normal", "depth", "slot"), &VoxelShape::push_pull_profile_with_holes);
 		godot::ClassDB::bind_method(godot::D_METHOD("add_box", "minimum", "maximum"), &VoxelShape::add_box);
 		godot::ClassDB::bind_method(godot::D_METHOD("subtract_box", "minimum", "maximum"), &VoxelShape::subtract_box);
 		godot::ClassDB::bind_method(godot::D_METHOD("is_full_cube"), &VoxelShape::is_full_cube);
@@ -2041,6 +2042,11 @@ namespace vx
 
 	godot::String VoxelShape::push_pull_profile(const godot::PackedVector3Array &profile, const godot::Vector3 &normal, float depth, const godot::String &slot)
 	{
+		return push_pull_profile_with_holes(profile, godot::Array(), normal, depth, slot);
+	}
+
+	godot::String VoxelShape::push_pull_profile_with_holes(const godot::PackedVector3Array &profile, const godot::Array &holes, const godot::Vector3 &normal, float depth, const godot::String &slot)
+	{
 		if (profile.size() < 3)
 		{
 			return godot::String("Un polygone exige au moins 3 points.");
@@ -2074,6 +2080,75 @@ namespace vx
 			}
 			points.push_back(p);
 		}
+		std::vector<std::vector<Vector3>> hole_points;
+		if (holes.size() > 8)
+		{
+			return godot::String("Trop de trous (8 maximum).");
+		}
+		for (int64_t hi = 0; hi < holes.size(); ++hi)
+		{
+			std::vector<Vector3> hp;
+			const godot::Variant hole_value = holes[hi];
+			if (hole_value.get_type() == godot::Variant::PACKED_VECTOR3_ARRAY)
+			{
+				const godot::PackedVector3Array packed = hole_value;
+				hp.reserve(static_cast<std::size_t>(packed.size()));
+				for (int64_t k = 0; k < packed.size(); ++k)
+				{
+					hp.push_back(packed[k]);
+				}
+			}
+			else if (hole_value.get_type() == godot::Variant::ARRAY)
+			{
+				const godot::Array arr = hole_value;
+				hp.reserve(static_cast<std::size_t>(arr.size()));
+				for (int64_t k = 0; k < arr.size(); ++k)
+				{
+					const godot::Variant entry = arr[k];
+					if (entry.get_type() == godot::Variant::VECTOR3)
+					{
+						hp.push_back(Vector3(entry));
+					}
+					else if (entry.get_type() == godot::Variant::ARRAY)
+					{
+						const godot::Array coords = entry;
+						if (coords.size() < 3)
+						{
+							return godot::String("Trou invalide.");
+						}
+						hp.push_back(Vector3(static_cast<float>(coords[0]), static_cast<float>(coords[1]), static_cast<float>(coords[2])));
+					}
+					else
+					{
+						return godot::String("Trou invalide.");
+					}
+				}
+			}
+			else
+			{
+				return godot::String("Trou invalide.");
+			}
+			if (hp.size() < 3 || hp.size() > 64)
+			{
+				return godot::String("Trou invalide (3 à 64 points attendus).");
+			}
+			for (const Vector3 &p : hp)
+			{
+				if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+				{
+					return godot::String("Point de trou non fini.");
+				}
+				if (std::abs((p - origin).dot(unit_normal)) > 2.0e-3f)
+				{
+					return godot::String("Le trou doit être coplanaire au profil.");
+				}
+			}
+			hole_points.push_back(std::move(hp));
+		}
+		if (!hole_points.empty() && !csg_face_with_holes_is_valid(points, hole_points, unit_normal))
+		{
+			return godot::String("Trou invalide (intersection, sommet hors contour ou géométrie dégénérée).");
+		}
 		std::string slot_name = std::string(slot.utf8().get_data());
 		if (slot_name.empty())
 		{
@@ -2090,10 +2165,23 @@ namespace vx
 				slot_name = "top";
 			}
 		}
-		const std::vector<CsgPolygon> cutter = csg_make_profile_prism(points, unit_normal, depth, slot_name);
+		std::vector<CsgPolygon> cutter = csg_make_profile_prism(points, unit_normal, depth, slot_name);
 		if (cutter.empty())
 		{
 			return godot::String("Profil invalide (polygone simple non dégénéré attendu).");
+		}
+		for (const std::vector<Vector3> &hp : hole_points)
+		{
+			const std::vector<CsgPolygon> hole_cutter = csg_make_profile_prism(hp, unit_normal, depth, slot_name);
+			if (hole_cutter.empty())
+			{
+				return godot::String("Trou invalide.");
+			}
+			cutter = csg_subtract(cutter, hole_cutter);
+			if (cutter.empty())
+			{
+				return godot::String("Trou invalide.");
+			}
 		}
 		const std::vector<CsgPolygon> current = _csg_polygons();
 		const std::vector<CsgPolygon> result = depth > 0.0f ? csg_union(current, cutter) : csg_subtract(current, cutter);

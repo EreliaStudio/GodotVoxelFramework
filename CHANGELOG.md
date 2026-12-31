@@ -2,6 +2,35 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.35.0] — 2026-12-31
+
+Hole-aware Pousser/Tirer: pushing a face with holes no longer needs a guard.
+
+### Changed
+
+- **`VoxelShape.push_pull_profile_with_holes(profile, holes, normal, depth, slot)`** (bound
+  to GDScript): validates the outer profile and each hole loop (coplanar, simple, inside
+  outer, non-intersecting), builds the ring prism as `outer prism - hole prisms`, then
+  unions/subtracts it with the shape; coplanar merge restores top/bottom hole faces. A
+  negative push on a tube top ring by `-0.2` lowers the ring (y=1 → 0.8), preserves the
+  opening and volume drops 0.84 → 0.672 (10 faces, top hole face kept); positive depth on a
+  free profile (y=0.5, +0.2) extrudes a closed ring prism (10 faces, volume 0.168).
+- **Pousser/Tirer on hole faces** now works instead of showing the 0.34.0 guard: workspace
+  stores `_push_holes` from the picked face, draws outer + hole outlines in the push preview,
+  and passes hole loops as a 5th `holes` argument to `build_candidate`/`commit_profile`
+  (optional/default `[]` on Collision/Partie hosts). Shape page previews/commits via
+  `push_pull_profile_with_holes`; `extrude_face`/`extrude_profile` legacy direct extrusion
+  on a hole face remains rejected with an explicit message.
+- Removed the temporary "face à trou : dessinez un profil avec le Crayon" guard; Crayon
+  profiling remains available and unchanged.
+- Tests: `tests/tests.gd` +2 net checks (**303 contract assertions; full suite 1007
+  assertions**) replacing the guard check with workspace push start/candidate preview on a
+  hole face, hole-preserving lowered tube commit (volume/y/hole checks) and ring-prism
+  kernel extrusion.
+- Docs updated (README, ARCHITECTURE, STUDIO, VOXELS_AND_MODELS, CONTENT_PACK,
+  VOXEL_VERTICAL_SLICE, MINI_MINECRAFT, MINI_MINECRAFT_SCREENS, addon README); version
+  0.35.0.
+
 ## [0.34.0] — 2026-12-31
 
 Faces with holes: the tube top/bottom rings become single hole faces with hole-loop UV editing.

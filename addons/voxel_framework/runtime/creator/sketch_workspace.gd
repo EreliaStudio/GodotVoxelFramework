@@ -86,6 +86,7 @@ var _last_click_msec := 0
 var _last_click_screen := Vector2.ZERO
 var _push_active := false
 var _push_profile: Array[Vector3] = []
+var _push_holes: Array = []
 var _push_normal := Vector3.UP
 var _push_origin := Vector3.ZERO
 var _push_face := -1
@@ -684,6 +685,7 @@ func _clear_pencil_state() -> void:
 func _clear_push_state() -> void:
 	_push_active = false
 	_push_profile.clear()
+	_push_holes.clear()
 	_push_normal = Vector3.UP
 	_push_origin = Vector3.ZERO
 	_push_face = -1
@@ -899,9 +901,6 @@ func _start_push_on_face(face_index: int, screen_position: Vector2) -> void:
 	var positions: PackedVector3Array = face.get("positions", PackedVector3Array())
 	if positions.size() < 3:
 		return
-	if not (face.get("holes", []) as Array).is_empty():
-		_set_status_hint("Pousser/Tirer — face à trou : dessinez un profil avec le Crayon.")
-		return
 	_clear_push_state()
 	_tool = "pushpull"
 	_push_active = true
@@ -909,6 +908,11 @@ func _start_push_on_face(face_index: int, screen_position: Vector2) -> void:
 	_push_profile.clear()
 	for point in positions:
 		_push_profile.append(point)
+	for hole_variant in face.get("holes", []):
+		if hole_variant is Dictionary:
+			var hole_positions = (hole_variant as Dictionary).get("positions", PackedVector3Array())
+			if hole_positions is PackedVector3Array and (hole_positions as PackedVector3Array).size() >= 3:
+				_push_holes.append((hole_positions as PackedVector3Array).duplicate())
 	var face_normal: Vector3 = face.get("normal", Vector3.UP)
 	_push_normal = face_normal.normalized()
 	_push_origin = face.get("centroid", _centroid(_push_profile))
@@ -1022,7 +1026,7 @@ func _set_push_depth(depth: float, update_spin: bool) -> void:
 		rebuild_overlay()
 		refresh_ui()
 		return
-	var candidate = _build_candidate.call(_push_profile, _push_normal, depth, _push_slot)
+	var candidate = _build_candidate.call(_push_profile, _push_normal, depth, _push_slot, _push_holes)
 	var ok := candidate is Dictionary and bool((candidate as Dictionary).get("ok", false))
 	if not ok:
 		_push_valid = false
@@ -1107,7 +1111,7 @@ func _commit_push() -> void:
 		return
 	if _commit_profile.is_null():
 		return
-	var error = _commit_profile.call(_push_profile, _push_normal, _push_depth, _push_slot)
+	var error = _commit_profile.call(_push_profile, _push_normal, _push_depth, _push_slot, _push_holes)
 	if error is String and str(error) != "":
 		return
 	_clear_push_state()
@@ -1136,6 +1140,9 @@ func rebuild_overlay() -> void:
 		var normal := _push_normal.normalized()
 		var outline_color := Color(1.0, 0.55, 0.2, 0.95) if _push_depth >= 0.0 else Color(1.0, 0.35, 0.35, 0.95)
 		_add_polygon_outline(_overlay_node, _push_profile, normal, outline_color)
+		for hole_variant in _push_holes:
+			if hole_variant is PackedVector3Array:
+				_add_polygon_outline(_overlay_node, hole_variant, normal, outline_color)
 		if absf(_push_depth) > 0.005:
 			var tip := _push_origin + normal * _push_depth
 			var line_color := Color(0.35, 0.95, 0.6, 0.95) if _push_depth > 0.0 else Color(1.0, 0.4, 0.35, 0.95)

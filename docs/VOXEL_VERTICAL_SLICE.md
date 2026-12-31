@@ -104,7 +104,8 @@ a post-CSG coplanar merge turns the ring pieces into single faces with `holes` (
 hole loops, continuous UVs), stores inner walls as inner-shell faces (emitted by the chunk
 mesher unless the hole is fully enclosed), and validates/triangulates holes with shared
 hole-bridging helpers for preview, CSG, mesher and collision copy. Hole faces are editable
-as one face in the inspector/UV editor (outer + hole vertices).
+as one face in the inspector/UV editor (outer + hole vertices) and Pousser/Tirer handles
+their holes through `push_pull_profile_with_holes` (ring prism, opening preserved).
 
 ### 1.3 Collision shape (`collision_shapes/<id>.json`)
 

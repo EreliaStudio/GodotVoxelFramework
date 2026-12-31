@@ -130,8 +130,11 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   edit outer and hole UVs alike, and the info line reports `8 sommets · 1 trou · 8 triangles
   · aire 0.8400`. Clicking the ring selects the hole face; clicking inside the opening does
   not. Visible inner walls can be clicked through the opening; vertex labels/dots are
-  depth-tested so hidden inner faces do not bleed through outer walls; Pousser/Tirer on a
-  hole face is blocked with a hint so the opening is not filled.
+  depth-tested so hidden inner faces do not bleed through outer walls. **Pousser/Tirer works
+  on a hole face too**: the push profile carries its hole loops; pushing the tube top ring
+  inward by `-0.2` keeps the opening and lowers the ring to `y = 0.8` (volume 0.84 → 0.672,
+  still 10 faces with the top hole face), and positive depth extruding inside the unit cube
+  adds a closed ring prism with top/bottom hole faces.
 - **Forme**: shared workspace constrained to the unit cube, contextual face inspector +
   numbered 3D face points + 2D UV editor (including faces with holes for tube rings), general
   shape info (clickable face list), slot picker for y=0 profiles, clear via the document

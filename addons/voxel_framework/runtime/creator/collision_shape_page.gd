@@ -241,7 +241,7 @@ func _set_message(text: String, is_error: bool = false) -> void:
 	_message_label.add_theme_color_override("font_color", Color("#F87171") if is_error else Color("#34D399"))
 
 
-func _workspace_build_candidate(profile: Array[Vector3], normal: Vector3, signed_depth: float, _slot: String) -> Dictionary:
+func _workspace_build_candidate(profile: Array[Vector3], normal: Vector3, signed_depth: float, _slot: String, _holes: Array = []) -> Dictionary:
 	if _shape == null:
 		return {"ok": false, "error": "Aucune collision."}
 	var temp := VoxelCollisionShape.new()
@@ -255,7 +255,7 @@ func _workspace_build_candidate(profile: Array[Vector3], normal: Vector3, signed
 	return {"ok": true, "mesh": mesh, "material": _collision_material()}
 
 
-func _workspace_commit_profile(profile: Array[Vector3], normal: Vector3, signed_depth: float, _slot: String) -> String:
+func _workspace_commit_profile(profile: Array[Vector3], normal: Vector3, signed_depth: float, _slot: String, _holes: Array = []) -> String:
 	if _shape == null or _selected_id == "":
 		return "Aucune collision."
 	_push_undo()

@@ -264,12 +264,12 @@ func _set_message(text: String, is_error: bool = false) -> void:
 	_message_label.add_theme_color_override("font_color", Color("#F87171") if is_error else Color("#34D399"))
 
 
-func _workspace_build_candidate(profile: Array[Vector3], normal: Vector3, signed_depth: float, slot: String) -> Dictionary:
+func _workspace_build_candidate(profile: Array[Vector3], normal: Vector3, signed_depth: float, slot: String, holes: Array = []) -> Dictionary:
 	if _shape == null:
 		return {"ok": false, "error": "Aucune forme."}
 	var temp := VoxelShape.new()
 	temp.set_shape_data(_shape.get_shape_data())
-	var err: String = temp.push_pull_profile(PackedVector3Array(profile), normal, signed_depth, slot)
+	var err: String = temp.push_pull_profile_with_holes(PackedVector3Array(profile), holes, normal, signed_depth, slot)
 	if err != "":
 		return {"ok": false, "error": err}
 	var mesh: ArrayMesh = temp.build_preview_mesh()
@@ -278,11 +278,11 @@ func _workspace_build_candidate(profile: Array[Vector3], normal: Vector3, signed
 	return {"ok": true, "mesh": mesh, "material": _shape_material()}
 
 
-func _workspace_commit_profile(profile: Array[Vector3], normal: Vector3, signed_depth: float, slot: String) -> String:
+func _workspace_commit_profile(profile: Array[Vector3], normal: Vector3, signed_depth: float, slot: String, holes: Array = []) -> String:
 	if _shape == null or _selected_id == "":
 		return "Aucune forme."
 	_push_undo()
-	var err: String = _shape.push_pull_profile(PackedVector3Array(profile), normal, signed_depth, slot)
+	var err: String = _shape.push_pull_profile_with_holes(PackedVector3Array(profile), holes, normal, signed_depth, slot)
 	if err != "":
 		_undo_stack.pop_back()
 		_set_message(err, true)

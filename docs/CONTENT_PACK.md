@@ -112,7 +112,8 @@ Unit-cube simple planar polygons (convex or concave) with a declared slot list a
   coplanar pieces sharing plane/slot/name are merged back into maximal faces: a square tube
   top face is one face with 4 outer + 4 hole vertices (10 logical faces total: 2 hole faces,
   4 outer walls, 4 inner walls), triangulated with hole bridging (8 ring triangles). Faces
-  whose shared vertices carry conflicting UVs stay split. Copying a hole-face render shape
+  whose shared vertices carry conflicting UVs stay split. Pousser/Tirer on a hole face
+  creates/subtracts a matching ring prism (hole preserved). Copying a hole-face render shape
   to collision triangulates the holes so the opening stays empty.
 - The render shape holds **all** visual geometry of the cell, including non-solid geometry
   such as crossed flame quads, grass or vines (there is no `render_parts`).

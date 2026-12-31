@@ -72,7 +72,9 @@ preserve holes), while the hole walls remain separate inner-shell faces (vertice
 on a unit-cube boundary plane). Pushing a profile at depth `-1.0` on a full cube carves such
 a tube (square tube: 10 logical faces, 32 baked triangles). Hole faces are ear-clipped with
 hole bridging for preview/CSG/mesher/collision copy; inner walls and ring triangulation keep
-the opening empty. The chunk mesher emits inner walls whenever the hole is not fully
+the opening empty. Pousser/Tirer on a hole face uses `push_pull_profile_with_holes`: the
+ring region (outer minus holes) is extruded/carved as a ring prism, so pushing the top ring
+inward lowers the tube while preserving its hole. The chunk mesher emits inner walls whenever the hole is not fully
 enclosed by six full neighbours. The shared SketchUp-style workspace (**Crayon** +
 **Pousser/Tirer**, Undo/Redo, snap, shortcuts) draws free profiles on any visible face or on
 the y=0 ground plane and extrudes/carves them inside the unit cube (concave profiles are triangulated into convex

@@ -54,9 +54,10 @@ shortcuts) landed in 0.28.0, the contextual Forme face inspector landed in 0.29.
 icon-only modeling toolbar/document actions (`icons/*.svg`, tooltips) landed in 0.30.0 and
 the Forme selected-face 3D numbers + 2D 0–1 UV editor landed in 0.31.0, 0.32.0 added
 concave N-gon faces (shared ear-clipped triangulation for preview/CSG/meshing) and UV-edit
-undo, 0.33.0 added through-hole/tube validation with depth-tested inner-face labels, and 0.34.0
+undo, 0.33.0 added through-hole/tube validation with depth-tested inner-face labels, 0.34.0
 added merged faces with holes (tube top/bottom rings as one face with outer + hole loops,
-JSON/Undo/triangulation/collision-copy/mesher/UV-editor support) (see
+JSON/Undo/triangulation/collision-copy/mesher/UV-editor support), and 0.35.0 made
+Pousser/Tirer hole-aware (`push_pull_profile_with_holes` ring-prism extrusion/carving) (see
 `docs/VOXEL_VERTICAL_SLICE.md` in the repository root); the remaining analyses are
 proposals, not implemented features.
 

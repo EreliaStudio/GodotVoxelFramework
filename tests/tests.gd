@@ -197,6 +197,17 @@ func _run() -> void:
 	tube_undo_shape.set_shape_data(VoxelContentPack.shape_to_dict(tube_shape).duplicate(true))
 	var tube_undo_polygon: Dictionary = tube_undo_shape.get_polygon(tube_top_hole_face)
 	_check(tube_undo_shape.validate().is_empty() and (tube_undo_polygon.get("holes", []) as Array).size() == 1 and tube_undo_shape.get_face_triangles(tube_top_hole_face).size() == 24, "set_shape_data restores hole faces and their triangulation (Undo snapshot path)")
+	var ring_outer := PackedVector3Array([Vector3(0, 0.5, 0), Vector3(1, 0.5, 0), Vector3(1, 0.5, 1), Vector3(0, 0.5, 1)])
+	var ring_hole := PackedVector3Array([Vector3(0.3, 0.5, 0.3), Vector3(0.7, 0.5, 0.3), Vector3(0.7, 0.5, 0.7), Vector3(0.3, 0.5, 0.7)])
+	var ring_shape := VoxelShape.new()
+	ring_shape.set_slots(PackedStringArray(["top", "bottom", "side"]))
+	var ring_err: String = ring_shape.push_pull_profile_with_holes(ring_outer, [ring_hole], Vector3.UP, 0.2, "top")
+	var ring_top_hole := -1
+	for i in ring_shape.polygon_count():
+		var rp: Dictionary = ring_shape.get_polygon(i)
+		if ring_shape.face_normal(i).y > 0.9 and not (rp.get("holes", []) as Array).is_empty():
+			ring_top_hole = i
+	_check(ring_err == "" and ring_shape.validate().is_empty() and ring_shape.polygon_count() == 10 and ring_top_hole >= 0 and ring_shape.get_face_triangles(ring_top_hole).size() == 24 and absf(float(ring_shape.get_mesh_info().get("material_volume", 0.0)) - 0.168) < 0.005, "push_pull_profile_with_holes extrudes a closed ring prism (top/bottom hole faces, open center)")
 	_pack.shape_defs["tube_test"] = {"id": "tube_test", "name": "Tube test", "data": VoxelContentPack.shape_to_dict(tube_shape)}
 	_pack.voxel_defs["tube_test_voxel"] = {"id": "tube_test_voxel", "name": "Tube test voxel", "registry_id": 991, "render": {"shape": "tube_test"}, "material": "starter", "slots": {"top": {"tile": 5}, "bottom": {"tile": 9}, "side": {"tile": 2}}}
 	var tube_collision_data: Dictionary = _pack.render_polygons_as_collision_data("tube_test")
@@ -772,12 +783,30 @@ func _run() -> void:
 				if (child as Label3D).no_depth_test:
 					hole_labels_depth = false
 	_check(hole_labels == 8 and hole_labels_depth, "selected tube hole face shows 8 depth-tested vertex labels (outer 1-4, hole 5-8)")
+	var volume_before_hole_push := float(shape_page._shape.get_mesh_info().get("material_volume", 0.0))
 	shape_ws.set_tool("pushpull")
 	await process_frame
 	shape_ws.simulate_pointer_moved(tube_ring_screen)
 	shape_ws.simulate_click(tube_ring_screen)
 	await process_frame
-	_check(not shape_ws.is_push_active() and shape_ws._status_label.text.contains("face à trou"), "Pousser/Tirer on a hole face is blocked with a hint so the opening is not filled")
+	var hole_push_started: bool = shape_ws.is_push_active() and shape_ws._push_holes.size() == 1
+	shape_ws.set_push_depth(-0.2, true)
+	var hole_push_preview: bool = shape_ws.is_push_valid() and shape_ws.is_push_preview_shown()
+	shape_ws.commit_push()
+	await process_frame
+	var lowered_hole_face := -1
+	tube_front_inner = -1
+	for i in shape_page._faces.size():
+		var pushed_face: Dictionary = shape_page._faces[i]
+		var pushed_normal: Vector3 = pushed_face.get("normal", Vector3.UP)
+		var pushed_centroid: Vector3 = pushed_face.get("centroid", Vector3.ZERO)
+		if pushed_normal.y > 0.9 and not (pushed_face.get("holes", []) as Array).is_empty():
+			lowered_hole_face = i
+		if pushed_normal.x > 0.9 and pushed_centroid.x < 0.4:
+			tube_front_inner = i
+	var lowered_volume := float(shape_page._shape.get_mesh_info().get("material_volume", 0.0))
+	_check(hole_push_started and hole_push_preview, "Pousser/Tirer starts on a hole face with its hole loops and previews the hole-aware candidate")
+	_check(lowered_hole_face >= 0 and tube_front_inner >= 0 and absf(shape_page._faces[lowered_hole_face].get("centroid", Vector3.ZERO).y - 0.8) < 0.01 and absf(lowered_volume - (volume_before_hole_push - 0.168)) < 0.005 and shape_page._shape.validate().is_empty() and (shape_page._faces[lowered_hole_face].get("holes", []) as Array).size() == 1, "pushing the tube top hole face inward by -0.2 keeps the opening and lowers the ring to y=0.8")
 	shape_ws.set_tool("select")
 	await process_frame
 	var inner_screen: Vector2 = shape_page._preview.project(shape_page._faces[tube_front_inner].get("centroid", Vector3.ZERO))

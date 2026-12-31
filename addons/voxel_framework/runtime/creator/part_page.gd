@@ -925,7 +925,7 @@ func _make_temp_part(forms_arr: Array) -> VoxelModelPart:
 	return part
 
 
-func _workspace_build_candidate(profile: Array[Vector3], normal: Vector3, signed_depth: float, _slot: String) -> Dictionary:
+func _workspace_build_candidate(profile: Array[Vector3], normal: Vector3, signed_depth: float, _slot: String, _holes: Array = []) -> Dictionary:
 	var snapshot: Array = _forms().duplicate(true)
 	snapshot.append(_profile_form_for(signed_depth, profile, normal))
 	var temp_part := _make_temp_part(snapshot)
@@ -945,7 +945,7 @@ func _workspace_build_candidate(profile: Array[Vector3], normal: Vector3, signed
 	return {"ok": true, "mesh": mesh, "material": material, "extra_nodes": extra}
 
 
-func _workspace_commit_profile(profile: Array[Vector3], normal: Vector3, signed_depth: float, _slot: String) -> String:
+func _workspace_commit_profile(profile: Array[Vector3], normal: Vector3, signed_depth: float, _slot: String, _holes: Array = []) -> String:
 	if _selected_id == "" or not pack.part_defs.has(_selected_id):
 		return "Aucune partie."
 	if absf(signed_depth) < 0.02:
