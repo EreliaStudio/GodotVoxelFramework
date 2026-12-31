@@ -22041,8 +22041,8 @@
         0.0,
         0.5
       ],
-      "tag": "origin",
-      "text": "Origine du prefab (ancre de placement)"
+      "tag": "anchor",
+      "text": "Ancre de placement du prefab"
     }
   ],
   "name": "spawn_room"

@@ -243,10 +243,11 @@ through `opened`/`closed` (the studio handles mouse capture and cameras itself).
   position:[x,y,z]}]}`. Blocks are sorted by cell; validation checks format, name, block
   positions/ids/turns/duplicates, marker tags/text/positions/ids. Markers are never rendered by
   the game: they are metadata read by the game layer (spawns, anchors, connections, chests).
-  Tags `origin` / `anchor` are placement anchors: `PrefabRuntime` aligns the marker's
-  containing cell to the target cell (rotation applied; `origin` preferred over `anchor`);
+  The `anchor` tag is the placement anchor (first `anchor` marker if several):
+  `PrefabRuntime` aligns its containing cell to the target cell (rotation applied);
   `PrefabRuntime.build_prefab`/`apply_to_world`, `VoxelPrefabBuffer`,
   `MiniPrefabPlacementPass` and `MiniPrefabScatterPass` all resolve anchors automatically.
+  Other tags (including `origin`) are plain metadata.
 
 ## Threading
 

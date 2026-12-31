@@ -109,12 +109,12 @@ own `PrefabStage` and `PrefabFlyCamera` under the studio's isolated world root:
 - **Tagged ghost markers** — `M` toggles markers mode: right click creates a ghost marker on the
   aimed grid cell or block face (top face = standing surface); left click near a marker or a
   click in the right-hand marker list edits it. The dialog requires a tag, offers suggestion
-  chips (`origin`, `anchor`, `connection`, `spawnA`, `ChestA`), and stores a free **text note**
-  that is never shown to the player in game. In the editor markers are colored gizmos with
-  billboard tag/text labels. A marker tagged `origin` or `anchor` is the prefab's
-  **placement anchor**: its containing cell (`floor(position)`; e.g. grid marker
-  `[0.5, 0.0, 0.5]` -> cell `(0, 0, 0)`, top-face marker on block `(0, 0, 0)` at
-  `[0.5, 1.0, 0.5]` -> cell `(0, 1, 0)`) is what gets aligned to the target cell on insertion.
+  chips (`anchor`, `connection`, `spawnA`, `ChestA`), and stores a free **text note** that is
+  never shown to the player in game. In the editor markers are colored gizmos with billboard
+  tag/text labels. A marker tagged `anchor` is the prefab's **placement anchor**: its
+  containing cell (`floor(position)`; e.g. grid marker `[0.5, 0.0, 0.5]` -> cell
+  `(0, 0, 0)`, top-face marker on block `(0, 0, 0)` at `[0.5, 1.0, 0.5]` -> cell
+  `(0, 1, 0)`) is what gets aligned to the target cell on insertion.
 - **Prefab list** (left panel) — clicking a saved prefab emits `open_prefab_requested`; the
   studio loads it into a pristine tab or creates/activates its tab.
 - **Toolbar** — name field, dirty indicator (`● non enregistré` / `✓ enregistré`), **Vider**
@@ -139,7 +139,7 @@ Saved as `user://prefabs/<id>.json` (or `prefab_dir`); `id` is the sanitized low
   "markers": [
     {"id": 1, "tag": "spawnA", "text": "Spawn du joueur", "position": [0.5, 1.0, 0.5]},
     {"id": 2, "tag": "ChestA", "text": "Coffre de départ", "position": [2.5, 1.0, -2.5]},
-    {"id": 3, "tag": "origin", "text": "Ancre de placement", "position": [0.5, 0.0, 0.5]}
+    {"id": 3, "tag": "anchor", "text": "Ancre de placement", "position": [0.5, 0.0, 0.5]}
   ]
 }
 ```
@@ -150,10 +150,12 @@ Saved as `user://prefabs/<id>.json` (or `prefab_dir`); `id` is the sanitized low
 - `markers` keep their creation IDs; `position` is a prefab-space point (face centre / grid
   centre), `tag` is the lookup key used by the game layer and `text` is the hidden note.
   Markers are authoring metadata: the game layer reads them (spawns, anchors, connections,
-  chests, triggers…) and nothing renders them to the player. Tags `origin` and `anchor` have a
-  framework-level meaning: they drive prefab placement (priority `origin` then `anchor`; pass
-  an empty `anchor_tags` array to `PrefabRuntime.build_prefab`/`apply_to_world` or
-  `options.anchor_tags` to `VoxelPrefabBuffer`/`context.place_prefab` to disable).
+  chests, triggers…) and nothing renders them to the player. The `anchor` tag has a
+  framework-level meaning: it drives prefab placement (first `anchor` marker in the list if
+  there are several; pass an empty `anchor_tags` array to
+  `PrefabRuntime.build_prefab`/`apply_to_world` or `options.anchor_tags` to
+  `VoxelPrefabBuffer`/`context.place_prefab` to disable). Other tags, including `origin`, are
+  plain metadata and do not affect placement.
 
 ### Placing prefabs at runtime (`PrefabRuntime`)
 
@@ -170,8 +172,8 @@ var chest := PrefabRuntime.find_marker(placed.markers, "ChestA")   # {} if absen
 
 # Or build without applying (to batch several prefabs or inspect markers/cells):
 var built := PrefabRuntime.build_prefab(prefab_data, Vector3i(4, 8, -2), turns)
-# No origin/anchor marker: blocks start at (4, 8, -2) (legacy local-origin placement).
-# With an `origin` or `anchor` marker: the marker's containing cell lands on (4, 8, -2)
+# No anchor marker: blocks start at (4, 8, -2) (legacy local-origin placement).
+# With an `anchor` marker: the marker's containing cell lands on (4, 8, -2)
 # (rotation applied), so `built.origin` is shifted by -rotated(anchor_cell).
 ```
 
@@ -189,7 +191,7 @@ var built := PrefabRuntime.build_prefab(prefab_data, Vector3i(4, 8, -2), turns)
   return `{origin, target_origin, anchor_found, anchor_tag, anchor_cell,
   anchor_rotated_cell, anchor_marker}`. `MiniPrefabPlacementPass`'s `origin` and
   `MiniPrefabScatterPass`'s anchor cell are the **target cell** for this anchor; the example
-  prefabs (`spawn_room`, `physics_course`, `tree_oak`, `rock`) carry an `origin` marker at
+  prefabs (`spawn_room`, `physics_course`, `tree_oak`, `rock`) carry an `anchor` marker at
   cell `(0, 0, 0)` (JSON `[0.5, 0.0, 0.5]`).
 
 ## Implementation files

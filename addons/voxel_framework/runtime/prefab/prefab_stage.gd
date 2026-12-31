@@ -14,7 +14,6 @@ const MAX_Y := 48
 const RENDER_LAYER := 2
 const RAY_DISTANCE := 96.0
 const TAG_COLORS := {
-	"origin": Color("#A3E635"),
 	"anchor": Color("#38BDF8"),
 	"connection": Color("#FBBF24"),
 	"spawn": Color("#34D399"),

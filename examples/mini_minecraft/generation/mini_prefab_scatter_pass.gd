@@ -119,7 +119,7 @@ func prepare_generation(_p_seed: int) -> void:
 
 
 ## Maximum horizontal reach of the prefab over all four quarter turns (plus 1 cell margin),
-## relative to its placement target cell (including any origin/anchor marker offset).
+## relative to its placement target cell (including any anchor marker offset).
 static func _compute_reach(data: Dictionary) -> int:
 	var blocks_variant = data.get("blocks", [])
 	if not (blocks_variant is Array):

@@ -2,6 +2,24 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.21.1] — 2026-12-31
+
+Use only the `anchor` marker tag for prefab placement.
+
+### Changed
+
+- Removed the temporary `origin` anchor alias: `PrefabRuntime.DEFAULT_ANCHOR_TAGS` /
+  `ANCHOR_TAG` now resolve only `anchor` (first `anchor` marker wins). A marker tagged
+  `origin` is plain metadata and no longer affects placement.
+- Prefab editor suggestions/colors/dialog hint only advertise `anchor`; example prefabs
+  (`spawn_room`, `physics_course`, `tree_oak`, `rock`) use an `anchor` marker at
+  `[0.5, 0.0, 0.5]` (cell `(0, 0, 0)`).
+- Tests: `tests/generator_test.gd` (101 checks) now verifies `anchor` alignment, ignores an
+  `origin`-tagged marker, supports `anchor_tags = []` opt-out, placement-pass anchoring and
+  scatter reach. Full suite 795 assertions.
+- Docs updated (STUDIO, GENERATION, ARCHITECTURE, COMMON_FOUNDATION, MINI_MINECRAFT,
+  README); version 0.21.1.
+
 ## [0.21.0] — 2026-12-31
 
 Tagged prefab markers become placement anchors (`origin` / `anchor`).

@@ -3,8 +3,8 @@ extends VoxelGenerationPass
 ## Places an explicit list of data-only prefabs (fixed structures: spawn room, dungeon,
 ## village piece, ...). Each placement goes through the generator's `VoxelPrefabBuffer`, so
 ## a prefab larger than a chunk is expanded once and only its cells overlapping each
-## generated chunk are written. If the prefab contains a marker tagged `origin` or `anchor`,
-## the placement target is where that marker's cell lands (see `PrefabRuntime`).
+## generated chunk are written. If the prefab contains a marker tagged `anchor`, the
+## placement target is where that marker's cell lands (see `PrefabRuntime`).
 ##
 ## `placements` items:
 ##   {
@@ -12,8 +12,8 @@ extends VoxelGenerationPass
 ##     "prefab_data": {...},                 # optional inline prefab dictionary
 ##     "prefab_dir": "res://.../prefabs",    # optional per-placement directory override
 ##     "origin": Vector3i(0, 0, 0),          # target world cell (array [x,y,z] also accepted);
-##                                             # aligns the prefab's origin/anchor marker cell
-##                                             # when present, otherwise the local block origin
+##                                             # aligns the prefab's anchor marker cell when
+##                                             # present, otherwise the local block origin
 ##     "turns": 0,                           # quarter turns around Y
 ##     "snap_to_surface": false,             # if true, origin.y = height_at(x,z) + 1 + surface_offset
 ##     "surface_offset": 0,

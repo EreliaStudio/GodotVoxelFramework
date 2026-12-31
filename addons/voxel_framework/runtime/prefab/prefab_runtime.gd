@@ -13,9 +13,10 @@ extends RefCounted
 ## (floor of the world position) for convenience.
 
 const DEFAULT_PREFAB_DIR := PrefabStore.DEFAULT_DIR
-## Markers with one of these tags anchor a prefab's placement: the marker's containing cell
-## is aligned to the requested placement cell (priority order: `origin`, then `anchor`).
-const DEFAULT_ANCHOR_TAGS := ["origin", "anchor"]
+## Marker tagged `anchor` drives prefab placement: its containing cell is aligned to the
+## requested placement cell (several anchor markers: first one in the marker list wins).
+const ANCHOR_TAG := "anchor"
+const DEFAULT_ANCHOR_TAGS := [ANCHOR_TAG]
 
 
 static func normalize_turns(turns: int) -> int:
@@ -89,7 +90,7 @@ static func transform_marker(marker: Dictionary, turns: int = 0) -> Dictionary:
 
 
 ## Returns the anchor marker of a prefab (`markers`, raw prefab data): the first marker
-## matching `anchor_tags` in priority order (`origin` then `anchor` by default), or `{}`.
+## matching `anchor_tags` (default: the single `anchor` tag), or `{}`.
 static func find_anchor_marker(markers: Array, anchor_tags: Array = DEFAULT_ANCHOR_TAGS) -> Dictionary:
 	for tag_variant in anchor_tags:
 		var tag := str(tag_variant).strip_edges()
@@ -109,9 +110,9 @@ static func anchor_cell(marker: Dictionary) -> Vector3i:
 	return Vector3i(floori(local.x), floori(local.y), floori(local.z))
 
 
-## Resolves where the prefab's local block origin must be placed so that its `origin`/`anchor`
-## marker lands on `target_origin` (integer cell). Without an anchor marker the prefab local
-## origin is placed directly at `target_origin`. Returns
+## Resolves where the prefab's local block origin must be placed so that its `anchor` marker
+## lands on `target_origin` (integer cell). Without an anchor marker the prefab local origin
+## is placed directly at `target_origin`. Returns
 ## `{origin, target_origin, anchor_found, anchor_tag, anchor_cell, anchor_rotated_cell,
 ## anchor_marker}`.
 static func resolve_placement_origin(data: Dictionary, target_origin: Vector3i = Vector3i.ZERO, turns: int = 0, anchor_tags: Array = DEFAULT_ANCHOR_TAGS) -> Dictionary:
@@ -143,9 +144,9 @@ static func resolve_placement_origin(data: Dictionary, target_origin: Vector3i =
 
 
 ## Builds world-space edits, markers and bounds for `data` placed at `origin` (target cell)
-## with `turns` quarter-turns. If the prefab has an `origin`/`anchor` marker, that marker's
-## containing cell is aligned to `origin` (so `origin` is the anchor target cell); pass an
-## empty `anchor_tags` array to disable anchor alignment.
+## with `turns` quarter-turns. If the prefab has an `anchor` marker, that marker's containing
+## cell is aligned to `origin` (so `origin` is the anchor target cell); pass an empty
+## `anchor_tags` array to disable anchor alignment.
 ## Result:
 ## `{edits: [{cell, id, turns, flip}], markers: [{id, tag, text, position, local_position,
 ##   prefab_position, cell}], bounds: AABB (world), local_bounds: AABB (rotated prefab),

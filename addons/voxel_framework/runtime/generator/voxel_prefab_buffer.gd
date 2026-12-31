@@ -16,7 +16,7 @@ extends RefCounted
 ##
 ## The buffer is only a cache: output is always the deterministic result of
 ## `PrefabRuntime.build_prefab(prefab, origin, turns)` clipped to the requested chunk.
-## `origin` is the target placement cell; if the prefab has an `origin`/`anchor` marker,
+## `origin` is the target placement cell; if the prefab has an `anchor` marker,
 ## `PrefabRuntime` aligns that marker's cell to `origin` (override with `options.anchor_tags`).
 
 var chunk_size: int = 16
