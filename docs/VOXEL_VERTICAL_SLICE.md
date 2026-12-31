@@ -1,12 +1,12 @@
 # Voxel vertical slice — implementation spec
 
-Status: **validated and implemented in 0.25.0** (Q49).
-Stack: Godot 4.8, C++23 GDExtension + GDScript. Clean break allowed (Q3): no legacy
-formats or code paths are kept.
+Status: **validated and implemented in 0.25.0** (Q49); the example demo was replaced by a
+campfire in **0.25.1**. Stack: Godot 4.8, C++23 GDExtension + GDScript. Clean break allowed
+(Q3): no legacy formats or code paths are kept.
 
 This spec covers **only the approved voxel chantier** (Q1): per-voxel materials/atlases,
 slot flipbook tiles, separate render/collision shapes, greedy collision, tags/targeting,
-realistic dynamic lights, Studio pages and the torch example. Entities runtime, animation/
+realistic dynamic lights, Studio pages and the campfire example. Entities runtime, animation/
 audio, VFX, fluids, pack sync and environment profiles remain out of scope.
 
 ## 0. Decisions locked for this spec
@@ -60,19 +60,19 @@ starter pack version is newer (existing rule, starter becomes 2.0.0).
 
 ```json
 {
-  "id": "torch",
-  "name": "Torch",
+  "id": "campfire",
+  "name": "Feu de camp",
   "atlas": {
-    "texture": "textures/materials/torch.png",
-    "columns": 3,
-    "rows": 3
+    "texture": "textures/materials/campfire.png",
+    "columns": 4,
+    "rows": 2
   },
   "tint": [1.0, 1.0, 1.0, 1.0],
   "roughness": 0.85,
   "metallic": 0.0,
   "alpha_mode": "alpha_scissor",
   "cull_mode": "disabled",
-  "emission": {"color": [1.0, 0.65, 0.2, 1.0], "energy": 2.0}
+  "emission": {"color": [1.0, 0.5, 0.16, 1.0], "energy": 0.32}
 }
 ```
 
@@ -85,8 +85,8 @@ starter pack version is newer (existing rule, starter becomes 2.0.0).
 - `atlas`: `columns, rows >= 1`; PNG must exist inside the pack and its width/height must
   be divisible by columns/rows (equally sized tiles). Tile index is row-major
   (`row * columns + col`).
-- `emission` is a material property and applies to all slots of voxels using it (torch
-  handle included; see §6 demo note). It is separate from the voxel `light` profile.
+- `emission` is a material property and applies to all slots of voxels using it (campfire
+  wooden slab included; see §7 demo note). It is separate from the voxel `light` profile.
 - Render group key = texture path + columns/rows + tint + roughness + metallic +
   alpha_mode + cull_mode + emission color/energy. Equal keys share one runtime surface;
   different keys produce separate surfaces even with the same PNG.
@@ -105,11 +105,14 @@ Dedicated geometry-only format (no slots, UVs, materials or textures):
 
 ```json
 {
-  "id": "torch_collision",
-  "name": "Torch post",
-  "data": {"polygons": [{"positions": [[0.375, 0, 0.375], [0.625, 0, 0.375], [0.625, 0.65, 0.375], [0.375, 0.65, 0.375]]}]}
+  "id": "campfire_collision",
+  "name": "Feu de camp · dalle",
+  "data": {"polygons": [{"positions": [[0.04, 0.25, 0.04], [0.96, 0.25, 0.04], [0.96, 0.25, 0.96], [0.04, 0.25, 0.96]]}]}
 }
 ```
+
+(The campfire collision is a box `[0.04, 0, 0.04]..[0.96, 0.25, 0.96]` baked into its six
+convex faces; only the slab collides, never the flame quads.)
 
 - Every polygon is convex, coplanar, 3+ vertices, inside `[0,1]^3`, non-degenerate and
   consistently wound. The editor bakes box/prism/CSG operations into final convex polygons.
@@ -119,25 +122,26 @@ Dedicated geometry-only format (no slots, UVs, materials or textures):
 
 ```json
 {
-  "id": "torch",
-  "name": "Torch",
+  "id": "campfire",
+  "name": "Feu de camp",
   "registry_id": 100,
-  "render": {"shape": "torch_render"},
-  "collision": {"shape": "torch_collision"},
-  "material": "torch",
+  "render": {"shape": "campfire_render"},
+  "collision": {"shape": "campfire_collision"},
+  "material": "campfire",
   "slots": {
-    "post": {"tile": 0},
-    "flame": {
+    "base_side": {"tile": 0},
+    "base_top": {"tile": 5},
+    "fire": {
       "tile": 1,
       "tile_span": [1, 1],
-      "animation": {"frame_count": 8, "duration_ms": 800, "frame_stride": 1}
+      "animation": {"frame_count": 4, "duration_ms": 700, "frame_stride": 1}
     }
   },
-  "tags": ["light_source", "decorative"],
+  "tags": ["campfire", "light_source", "decorative"],
   "light": {
-    "type": "omni", "color": [1.0, 0.72, 0.35, 1.0], "energy": 1.6, "range": 9.0,
-    "attenuation": 1.2, "offset": [0.5, 0.75, 0.5], "shadow": true, "priority": 0,
-    "flicker": {"amplitude": 0.08, "speed": 6.0}
+    "type": "omni", "color": [1.0, 0.6, 0.28, 1.0], "energy": 2.2, "range": 7.5,
+    "attenuation": 1.2, "offset": [0.5, 0.55, 0.5], "shadow": true, "priority": 0,
+    "flicker": {"amplitude": 0.12, "speed": 5.0}
   }
 }
 ```
@@ -210,6 +214,9 @@ animations. `build_registry()` compiles materials/textures/shapes/definitions in
 - Renders opaque/alpha_scissor/alpha_blend and back/disabled culling via those uniforms
   (Godot-internal material variants are allowed if needed, but the addon source is the
   single fixed voxel base shader). `TIME` is global so all instances are synchronized.
+  Atlas sampling is nearest, non-repeating and clamped half a texel inside the atlas so
+  edge-on quads never wrap; authors inset full-tile UVs by one texel when tile borders touch
+  opaque neighbours (0.25.1).
 - No vertex colour channel anymore: tint/emission come from the material.
 
 ### 2.3 Mesher and chunk surfaces
@@ -345,34 +352,37 @@ render shape editor), **Collision** (`collision_shape`), **Voxel** (`voxel`), **
 - Creator/Studio saves write material/collision files + textures and emit `pack_saved` as
   before.
 
-## 7. Starter pack, example torch, tests and docs
+## 7. Starter pack, example campfire, tests and docs
 
 - `tools/make_starter_pack.gd` rewritten to format 2: material `starter` using the old
   4×4 atlas moved to `textures/materials/starter.png`; all existing 25 voxels keep their
   registry ids and tile mapping via `slots` + `render.shape`; nine geometry-only
   `collision_shapes/<shape>_collision.json` copied from the render shapes. No
   `textures/atlas.png` special case.
-- Example layer `MiniVoxelTorch` (in `examples/mini_minecraft/`, seeded by the game on
+- Example layer `MiniVoxelCampfire` (in `examples/mini_minecraft/`, seeded by the game on
   client and dedicated server through `MiniVoxelContent.install(pack)`) adds:
-  - material `torch` (3×3 atlas: tile 0 handle, tiles 1–8 eight flame frames; texture
-    generated deterministically as PNG; `alpha_scissor`, `cull_mode disabled`, warm
-    emission — emission applies to the whole material, so the wooden handle is slightly
-    warm-lit as a consequence of Q9b/Q13);
-  - render shape `torch_render` (post faces slot `post` + two crossed flame quads slot
-    `flame`), collision shape `torch_collision` (post only, no flame), voxel `torch`
-    (registry id 100, slots post tile 0 / flame tile 1 with `frame_count 8`,
-    `duration_ms 800`, `frame_stride 1`, tags, warm omni light profile with shadow and
-    deterministic flicker);
-  - demo: `spawn_room` prefab updated with torches, example world environment glow enabled,
-    `VoxelLightManager` bound to the world/camera; torch appears automatically in the
-    creative inventory/Studio.
+  - material `campfire` (4×2 atlas, 32 px tiles: tile 0 wooden slab side planks, tile 5
+    charred/ember slab top, tiles 1–4 four flame flipbook frames; texture generated
+    deterministically as PNG; `alpha_scissor`, `cull_mode disabled`, warm emission at low
+    energy — emission applies to the whole material, so the wooden slab is warm-lit too as
+    a consequence of Q9b/Q13);
+  - render shape `campfire_render` (wooden slab faces `base_side`/`base_top` + two crossed
+    flame quads `fire` on top; tile UVs inset by one texel against neighbour bleed),
+    collision shape `campfire_collision` (slab box only, no flame), voxel `campfire`
+    (registry id 100, slots base_side tile 0 / base_top tile 5 / fire tile 1 with
+    `frame_count 4`, `duration_ms 700`, `frame_stride 1`, tags `campfire`, `light_source`,
+    `decorative`, warm omni light profile with shadow and deterministic flicker);
+  - demo: `spawn_room` prefab updated with four campfires, example world environment glow
+    enabled, `VoxelLightManager` bound to the world/camera; campfire appears automatically
+    in the creative inventory/Studio. 0.25.1 also removes leftover 0.25.0 `torch` content
+    from existing working packs.
 - Tests (headless + Studio):
   - new `tests/voxel_slice_test.gd`: materials/defaults/validation/shared-atlas grouping,
     pack format 2, slot tiles/UVs/flipbook custom data, tags helpers, callable raycast
     (args, skip/accept, start cell, default), collision shapes/kernel (box, prism, CSG,
     import copy data), greedy vs naive collision + cache reuse + traversable + stats,
     lights (budget 32/4, distance culling, shadow assignment, spot/omni, deterministic
-    flicker, unload cleanup), fixed shader resource loaded, torch example definitions;
+    flicker, unload cleanup), fixed shader resource loaded, campfire example definitions;
   - rewrite `tests/occlusion_test.gd` for per-render-group surfaces and add flipbook/
     multi-material/alpha_blend tests;
   - update `tests/tests.gd` (counts/validation/build_definition_mesh/mesh debug format),
@@ -385,7 +395,8 @@ render shape editor), **Collision** (`collision_shape`), **Voxel** (`voxel`), **
   `VOXELS_AND_MODELS.md`, `STUDIO.md`, `ARCHITECTURE.md`, `MINI_MINECRAFT.md`,
   `VISUAL_CONTENT.md` if touched, root/addon READMEs, analysis docs + questionnaire
   (Q40b amendment, new locked decisions), `CHANGELOG.md` [0.25.0], project/CMake version
-  0.25.0.
+  0.25.0. Follow-up 0.25.1 replaces the example torch with the campfire and updates the
+  Studio top bar/material preview, shader atlas clamping, screenshots and docs.
 
 ## 8. Acceptance checklist (all satisfied in 0.25.0; 13 suites / 935 assertions)
 
@@ -400,6 +411,7 @@ render shape editor), **Collision** (`collision_shape`), **Voxel** (`voxel`), **
 - [x] Tags + callable raycast helpers from GDScript.
 - [x] Pooled lights with 32/4/64 defaults, shadows, culling, deterministic flicker.
 - [x] Separate render and collision editors, geometry-only collision files, copy import.
-- [x] Torch demo in the example layer; addon has zero example references/content.
+- [x] Campfire demo in the example layer (wooden slab + crossed flame flipbook quads);
+      addon has zero example references/content.
 - [x] Studio pages and prefab previews updated; headless + Studio tests green; docs and
-      version 0.25.0 updated.
+      version 0.25.1 updated.

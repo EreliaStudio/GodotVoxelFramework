@@ -48,19 +48,19 @@ creator pages.
 
 ```json
 {
-  "id": "torch",
-  "name": "Torche",
+  "id": "campfire",
+  "name": "Feu de camp",
   "atlas": {
-    "texture": "textures/materials/torch.png",
-    "columns": 3,
-    "rows": 3
+    "texture": "textures/materials/campfire.png",
+    "columns": 4,
+    "rows": 2
   },
   "tint": [1.0, 1.0, 1.0, 1.0],
-  "roughness": 0.8,
+  "roughness": 0.85,
   "metallic": 0.0,
   "alpha_mode": "alpha_scissor",
   "cull_mode": "disabled",
-  "emission": { "color": [1.0, 0.62, 0.2, 1.0], "energy": 1.8 }
+  "emission": { "color": [1.0, 0.5, 0.16, 1.0], "energy": 0.32 }
 }
 ```
 
@@ -106,7 +106,9 @@ Unit-cube convex polygons with a declared slot list and normalized UVs:
 - The render shape holds **all** visual geometry of the cell, including non-solid geometry
   such as crossed flame quads, grass or vines (there is no `render_parts`).
 - `uvs` are normalized `[0,1]` inside the slot's image rectangle (one tile, or a multi-tile
-  `tile_span`). Slots are just named regions mapped by the voxel.
+  `tile_span`). Slots are just named regions mapped by the voxel. Inset full-tile UVs by
+  about one texel (`1 / tile_size`) when the tile touches opaque neighbour tiles so nearest
+  sampling on edge-on quads never bleeds across the atlas grid.
 - Default shapes: `cube`, `slab`, `slope`, `stairs` and CSG shapes `wall`, `muret`, `post`,
   `window`, `bracket`.
 - At runtime a render shape has 8 oriented mesh variants (4 horizontal turns × vertical
@@ -121,11 +123,11 @@ Dedicated geometry-only format (no slots, UVs, materials or textures):
 
 ```json
 {
-  "id": "torch_collision",
-  "name": "Torche · poteau",
+  "id": "campfire_collision",
+  "name": "Feu de camp · dalle",
   "data": {
     "polygons": [
-      {"positions": [[0.375, 0, 0.375], [0.625, 0, 0.375], [0.625, 0.62, 0.375], [0.375, 0.62, 0.375]]}
+      {"positions": [[0.04, 0.25, 0.04], [0.96, 0.25, 0.04], [0.96, 0.25, 0.96], [0.04, 0.25, 0.96]]}
     ]
   }
 }
@@ -143,31 +145,32 @@ Dedicated geometry-only format (no slots, UVs, materials or textures):
 
 ```json
 {
-  "id": "torch",
-  "name": "Torche",
+  "id": "campfire",
+  "name": "Feu de camp",
   "registry_id": 100,
-  "render": { "shape": "torch_render" },
-  "collision": { "shape": "torch_collision" },
-  "material": "torch",
+  "render": { "shape": "campfire_render" },
+  "collision": { "shape": "campfire_collision" },
+  "material": "campfire",
   "slots": {
-    "post": { "tile": 0 },
-    "flame": {
+    "base_side": { "tile": 0 },
+    "base_top": { "tile": 5 },
+    "fire": {
       "tile": 1,
       "tile_span": [1, 1],
-      "animation": { "frame_count": 8, "duration_ms": 800, "frame_stride": 1 }
+      "animation": { "frame_count": 4, "duration_ms": 700, "frame_stride": 1 }
     }
   },
-  "tags": ["light_source", "decorative"],
+  "tags": ["campfire", "light_source", "decorative"],
   "light": {
     "type": "omni",
-    "color": [1.0, 0.72, 0.35, 1.0],
-    "energy": 1.6,
-    "range": 9.0,
+    "color": [1.0, 0.6, 0.28, 1.0],
+    "energy": 2.2,
+    "range": 7.5,
     "attenuation": 1.2,
-    "offset": [0.5, 0.75, 0.5],
+    "offset": [0.5, 0.55, 0.5],
     "shadow": true,
     "priority": 0,
-    "flicker": { "amplitude": 0.08, "speed": 6.0 }
+    "flicker": { "amplitude": 0.12, "speed": 5.0 }
   }
 }
 ```

@@ -132,9 +132,9 @@ static func build() -> Theme:
 		TEXT1, TEXT0, TEXT0, Color("#4E607B"))
 
 	theme.set_type_variation("TabButton", "Button")
-	var tab_normal := flat(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 9, 14.0, 6.0)
-	var tab_hover := flat(Color(0.6, 0.72, 0.9, 0.06), Color(0, 0, 0, 0), 0, 9, 14.0, 6.0)
-	var tab_pressed := flat(Color("#15233A"), Color("#2A3D5A"), 1, 9, 14.0, 6.0)
+	var tab_normal := flat(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 9, 9.0, 6.0)
+	var tab_hover := flat(Color(0.6, 0.72, 0.9, 0.06), Color(0, 0, 0, 0), 0, 9, 9.0, 6.0)
+	var tab_pressed := flat(Color("#15233A"), Color("#2A3D5A"), 1, 9, 9.0, 6.0)
 	tab_pressed.border_width_top = 2
 	tab_pressed.border_color = ACCENT
 	_apply_button(theme, "TabButton", tab_normal, tab_hover, tab_pressed, tab_normal, Color("#8FA6C5"), TEXT0, TEXT0, Color("#566A86"))

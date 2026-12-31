@@ -1,6 +1,6 @@
 # Godot Voxel Framework
 
-**v0.25.0 — generic voxel framework (addon) + separate example game layer: voxel vertical slice (per-voxel material atlases + fixed base voxel shader, slot flipbook tiles, one chunk mesh with one surface per material render group, render/collision shape split with geometry-only collision shapes + greedy collision cache, free voxel tags + callable raycast filter, pooled realistic lights), generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, alpha_blend materials), pure streaming/meshing `VoxelWorld` with an external chunk source (no built-in terrain generator), example biomes driving generated terrain surfaces and tree density, generic pass/column-pass interfaces + pipeline engine (column cache, prefab buffer/markers, threaded execution) with **no built-in generation algorithm** (Perlin, data profiles, terrain rules, caves/ores/scatter live in the example/game layer) + native C++ pass interface header, server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet transport (`VoxelServer`/`VoxelClient`, multi-world hosting/switching, per-player streaming, optional server-authoritative player states; solo/host/dedicated/menu orchestration stays in the example game layer), server-simulated FPS/TPS movement with client prediction/reconciliation in the example, generic data-only server script/timeline runner (`VoxelScriptRunner`, replicated to all clients; concrete actions like forced movement/cutscene camera live in the example), multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
+**v0.25.1 — generic voxel framework (addon) + separate example game layer: voxel vertical slice (per-voxel material atlases + fixed base voxel shader, slot flipbook tiles, one chunk mesh with one surface per material render group, render/collision shape split with geometry-only collision shapes + greedy collision cache, free voxel tags + callable raycast filter, pooled realistic lights), generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, alpha_blend materials), pure streaming/meshing `VoxelWorld` with an external chunk source (no built-in terrain generator), example biomes driving generated terrain surfaces and tree density, generic pass/column-pass interfaces + pipeline engine (column cache, prefab buffer/markers, threaded execution) with **no built-in generation algorithm** (Perlin, data profiles, terrain rules, caves/ores/scatter live in the example/game layer) + native C++ pass interface header, server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet transport (`VoxelServer`/`VoxelClient`, multi-world hosting/switching, per-player streaming, optional server-authoritative player states; solo/host/dedicated/menu orchestration stays in the example game layer), server-simulated FPS/TPS movement with client prediction/reconciliation in the example, generic data-only server script/timeline runner (`VoxelScriptRunner`, replicated to all clients; concrete actions like forced movement/cutscene camera live in the example), multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
 This repository separates **the framework from the game**:
 
 - **`addons/voxel_framework/`** — the reusable framework: data-only content packs, visual
@@ -37,6 +37,12 @@ where Erelia/Vaylora gameplay plugs in.
 
 ![Game demo — spawn facing the spawn-room prefab](docs/screenshots/game.png)
 
+**Campfire voxel demo** — example-layer `MiniVoxelCampfire` (wooden slab + crossed animated flame quads + slab-only collision + pooled omni light):
+
+| Daylight | Dimmed lighting (pooled fire light) |
+| --- | --- |
+| ![Campfire in game — day](docs/screenshots/game-campfire.png) | ![Campfire in game — night](docs/screenshots/game-campfire-night.png) |
+
 **Physics playground & TPS view** — walls, murets, stairs, slope ramp, jump and fall course east of the hall, with FPS/TPS toggle:
 
 | Physics course | Third-person view |
@@ -60,6 +66,10 @@ where Erelia/Vaylora gameplay plugs in.
 | Creator — Modèle | Creator — Partie |
 | --- | --- |
 | ![Model page](docs/screenshots/creator-model.png) | ![Part page](docs/screenshots/creator-part.png) |
+
+| Creator — Matériaux | Creator — Collision |
+| --- | --- |
+| ![Materials page](docs/screenshots/creator-material.png) | ![Collision page](docs/screenshots/creator-collision.png) |
 
 | Creator — Forme | Creator — Voxel |
 | --- | --- |
@@ -532,9 +542,9 @@ examples/mini_minecraft/          separate example game layer built from the fra
   mini_world_generator.gd         example pipeline registering game-layer passes (no chunk algorithm in addon)
   generation/                     game-layer passes + data/profile loader (MiniGenerationData, MiniDataTerrainPass, MiniBiomePass, MiniPrefab*Pass, ...)
   mini_game_visuals.gd            example seeded pure visual entities
-  mini_voxel_torch.gd             example torch content (atlas PNG, material, render/collision shapes, voxel with flipbook + light)
-  mini_game_content.gd            example custom content type (Biome, consumed by MiniBiomePass) + torch seeding + custom Biomes page
-mods/mini_minecraft/              server-only mods data: prefabs/ (spawn_room with torches, physics_course, tree_oak, rock) + generation/mini_meadow.json
+  mini_voxel_campfire.gd          example campfire content (atlas PNG, material, render/collision shapes, voxel with flipbook + light)
+  mini_game_content.gd            example custom content type (Biome, consumed by MiniBiomePass) + campfire seeding + custom Biomes page
+mods/mini_minecraft/              server-only mods data: prefabs/ (spawn_room with campfires, physics_course, tree_oak, rock) + generation/mini_meadow.json
 starter_pack/                     bundled data-only content pack (format 2, v2.0.0)
 tools/                            starter pack generator, Sparkle shape fixtures, validate, capture
 tests/                            tests.gd, voxel_slice_test.gd, occlusion_test.gd, world_streaming_test.gd, extensibility_test.gd, shared_foundation_test.gd, visual_test.gd, generator_test.gd, multiplayer_test.gd, save_load_test.gd, walk_test.gd, studio_test.gd, fixtures/

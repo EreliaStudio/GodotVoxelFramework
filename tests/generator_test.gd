@@ -29,10 +29,23 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 
+func _remove_dir(path: String) -> void:
+	var dir := DirAccess.open(path)
+	if dir == null:
+		return
+	for file_name in dir.get_files():
+		DirAccess.remove_absolute(path.path_join(file_name))
+	for sub in dir.get_directories():
+		_remove_dir(path.path_join(sub))
+	DirAccess.remove_absolute(path)
+
+
 func _load_pack() -> VoxelContentPack:
-	var pack := VoxelContentPack.new()
-	pack.load_dir(ProjectSettings.globalize_path("res://starter_pack"))
-	return pack
+	# Work on a user:// copy: MiniVoxelContent.install() seeds the campfire PNG into the
+	# pack directory and must never write into res://starter_pack.
+	var dir := "user://test_generator_pack"
+	_remove_dir(dir)
+	return VoxelContentPack.load_or_create(dir)
 
 
 func _wait_until(predicate: Callable, timeout_ms: int = 15000) -> bool:

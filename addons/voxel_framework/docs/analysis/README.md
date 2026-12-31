@@ -164,7 +164,8 @@ Per Q1 and Q49, **one approved chantier at a time**:
    atlases/material, slots + flipbook tiles, one mesh per atlas, fixed base render shader,
    two separate shape editors (render + geometry-only collision), copy import render→
    collision, greedy collision meshing, emission + pooled realistic lights, tags + callable
-   raycast filter, Studio pages/previews, torch demo + rewritten tests.
+   raycast filter, Studio pages/previews, campfire demo (torch replaced in 0.25.1) +
+   rewritten tests.
 2. **Pack data sync on player connection** (Q47) — spec to write; server supplies pack data
    the player does not already have.
 3. **Entities** (when separately approved): visual catalogue + runtime, native Godot extension,
@@ -194,8 +195,9 @@ Per Q1 and Q49, **one approved chantier at a time**:
   copy-import from render shape, undo/reset/delete, 3D preview, validation.
 - Studio: Matériaux page, separate Collision page, Voxel page with material/slots/flipbook/
   tags/light, prefab icons from material atlas.
-- Torch example seeded by `examples/mini_minecraft/` (`MiniVoxelTorch`), four torches in
-  `spawn_room`, glow environment + `VoxelLightManager`.
+- Campfire example seeded by `examples/mini_minecraft/` (`MiniVoxelCampfire`, wooden slab +
+  crossed flame flipbook quads), four campfires in `spawn_room`, glow environment +
+  `VoxelLightManager`.
 - Raycast filter callable: `filter.call(cell, voxel_id, tags) -> bool`.
 
 ## Remaining open spec points (future chantiers)

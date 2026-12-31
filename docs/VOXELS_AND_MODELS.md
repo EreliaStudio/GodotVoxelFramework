@@ -71,22 +71,23 @@ A **voxel** (`voxels/<id>.json`) binds:
 
 ```json
 {
-  "id": "torch",
-  "name": "Torche",
+  "id": "campfire",
+  "name": "Feu de camp",
   "registry_id": 100,
-  "render": { "shape": "torch_render" },
-  "collision": { "shape": "torch_collision" },
-  "material": "torch",
+  "render": { "shape": "campfire_render" },
+  "collision": { "shape": "campfire_collision" },
+  "material": "campfire",
   "slots": {
-    "post": { "tile": 0 },
-    "flame": {
+    "base_side": { "tile": 0 },
+    "base_top": { "tile": 5 },
+    "fire": {
       "tile": 1,
       "tile_span": [1, 1],
-      "animation": { "frame_count": 8, "duration_ms": 800, "frame_stride": 1 }
+      "animation": { "frame_count": 4, "duration_ms": 700, "frame_stride": 1 }
     }
   },
-  "tags": ["light_source", "decorative"],
-  "light": { "type": "omni", "color": [1.0, 0.72, 0.35, 1.0], "energy": 1.6, "range": 9.0, "attenuation": 1.2, "offset": [0.5, 0.75, 0.5], "shadow": true, "flicker": {"amplitude": 0.08, "speed": 6.0} }
+  "tags": ["campfire", "light_source", "decorative"],
+  "light": { "type": "omni", "color": [1.0, 0.6, 0.28, 1.0], "energy": 2.2, "range": 7.5, "attenuation": 1.2, "offset": [0.5, 0.55, 0.5], "shadow": true, "flicker": {"amplitude": 0.12, "speed": 5.0} }
 }
 ```
 
@@ -141,7 +142,7 @@ game-layer `VoxelGenerator` passes ([GENERATION.md](GENERATION.md)).
 - Tests: `tests/occlusion_test.gd` covers exact clipping, orientations, inner shells, isolated
   fast path, multi-surface grouping and alpha_blend rules; `tests/voxel_slice_test.gd` covers
   materials/validation, grouping by material params, flipbook attributes/UV mapping and the
-  torch example.
+  campfire example.
 
 ## 2c. Collision shapes and greedy collision
 
@@ -275,7 +276,7 @@ hook `_on_definition_applied(definition, snapshot)` to attach gameplay.
 
 ```gdscript
 var pack := VoxelContentPack.load_or_create()          # user://pack seeded from res://starter_pack
-MiniVoxelContent.install(pack)                         # example content (biomes, torch...)
+MiniVoxelContent.install(pack)                         # example content (biomes, campfire...)
 MiniVoxelVisuals.install(pack)                         # example pure visual entities
 var snapshot := pack.build_snapshot(true)               # registry + parts + models + animations + custom
 world.set_registry(snapshot["registry"])

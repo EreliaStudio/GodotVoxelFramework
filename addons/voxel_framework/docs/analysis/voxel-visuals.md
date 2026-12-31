@@ -217,20 +217,21 @@ Sketch:
 - **Decoupled from collision**: a traversable vine can still be targeted by default; a solid
   block can be rejected by the game's callable. Targeting never changes physics.
 
-### 4.5 Torch example
+### 4.5 Campfire example (replaced the initial torch demo in 0.25.1)
 
-- **Material `torch`**: one atlas with a static handle tile and consecutive flame tiles.
-- **Render shape `torch_render`**: wooden post faces + two crossed quads above it as render
-  polygons with slots `post` and `flame`; one material `torch`.
-- **Voxel `torch`**: `render.shape = torch_render`, `material = torch`,
-  `slots.post.tile = handle`, `slots.flame = {tile: first flame frame, animation: {frame_count,
-  duration_ms, frame_stride: 1}}`, optional `light` profile; no `collision` field in the
-  traversable variant, or `collision.shape = torch_collision` (wooden post only) for the
-  solid variant.
-- **Collision shape `torch_collision`**: created in the collision editor, optionally by
-  importing `torch_render` and deleting the flame quads / replacing with a box. Physics
-  never collides with the flame.
-- One mesh group per atlas; the flame is part of the same mesh/material as the handle, with
+- **Material `campfire`**: 4×2 atlas (32 px tiles) with a wooden slab side tile, a charred
+  ember top tile and four consecutive flame frames.
+- **Render shape `campfire_render`**: wooden slab faces (slots `base_side`/`base_top`) + two
+  crossed quads on top as render polygons with slot `fire`; one material `campfire`; full-tile
+  UVs inset by one texel so nearest sampling never touches a neighbouring tile.
+- **Voxel `campfire`**: `render.shape = campfire_render`, `material = campfire`,
+  `slots.base_side.tile = 0`, `slots.base_top.tile = 5`, `slots.fire = {tile: 1,
+  animation: {frame_count: 4, duration_ms: 700, frame_stride: 1}}`, light profile and
+  `collision.shape = campfire_collision`. Physics never collides with the flames.
+- **Collision shape `campfire_collision`**: slab box `[0.04,0,0.04]..[0.96,0.25,0.96]`
+  created in the collision editor (or by importing `campfire_render` and keeping/replacing
+  the slab box only).
+- One mesh group per atlas; the flames are part of the same mesh/material as the slab, with
   shader-side tile substitution.
 
 ## 5. Glowing voxels and realistic lighting
@@ -355,9 +356,9 @@ first-class feature.
 
 ### 7.3 Examples
 
-- Torch flame: crossed quads in `torch_render`, slot `flame` tile + frame_count/duration,
-  emission, light profile.
-- Campfire/lantern/portal: flipbook tiles on shape faces/slots.
+- Campfire flame: crossed quads in `campfire_render` (slot `fire`, 4 frames / 700 ms),
+  emission, light profile; wooden slab shares the material.
+- Torch/lantern/portal: flipbook tiles on shape faces/slots.
 - Water/lava later: static first, animated tiles later per fluid plans, no collision.
 
 ## 8. Approved voxel chantier (only scope approved now)
@@ -381,8 +382,8 @@ approved spec. Within the voxel chantier, the work covers:
 - **Studio**: materials page, voxel page updates (single material, slot tiles/flipbook,
   tags, light), render shape editor (slots/UVs) and collision shape editor (separate,
   simplified, box/convex helpers, import-from-render copy), previews.
-- **Demo/tests**: torch example in `examples/mini_minecraft/` (handle + crossed animated
-  flame quads + light; optional collision shape for the post), rewritten demo packs/tests,
+- **Demo/tests**: campfire example in `examples/mini_minecraft/` (wooden slab + crossed
+  animated flame quads + light; slab-only collision shape), rewritten demo packs/tests,
   headless + Studio tests, full suite green.
 
 The detailed short implementation spec goes in the repository `docs/` and must be validated
@@ -434,5 +435,6 @@ validation):
 - **Raycast callable**: `raycast_voxel(from, direction, max_distance, filter = Callable())`;
   filter called as `filter.call(cell, voxel_id, tags)` returning true to accept; false/non-
   true skips and continues.
-- **Torch demo**: seeded by the example layer (`examples/mini_minecraft/`), not the addon;
-  material emission applies to all slots (handle included) per Q9b/Q13.
+- **Campfire demo**: seeded by the example layer (`examples/mini_minecraft/`), not the
+  addon; material emission applies to all slots (slab included) per Q9b/Q13. Initial torch
+  demo replaced by the campfire in 0.25.1.

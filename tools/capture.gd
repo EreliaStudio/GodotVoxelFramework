@@ -1,8 +1,9 @@
 extends SceneTree
 ## Headless/windowed capture helper for screenshots and smoke tests.
 ## Usage: godot --path . -s tools/capture.gd -- --out <png>
-##   [--page shape|voxel|part|model|animation] [--item <id>] [--frames 90]
-##   [--camera "x,y,z" --yaw deg --pitch deg --tps]  (in-game view)
+##   [--page material|shape|collision_shape|voxel|part|model|animation] [--item <id>]
+##   [--preview-env day|neutral|dark] [--frames 90]
+##   [--camera "x,y,z" --yaw deg --pitch deg | --look "x,y,z"] [--no-hud] [--dim-light]  (in-game view)
 ##   [--prefab [--prefab-demo] [--inventory] [--marker-dialog] --camera "x,y,z" --yaw deg --pitch deg]
 
 var _out := ""
@@ -18,6 +19,10 @@ var _prefab_demo := false
 var _open_inventory := false
 var _marker_dialog := false
 var _menu := false
+var _preview_env := ""
+var _dim_light := false
+var _look := ""
+var _no_hud := false
 
 
 func _initialize() -> void:
@@ -58,6 +63,16 @@ func _initialize() -> void:
 				_marker_dialog = true
 			"--menu":
 				_menu = true
+			"--preview-env":
+				i += 1
+				_preview_env = args[i] if i < args.size() else ""
+			"--dim-light":
+				_dim_light = true
+			"--look":
+				i += 1
+				_look = args[i] if i < args.size() else ""
+			"--no-hud":
+				_no_hud = true
 		i += 1
 	call_deferred("_run")
 
@@ -100,6 +115,10 @@ func _run() -> void:
 			page._on_timeline_changed(0.5)
 			for _i in 4:
 				await process_frame
+		if _preview_env != "" and page != null and page.has_method("set_preview_environment"):
+			page.set_preview_environment(_preview_env)
+			for _i in 8:
+				await process_frame
 		for _i in 30:
 			await process_frame
 	else:
@@ -109,28 +128,65 @@ func _run() -> void:
 				break
 		for _i in 12:
 			await process_frame
+		if _dim_light:
+			_apply_dim_light(main)
+			for _i in 8:
+				await process_frame
 		if _prefab:
 			await _capture_prefab(main)
 		elif _camera != "":
 			var parts := _camera.split(",")
 			if parts.size() >= 3:
 				var cam := Vector3(float(parts[0]), float(parts[1]), float(parts[2]))
-				var player = main.get("player")
-				if player != null:
-					player.call("set_playing", false)
-					player.global_position = cam - Vector3(0.0, 1.55, 0.0)
-					player.set("yaw", deg_to_rad(_yaw))
-					player.set("pitch", deg_to_rad(_pitch))
-					player.call("apply_look")
-					if _tps:
-						player.call("set_third_person", true)
-					for _i in 12:
-						await process_frame
+				var capture_camera := Camera3D.new()
+				capture_camera.name = "CaptureCamera"
+				capture_camera.fov = 76.0
+				capture_camera.near = 0.05
+				capture_camera.far = 320.0
+				main.add_child(capture_camera)
+				capture_camera.global_position = cam
+				if _look != "":
+					var target_parts := _look.split(",")
+					if target_parts.size() >= 3:
+						var target := Vector3(float(target_parts[0]), float(target_parts[1]), float(target_parts[2]))
+						capture_camera.look_at(target, Vector3.UP)
+				else:
+					capture_camera.rotation_degrees = Vector3(_pitch, _yaw, 0.0)
+				capture_camera.make_current()
+				var light_manager = main.get("_light_manager")
+				if light_manager != null:
+					light_manager.set("camera", capture_camera)
+				for _i in 12:
+					await process_frame
+		if _no_hud:
+			var hud = main.get("_hud")
+			if hud != null:
+				hud.visible = false
+			for _i in 4:
+				await process_frame
 	if _out != "":
 		var image := root.get_texture().get_image()
 		var err := image.save_png(_out)
 		print("[capture] saved ", _out, " err=", err, " size=", image.get_size(), " page=", _page, " item=", _item)
 	quit(0)
+
+
+func _apply_dim_light(main: Node) -> void:
+	for child in main.get_children():
+		if child is DirectionalLight3D:
+			(child as DirectionalLight3D).light_energy = 0.06
+		elif child is WorldEnvironment:
+			var env := (child as WorldEnvironment).environment
+			if env != null:
+				env.background_mode = Environment.BG_COLOR
+				env.background_color = Color("#050A14")
+				env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+				env.ambient_light_color = Color("#1A2438")
+				env.ambient_light_energy = 0.16
+				env.fog_enabled = false
+				env.glow_enabled = true
+				env.glow_intensity = 0.65
+				env.glow_bloom = 0.12
 
 
 func _capture_prefab(main: Node) -> void:

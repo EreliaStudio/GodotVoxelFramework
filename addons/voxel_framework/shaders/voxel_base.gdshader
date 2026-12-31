@@ -5,7 +5,7 @@ render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specula
 // this shader; per-material parameters come from VoxelMaterial and per-vertex flipbook data
 // comes from ARRAY_CUSTOM0 = (start_tile, frame_count, frame_stride, duration_seconds).
 
-uniform sampler2D albedo_texture : source_color, filter_nearest, repeat_enable, hint_default_white;
+uniform sampler2D albedo_texture : source_color, filter_nearest, repeat_disable, hint_default_white;
 uniform int atlas_columns = 1;
 uniform int atlas_rows = 1;
 uniform vec4 tint : source_color = vec4(1.0, 1.0, 1.0, 1.0);
@@ -37,7 +37,9 @@ void fragment() {
 	if (cull_back && !FRONT_FACING) {
 		discard;
 	}
-	vec4 tex = texture(albedo_texture, UV);
+	// Stay half a texel inside the atlas so edge-on quads never wrap or sample outside it.
+	vec2 half_texel = 0.5 / vec2(textureSize(albedo_texture, 0));
+	vec4 tex = texture(albedo_texture, clamp(UV, half_texel, vec2(1.0) - half_texel));
 	if (alpha_mode == 1 && tex.a < 0.5) {
 		discard;
 	}

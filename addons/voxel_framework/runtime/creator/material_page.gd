@@ -161,7 +161,7 @@ func _build() -> void:
 	preview_wrap.add_child(env_row)
 
 	var right := Ui.panel()
-	right.custom_minimum_size.x = 360
+	right.custom_minimum_size.x = 340
 	root.add_child(right)
 	var right_scroll := Ui.scroll()
 	right.add_child(right_scroll)
@@ -179,17 +179,19 @@ func _build() -> void:
 	props.add_child(_texture_path_label)
 	var grid_row := Ui.hbox(6)
 	var col_lbl := Ui.muted("Colonnes")
-	col_lbl.custom_minimum_size.x = 76
+	col_lbl.custom_minimum_size.x = 58
 	grid_row.add_child(col_lbl)
 	_columns_spin = Ui.spin(1, 64, 1, 4, 0)
 	_columns_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_columns_spin.get_line_edit().custom_minimum_size.x = 28
 	_columns_spin.value_changed.connect(func(v): _on_grid_changed(int(v), -1))
 	grid_row.add_child(_columns_spin)
 	var row_lbl := Ui.muted("Lignes")
-	row_lbl.custom_minimum_size.x = 60
+	row_lbl.custom_minimum_size.x = 46
 	grid_row.add_child(row_lbl)
 	_rows_spin = Ui.spin(1, 64, 1, 4, 0)
 	_rows_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rows_spin.get_line_edit().custom_minimum_size.x = 28
 	_rows_spin.value_changed.connect(func(v): _on_grid_changed(-1, int(v)))
 	grid_row.add_child(_rows_spin)
 	props.add_child(grid_row)
@@ -201,24 +203,26 @@ func _build() -> void:
 	props.add_child(Ui.section("RENDU"))
 	var tint_row := Ui.hbox(6)
 	var tint_lbl := Ui.muted("Teinte")
-	tint_lbl.custom_minimum_size.x = 88
+	tint_lbl.custom_minimum_size.x = 68
 	tint_row.add_child(tint_lbl)
 	_tint_picker = Ui.color_editor(Color.WHITE, _on_tint_changed)
 	tint_row.add_child(_tint_picker)
 	props.add_child(tint_row)
 	var pbr_row := Ui.hbox(6)
 	var rough_lbl := Ui.muted("Rugosité")
-	rough_lbl.custom_minimum_size.x = 76
+	rough_lbl.custom_minimum_size.x = 56
 	pbr_row.add_child(rough_lbl)
 	_roughness_spin = Ui.spin(0.0, 1.0, 0.05, 0.85, 2)
 	_roughness_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_roughness_spin.get_line_edit().custom_minimum_size.x = 30
 	_roughness_spin.value_changed.connect(func(v): _on_pbr_changed(float(v), -1.0))
 	pbr_row.add_child(_roughness_spin)
 	var metal_lbl := Ui.muted("Métal")
-	metal_lbl.custom_minimum_size.x = 60
+	metal_lbl.custom_minimum_size.x = 42
 	pbr_row.add_child(metal_lbl)
 	_metallic_spin = Ui.spin(0.0, 1.0, 0.05, 0.0, 2)
 	_metallic_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_metallic_spin.get_line_edit().custom_minimum_size.x = 30
 	_metallic_spin.value_changed.connect(func(v): _on_pbr_changed(-1.0, float(v)))
 	pbr_row.add_child(_metallic_spin)
 	props.add_child(pbr_row)
@@ -228,7 +232,7 @@ func _build() -> void:
 	]:
 		var row := Ui.hbox(6)
 		var lbl := Ui.muted(str(entry[0]))
-		lbl.custom_minimum_size.x = 88
+		lbl.custom_minimum_size.x = 68
 		row.add_child(lbl)
 		var select := Ui.option([], "")
 		select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -247,17 +251,18 @@ func _build() -> void:
 	props.add_child(Ui.section("ÉMISSION"))
 	var em_row := Ui.hbox(6)
 	var em_lbl := Ui.muted("Couleur")
-	em_lbl.custom_minimum_size.x = 88
+	em_lbl.custom_minimum_size.x = 68
 	em_row.add_child(em_lbl)
 	_emission_picker = Ui.color_editor(Color(0, 0, 0, 1), _on_emission_changed)
 	em_row.add_child(_emission_picker)
 	props.add_child(em_row)
 	var energy_row := Ui.hbox(6)
 	var energy_lbl := Ui.muted("Énergie")
-	energy_lbl.custom_minimum_size.x = 88
+	energy_lbl.custom_minimum_size.x = 68
 	energy_row.add_child(energy_lbl)
 	_emission_energy_spin = Ui.spin(0.0, 32.0, 0.1, 0.0, 2)
 	_emission_energy_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_emission_energy_spin.get_line_edit().custom_minimum_size.x = 34
 	_emission_energy_spin.value_changed.connect(func(v): _on_emission_energy_changed(float(v)))
 	energy_row.add_child(_emission_energy_spin)
 	props.add_child(energy_row)
@@ -387,6 +392,41 @@ func _sample_material_definition() -> VoxelDefinition:
 	return definition
 
 
+func _find_voxel_using_material(material_id: String) -> Dictionary:
+	var ids: Array = pack.voxel_defs.keys()
+	ids.sort_custom(func(a, b): return int(pack.voxel_defs[a].get("registry_id", 0)) < int(pack.voxel_defs[b].get("registry_id", 0)))
+	for id in ids:
+		var def: Dictionary = pack.voxel_defs[id]
+		if str(def.get("material", "")) == material_id:
+			return def
+	return {}
+
+
+func _preview_definition_from_voxel(voxel_def: Dictionary) -> VoxelDefinition:
+	var render_info: Dictionary = voxel_def.get("render", {}) if voxel_def.get("render", null) is Dictionary else {}
+	var shape: VoxelShape = pack.shape_resource(str(render_info.get("shape", "")))
+	if shape == null:
+		shape = VoxelShape.new()
+		shape.make_box(1.0)
+	var definition := VoxelDefinition.new()
+	definition.set_registry_id(maxi(1, int(voxel_def.get("registry_id", 1))))
+	definition.set_display_name(str(voxel_def.get("name", "preview")))
+	definition.set_render_shape(shape)
+	definition.set_material_id(_selected_id)
+	var slots: Dictionary = voxel_def.get("slots", {}) if voxel_def.get("slots", null) is Dictionary else {}
+	definition.set_slots(slots.duplicate(true))
+	definition.set_tags(PackedStringArray(voxel_def.get("tags", [])))
+	return definition
+
+
+func set_preview_environment(mode: String) -> void:
+	if _env_select == null:
+		return
+	if Ui.option_value(_env_select) != mode:
+		Ui.option_select(_env_select, mode)
+	_apply_preview_env()
+
+
 func _refresh_preview() -> void:
 	if _preview == null:
 		return
@@ -396,10 +436,12 @@ func _refresh_preview() -> void:
 	var material := pack.material_resource(_selected_id)
 	if material == null:
 		return
+	var voxel_def := _find_voxel_using_material(_selected_id)
+	var preview_definition := _preview_definition_from_voxel(voxel_def) if not voxel_def.is_empty() else _sample_material_definition()
 	var registry := VoxelRegistry.new()
 	registry.set_materials([material])
-	registry.set_definitions([_sample_material_definition()])
-	var mesh: ArrayMesh = registry.build_definition_mesh(registry.get_definitions()[0], 0)
+	registry.set_definitions([preview_definition])
+	var mesh: ArrayMesh = registry.build_definition_mesh(preview_definition, 0)
 	if mesh != null and mesh.get_surface_count() > 0:
 		var instance := MeshInstance3D.new()
 		instance.mesh = mesh

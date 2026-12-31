@@ -1,7 +1,7 @@
 extends SceneTree
 ## Voxel vertical slice tests: pack format 2 (materials, collision shapes, voxels),
 ## render grouping by material, flipbook attributes, tags + callable raycast, greedy
-## collision + cache, pooled dynamic lights, collision kernel and torch example content.
+## collision + cache, pooled dynamic lights, collision kernel and campfire example content.
 
 var _passed := 0
 var _failed := 0
@@ -173,25 +173,25 @@ func _run() -> void:
 	_check(_pack.validate().is_empty(), "edited pack validates clean after restoring definitions")
 
 	# ------------------------------------------------------------------
-	# Torch example content (example layer)
+	# Campfire example content (example layer)
 	# ------------------------------------------------------------------
-	MiniVoxelTorch.install(_pack)
-	_check(_pack.material_defs.has("torch") and _pack.shape_defs.has("torch_render") and _pack.collision_shape_defs.has("torch_collision") and _pack.voxel_defs.has("torch"), "example torch installs material, render shape, collision shape and voxel")
-	_check(_pack.validate().is_empty(), "pack with torch validates clean: %s" % str(_pack.validate()))
-	var torch_def: Dictionary = _pack.voxel_defs["torch"]
-	_check(int(torch_def["registry_id"]) == 100 and str(torch_def["render"]["shape"]) == "torch_render" and str(torch_def["collision"]["shape"]) == "torch_collision" and str(torch_def["material"]) == "torch", "torch binds registry 100, torch_render, torch_collision and material torch")
-	_check((torch_def["tags"] as Array).has("light_source") and (torch_def["light"] as Dictionary).get("type", "") == "omni", "torch carries free tags and an omni light profile")
-	var torch_collision: Dictionary = _pack.collision_shape_defs["torch_collision"]
+	MiniVoxelCampfire.install(_pack)
+	_check(_pack.material_defs.has("campfire") and _pack.shape_defs.has("campfire_render") and _pack.collision_shape_defs.has("campfire_collision") and _pack.voxel_defs.has("campfire"), "example campfire installs material, render shape, collision shape and voxel")
+	_check(_pack.validate().is_empty(), "pack with campfire validates clean: %s" % str(_pack.validate()))
+	var campfire_def: Dictionary = _pack.voxel_defs["campfire"]
+	_check(int(campfire_def["registry_id"]) == 100 and str(campfire_def["render"]["shape"]) == "campfire_render" and str(campfire_def["collision"]["shape"]) == "campfire_collision" and str(campfire_def["material"]) == "campfire", "campfire binds registry 100, campfire_render, campfire_collision and material campfire")
+	_check((campfire_def["tags"] as Array).has("light_source") and (campfire_def["light"] as Dictionary).get("type", "") == "omni", "campfire carries free tags and an omni light profile")
+	var campfire_collision: Dictionary = _pack.collision_shape_defs["campfire_collision"]
 	var max_collision_y := 0.0
-	for polygon_variant in (torch_collision["data"]["polygons"] as Array):
+	for polygon_variant in (campfire_collision["data"]["polygons"] as Array):
 		for point in (polygon_variant as Dictionary)["positions"]:
 			max_collision_y = maxf(max_collision_y, float(point[1]))
-	_check(max_collision_y <= 0.621, "torch collision contains only the post (no flame geometry)")
-	var torch_render: Dictionary = _pack.shape_defs["torch_render"]
-	var render_slots: Array = (torch_render["data"] as Dictionary)["slots"]
-	_check(render_slots.has("post") and render_slots.has("flame") and (torch_render["data"]["polygons"] as Array).size() == 8, "torch render shape has post faces + two crossed flame quads")
-	if (torch_render["data"]["polygons"] as Array).size() != 8:
-		_check(false, "torch render shape polygon count expected 8")
+	_check(max_collision_y <= 0.251, "campfire collision contains only the wooden slab base (no flame geometry)")
+	var campfire_render: Dictionary = _pack.shape_defs["campfire_render"]
+	var render_slots: Array = (campfire_render["data"] as Dictionary)["slots"]
+	_check(render_slots.has("base_side") and render_slots.has("base_top") and render_slots.has("fire") and (campfire_render["data"]["polygons"] as Array).size() == 8, "campfire render shape has a wooden slab + two crossed flame quads")
+	if (campfire_render["data"]["polygons"] as Array).size() != 8:
+		_check(false, "campfire render shape polygon count expected 8")
 
 	# Additional test voxels: traversable ghost, high-priority lamp, spot probe.
 	_pack.material_defs["glass"] = {"id": "glass", "name": "Glass", "atlas": {"texture": "textures/materials/starter.png", "columns": 4, "rows": 4}, "alpha_mode": "alpha_blend", "cull_mode": "disabled"}
@@ -268,27 +268,27 @@ func _run() -> void:
 	var blend_debug: Dictionary = blend_registry.debug_mesh_volume({"size": Vector3i(1, 1, 1), "ids": PackedInt32Array([1]), "orientations": PackedByteArray([0])})
 	_check(bool(((blend_debug.get("surfaces", []) as Array)[0] as Dictionary).get("alpha_blend", false)), "alpha_blend surfaces are flagged as translucent surfaces")
 
-	# Flipbook data on torch mesh: flame vertices carry frame_count 8, start tile 1, stride 1, duration 0.8.
-	var torch_cpp: VoxelDefinition = registry.get_definition(100)
-	var torch_mesh: ArrayMesh = registry.build_definition_mesh(torch_cpp, 0)
-	_check(torch_mesh.get_surface_count() == 1, "torch handle + flame share one mesh surface (one material)")
-	var torch_arrays: Array = torch_mesh.surface_get_arrays(0)
-	var torch_custom: PackedFloat32Array = torch_arrays[Mesh.ARRAY_CUSTOM0]
-	var torch_uvs: PackedVector2Array = torch_arrays[Mesh.ARRAY_TEX_UV]
+	# Flipbook data on campfire mesh: flame vertices carry frame_count 4, start tile 1, stride 1, duration 0.7.
+	var campfire_cpp: VoxelDefinition = registry.get_definition(100)
+	var campfire_mesh: ArrayMesh = registry.build_definition_mesh(campfire_cpp, 0)
+	_check(campfire_mesh.get_surface_count() == 1, "campfire wooden slab + flame share one mesh surface (one material)")
+	var campfire_arrays: Array = campfire_mesh.surface_get_arrays(0)
+	var campfire_custom: PackedFloat32Array = campfire_arrays[Mesh.ARRAY_CUSTOM0]
+	var campfire_uvs: PackedVector2Array = campfire_arrays[Mesh.ARRAY_TEX_UV]
 	var flame_vertices := 0
 	var flame_uv_ok := true
 	var flame_attrs_ok := true
-	for i in range(torch_custom.size() / 4):
-		if absf(torch_custom[i * 4 + 1] - 8.0) < 0.001:
+	for i in range(campfire_custom.size() / 4):
+		if absf(campfire_custom[i * 4 + 1] - 4.0) < 0.001:
 			flame_vertices += 1
-			if absf(torch_custom[i * 4 + 0] - 1.0) > 0.001 or absf(torch_custom[i * 4 + 2] - 1.0) > 0.001 or absf(torch_custom[i * 4 + 3] - 0.8) > 0.001:
+			if absf(campfire_custom[i * 4 + 0] - 1.0) > 0.001 or absf(campfire_custom[i * 4 + 2] - 1.0) > 0.001 or absf(campfire_custom[i * 4 + 3] - 0.7) > 0.001:
 				flame_attrs_ok = false
-			var uv := torch_uvs[i]
-			# tile 1 in a 3x3 grid: col 1 row 0 -> u in [1/3, 2/3], v in [0, 1/3]
-			if uv.x < 0.333 or uv.x > 0.667 or uv.y < -0.001 or uv.y > 0.334:
+			var uv := campfire_uvs[i]
+			# tile 1 in a 4x2 grid: col 1 row 0 -> u in [1/4, 1/2], v in [0, 1/2]
+			if uv.x < 0.249 or uv.x > 0.501 or uv.y < -0.001 or uv.y > 0.501:
 				flame_uv_ok = false
-	_check(flame_vertices == 12 and flame_attrs_ok, "flame vertices carry flipbook (start_tile=1, frame_count=8, stride=1, duration=0.8s)")
-	_check(flame_uv_ok, "flame base UVs are baked into tile 1 of the 3x3 torch atlas")
+	_check(flame_vertices == 12 and flame_attrs_ok, "flame vertices carry flipbook (start_tile=1, frame_count=4, stride=1, duration=0.7s)")
+	_check(flame_uv_ok, "flame base UVs are baked into tile 1 of the 4x2 campfire atlas")
 	# Multi-tile span UV mapping.
 	var span_pack := _fresh_pack()
 	span_pack.material_defs["span_mat"] = {"id": "span_mat", "name": "Span", "atlas": {"texture": "textures/materials/starter.png", "columns": 4, "rows": 4}}
@@ -320,9 +320,9 @@ func _run() -> void:
 	_check(err3 == "" and kernel.validate().is_empty() and kernel.polygon_count() >= count_before, "collision kernel cuts a face")
 	var err4: String = kernel.subtract_box(Vector3(0.2, 0.2, 0.2), Vector3(0.1, 0.3, 0.3))
 	_check(err4 != "", "collision kernel rejects an inverted box")
-	var copied: Dictionary = _pack.render_polygons_as_collision_data("torch_render")
+	var copied: Dictionary = _pack.render_polygons_as_collision_data("campfire_render")
 	var copy_shape := VoxelContentPack.collision_shape_from_dict(copied)
-	_check(copy_shape.validate().is_empty() and copy_shape.polygon_count() == 8, "render shape copy-import produces geometry-only collision polygons (8 torch polygons)")
+	_check(copy_shape.validate().is_empty() and copy_shape.polygon_count() == 8, "render shape copy-import produces geometry-only collision polygons (8 campfire polygons)")
 	var copy_data: Dictionary = copy_shape.get_collision_data()
 	var copy_clean := true
 	for polygon_variant in copy_data["polygons"]:
@@ -337,7 +337,7 @@ func _run() -> void:
 	for z in 8:
 		for x in 8:
 			_supply_cells[Vector3i(x, 0, z)] = 1 # stone layer
-	# torches on top of the layer (y=1)
+	# campfires on top of the layer (y=1)
 	for p in [Vector2i(1, 1), Vector2i(2, 2), Vector2i(3, 3), Vector2i(4, 4), Vector2i(5, 5), Vector2i(6, 6)]:
 		_supply_cells[Vector3i(p.x, 1, p.y)] = 100
 	# ghost (traversable) and blend cube; high-priority lamp and spot probe
@@ -357,7 +357,7 @@ func _run() -> void:
 	var loaded := await _wait_loaded(world, Vector3i(0, 0, 0))
 	_check(loaded, "test chunk streams through supply_chunk_volume")
 	var chunk_info: Dictionary = world.get_chunk_info(Vector3i(0, 0, 0))
-	_check(int(chunk_info.get("surfaces", 0)) == 3 and int(chunk_info.get("render_groups", 0)) == 3, "chunk mesh groups surfaces by material render group (starter + torch + glass split)")
+	_check(int(chunk_info.get("surfaces", 0)) == 3 and int(chunk_info.get("render_groups", 0)) == 3, "chunk mesh groups surfaces by material render group (starter + campfire + glass split)")
 	_check(int(chunk_info.get("alpha_blend_triangles", 0)) > 0, "chunk stats count alpha_blend triangles separately")
 	var mesh_nodes := 0
 	var has_translucent_node := false
@@ -408,10 +408,10 @@ func _run() -> void:
 	_check(ghost_world.get_voxel_tags(Vector3i(0, 0, 0)).is_empty() and not ghost_world.has_voxel_tag(Vector3i(0, 0, 0), "ghost"), "tags helpers return empty/false for air")
 
 	# Tags + callable raycast filter on the main world.
-	var torch_cell := Vector3i(2, 1, 2)
-	_check(world.get_voxel_tags(torch_cell) == PackedStringArray(["light_source", "decorative"]) and world.has_voxel_tag(torch_cell, "light_source"), "torch cell exposes its tags")
+	var campfire_cell := Vector3i(2, 1, 2)
+	_check(world.has_voxel_tag(campfire_cell, "light_source") and world.has_voxel_tag(campfire_cell, "campfire") and world.get_voxel_tags(campfire_cell).has("decorative"), "campfire cell exposes its tags")
 	var default_hit: Dictionary = world.raycast_voxel(Vector3(2.5, 3.5, 2.5), Vector3.DOWN, 6.0)
-	_check(bool(default_hit.get("hit", false)) and default_hit.get("cell") == torch_cell and int(default_hit.get("voxel_id", 0)) == 100 and (default_hit.get("tags", PackedStringArray()) as PackedStringArray).has("light_source"), "raycast returns cell, voxel_id and tags")
+	_check(bool(default_hit.get("hit", false)) and default_hit.get("cell") == campfire_cell and int(default_hit.get("voxel_id", 0)) == 100 and (default_hit.get("tags", PackedStringArray()) as PackedStringArray).has("light_source"), "raycast returns cell, voxel_id and tags")
 	var calls: Array = []
 	var filtered_hit: Dictionary = world.raycast_voxel(Vector3(2.5, 3.5, 2.5), Vector3.DOWN, 6.0, func(cell, voxel_id, tags):
 		calls.append({"cell": cell, "id": voxel_id, "tags": tags})
@@ -422,7 +422,7 @@ func _run() -> void:
 	for call in calls:
 		if int((call as Dictionary)["id"]) == 0:
 			saw_air = true
-	_check(calls.size() >= 2 and not saw_air and (calls[0] as Dictionary)["cell"] == torch_cell and ((calls[0] as Dictionary)["tags"] as PackedStringArray).has("decorative"), "raycast filter is only called for non-air voxels with (cell, voxel_id, tags)")
+	_check(calls.size() >= 2 and not saw_air and (calls[0] as Dictionary)["cell"] == campfire_cell and ((calls[0] as Dictionary)["tags"] as PackedStringArray).has("decorative"), "raycast filter is only called for non-air voxels with (cell, voxel_id, tags)")
 	var start_filtered: Dictionary = world.raycast_voxel(Vector3(2.5, 1.5, 2.5), Vector3.DOWN, 4.0, func(cell, voxel_id, tags):
 		return int(voxel_id) == 1
 	)
@@ -442,7 +442,7 @@ func _run() -> void:
 	manager.camera = camera
 	_check(manager.max_lights == 32 and manager.max_shadow_lights == 4 and is_equal_approx(manager.max_distance, 64.0), "light manager defaults are 32 lights / 4 shadows / 64 m")
 	manager.refresh()
-	# 6 torches + lamp_high + spot_probe = 8 lights
+	# 6 campfires + lamp_high + spot_probe = 8 lights
 	_check(manager.get_active_light_count() == 8, "light manager collects all luminous cells of loaded chunks (8 active)")
 	_check(manager.get_shadow_light_count() == 4, "default shadow budget caps shadowed lights at 4")
 	var spot_nodes := 0
@@ -482,9 +482,9 @@ func _run() -> void:
 	_check(energies_a == energies_b and energies_a.size() == 8, "flicker is deterministic from cell hash and simulation time")
 	var flicker_changed := false
 	for light_info in manager.get_debug_lights():
-		if absf(float((light_info as Dictionary)["energy"]) - 1.6) > 0.0001 and int((light_info as Dictionary)["priority"]) == 0:
+		if absf(float((light_info as Dictionary)["energy"]) - 2.4) > 0.0001 and int((light_info as Dictionary)["priority"]) == 0:
 			flicker_changed = true
-	_check(flicker_changed, "torch flicker modulates energy around the profile energy")
+	_check(flicker_changed, "campfire flicker modulates energy around the profile energy")
 	manager_b.queue_free()
 	# Unload chunk: move streaming far away -> chunk_unloaded clears lights.
 	world.set_stream_center(Vector3(500.0, 4.0, 500.0))

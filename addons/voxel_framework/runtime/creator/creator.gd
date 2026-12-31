@@ -76,7 +76,8 @@ func setup(p_pack: VoxelContentPack, embedded: bool = false, top_inset: float = 
 		var page: Control = _pages[id]
 		if page.has_method("prepare_pack"):
 			page.prepare_pack(pack)
-	_subtitle.text = "%s · v%s · IDs stables JSON + PNG (data-only)" % [str(pack.manifest.get("name", "Pack")), str(pack.manifest.get("version", "1.0.0"))]
+	var subtitle_tail := "" if embedded else " · IDs stables JSON + PNG (data-only)"
+	_subtitle.text = "%s · v%s%s" % [str(pack.manifest.get("name", "Pack")), str(pack.manifest.get("version", "1.0.0")), subtitle_tail]
 	dirty = false
 	var page_ids := get_page_ids()
 	var target := current_page_id if _pages.has(current_page_id) else (str(page_ids[0]) if not page_ids.is_empty() else "")
@@ -300,6 +301,7 @@ func _rebuild_tabs() -> void:
 		tab.button_group = group
 		tab.focus_mode = Control.FOCUS_NONE
 		tab.custom_minimum_size.y = 34
+		tab.add_theme_font_size_override("font_size", 12)
 		if entry.has("tooltip") and str(entry["tooltip"]) != "":
 			tab.tooltip_text = str(entry["tooltip"])
 		var page_id := str(entry["id"])
@@ -348,13 +350,18 @@ func _build_shell() -> void:
 	var row := Ui.hbox(10)
 	margin.add_child(row)
 	var title_box := Ui.vbox(0)
+	title_box.custom_minimum_size.x = 196
 	_title_label = Ui.title("Voxel Creator")
+	_title_label.clip_text = true
+	_title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title_box.add_child(_title_label)
 	_subtitle = Ui.muted("Pack")
+	_subtitle.clip_text = true
+	_subtitle.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title_box.add_child(_subtitle)
 	row.add_child(title_box)
 	var spacer := Control.new()
-	spacer.custom_minimum_size.x = 18
+	spacer.custom_minimum_size.x = 6
 	row.add_child(spacer)
 	_tab_row = Ui.hbox(4)
 	row.add_child(_tab_row)

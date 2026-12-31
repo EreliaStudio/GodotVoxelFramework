@@ -46,8 +46,8 @@ It provides:
 Design analyses for upcoming generic capabilities (entities/extension points, animation sound
 cues and rigs, visual effects/particles, fluids/water) live in
 [`docs/analysis/`](docs/analysis/README.md). The voxel vertical slice is implemented in
-0.25.0 (see `docs/VOXEL_VERTICAL_SLICE.md` in the repository root); the remaining analyses are
-proposals, not implemented features.
+0.25.0 and its example demo became a campfire in 0.25.1 (see `docs/VOXEL_VERTICAL_SLICE.md`
+in the repository root); the remaining analyses are proposals, not implemented features.
 
 To use it in a game: copy this directory into your Godot project's `addons/` folder (keep the
 compiled binaries in `bin/`), then follow `docs/PROJECT_SKELETON.md` and

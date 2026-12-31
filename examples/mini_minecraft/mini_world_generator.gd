@@ -28,8 +28,7 @@ var _voxel_pack: VoxelContentPack
 func _init(p_pack: VoxelContentPack = null) -> void:
 	_voxel_pack = p_pack
 	if _voxel_pack == null:
-		_voxel_pack = VoxelContentPack.new()
-		_voxel_pack.load_dir(ProjectSettings.globalize_path("res://starter_pack"))
+		_voxel_pack = VoxelContentPack.load_or_create()
 	# Ensure the game biome content type/definitions exist even when the generator is used
 	# outside main.gd (tests, dedicated tools). Existing saved biomes are kept.
 	MiniVoxelContent.install(_voxel_pack)

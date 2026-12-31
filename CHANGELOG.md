@@ -2,6 +2,44 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.25.1] — 2026-12-31
+
+Example campfire voxel replaces the torch demo (render fix), Studio layout/material preview
+fixes and refreshed editor/game screenshots.
+
+### Changed
+
+- **Example layer** (addon stays generic): `MiniVoxelTorch` is replaced by
+  `MiniVoxelCampfire` (registry id 100 kept). Generated 4×2 atlas (32 px tiles, 128×64):
+  wooden slab side planks (tile 0), four flame flipbook frames (tiles 1–4), charred ember slab
+  top (tile 5). Render shape `campfire_render`: wooden slab base + two crossed flame quads on
+  top, quad UVs inset by one texel. Collision shape `campfire_collision`: slab box
+  `[0.04,0,0.04]..[0.96,0.25,0.96]` only (no flame geometry). Material `campfire`:
+  `alpha_scissor`, `cull_mode disabled`, emission `[1.0, 0.5, 0.16]` energy 0.32. Voxel
+  `campfire`: slots `base_side` tile 0 / `base_top` tile 5 / `fire` tile 1 flipbook 4 frames /
+  700 ms / stride 1, tags `campfire`, `light_source`, `decorative`, omni light energy 2.2 /
+  range 7.5 / offset `[0.5,0.55,0.5]` / shadow / flicker 0.12 @ 5. `spawn_room.json` places
+  four campfires; `MiniVoxelCampfire.install` cleans leftover 0.25.0 torch definitions/PNG
+  from existing working packs.
+- **Voxel base shader**: nearest atlas sampler is non-repeating (`repeat_disable`) and the
+  fragment lookup is clamped half a texel inside the atlas so edge-on quads never wrap/sample
+  outside the atlas.
+- **Studio**: embedded content editor top bar no longer clips title/subtitle (`Éditeur de
+  contenu`, pack name/version) and tabs are tighter; Material page live preview now shows the
+  first voxel using the selected material (campfire instead of an empty tile-0 cube) with a
+  compact layout and editor-only environment selector (day / neutral / dark); layout fixes so
+  the page fits 1280×800.
+- **Docs/screenshots**: refreshed `creator-material.png`, `creator-collision.png`,
+  `creator-shape.png`, `creator-voxel.png`, `studio-content.png`; new `game-campfire.png` and
+  `game-campfire-night.png` (dimmed light showing the pooled omni light); README, MINI_MINECRAFT,
+  VOXEL_VERTICAL_SLICE, CONTENT_PACK, VOXELS_AND_MODELS and analysis docs updated from torch to
+  campfire; version bumped to 0.25.1.
+- **Tests/tools**: `tests/voxel_slice_test.gd` updated for the campfire (85 checks);
+  `tests/generator_test.gd` installs content on a `user://` pack copy instead of writing into
+  `res://starter_pack`, and `MiniVoxelWorldGenerator`'s default pack uses
+  `load_or_create()`; capture helper gained `--preview-env`, `--look`, `--no-hud` and
+  `--dim-light`.
+
 ## [0.25.0] — 2026-12-31
 
 Voxel vertical slice: per-voxel materials/atlases, flipbook tiles, render/collision shape split,
