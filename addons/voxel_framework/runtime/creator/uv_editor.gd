@@ -2,14 +2,19 @@ class_name VoxelUvEditor
 extends Control
 ## Compact 2D UV editor (0..1 square) for a shape face: shows the face polygon in UV space
 ## with numbered vertices (matching the 3D face overlay) and supports dragging points.
+## Any simple polygon is supported (triangle, quad, convex or concave N-gon); the fill uses
+## the face's 3D triangulation indices so diagonals match the mesher/texture split.
 
 signal uv_changed(index: int, uv: Vector2)
 signal point_selected(index: int)
+signal edit_started
+signal edit_finished
 
 const MARGIN := 16.0
 const HIT_RADIUS := 12.0
 
 var uvs: PackedVector2Array = PackedVector2Array()
+var triangles: PackedInt32Array = PackedInt32Array()
 var selected_index := -1
 
 var _dragging := -1
@@ -21,8 +26,9 @@ func _ready() -> void:
 	focus_mode = Control.FOCUS_NONE
 
 
-func set_uvs(new_uvs: PackedVector2Array, selected: int = -1) -> void:
+func set_uvs(new_uvs: PackedVector2Array, selected: int = -1, new_triangles: PackedInt32Array = PackedInt32Array()) -> void:
 	uvs = new_uvs.duplicate()
+	triangles = new_triangles.duplicate()
 	selected_index = selected
 	queue_redraw()
 
@@ -56,6 +62,20 @@ func _local_to_uv(pos: Vector2) -> Vector2:
 		clampf((pos.y - r.position.y) / maxf(1.0, r.size.y), 0.0, 1.0))
 
 
+func _fill_triangle_indices(poly: PackedVector2Array) -> PackedInt32Array:
+	if uvs.size() >= 3:
+		var usable := triangles.size() >= 3 and triangles.size() % 3 == 0
+		if usable:
+			for index in triangles:
+				if index < 0 or index >= uvs.size():
+					usable = false
+					break
+		if usable:
+			return triangles
+		return Geometry2D.triangulate_polygon(poly)
+	return PackedInt32Array()
+
+
 func _draw() -> void:
 	var r := _area()
 	var font := get_theme_default_font()
@@ -69,22 +89,33 @@ func _draw() -> void:
 	if font != null:
 		draw_string(font, Vector2(r.position.x, r.end.y + 13.0), "U  0 → 1", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.55, 0.66, 0.82))
 		draw_string(font, Vector2(r.position.x, r.position.y - 4.0), "V  0 → 1", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.55, 0.66, 0.82))
+	var poly := PackedVector2Array()
+	for uv in uvs:
+		poly.append(_uv_to_local(uv))
+	var fill_indices: PackedInt32Array = _fill_triangle_indices(poly) if uvs.size() >= 3 else PackedInt32Array()
+	if not fill_indices.is_empty():
+		var fill := Color(0.22, 0.74, 1.0, 0.10)
+		for i in range(0, fill_indices.size(), 3):
+			draw_colored_polygon(PackedVector2Array([
+				poly[fill_indices[i]], poly[fill_indices[i + 1]], poly[fill_indices[i + 2]]]), fill)
+		if uvs.size() > 3:
+			var diagonal := Color(0.42, 0.82, 1.0, 0.24)
+			var count := uvs.size()
+			for i in range(0, fill_indices.size(), 3):
+				var tri := [fill_indices[i], fill_indices[i + 1], fill_indices[i + 2]]
+				for edge in 3:
+					var a: int = tri[edge]
+					var b: int = tri[(edge + 1) % 3]
+					if (a + 1) % count == b or (b + 1) % count == a:
+						continue
+					draw_line(poly[a], poly[b], diagonal, 1.0, true)
 	if uvs.size() >= 2:
 		for i in uvs.size():
-			var a := _uv_to_local(uvs[i])
-			var b := _uv_to_local(uvs[(i + 1) % uvs.size()])
+			var a := poly[i]
+			var b := poly[(i + 1) % uvs.size()]
 			draw_line(a, b, Color(0.25, 0.75, 1.0, 0.65), 1.5, true)
-	if uvs.size() >= 3:
-		var poly := PackedVector2Array()
-		for uv in uvs:
-			poly.append(_uv_to_local(uv))
-		var indices := Geometry2D.triangulate_polygon(poly)
-		if not indices.is_empty():
-			var fill := Color(0.22, 0.74, 1.0, 0.10)
-			for i in range(0, indices.size(), 3):
-				draw_colored_polygon(PackedVector2Array([poly[indices[i]], poly[indices[i + 1]], poly[indices[i + 2]]]), fill)
 	for i in uvs.size():
-		var pos := _uv_to_local(uvs[i])
+		var pos := poly[i]
 		var selected := i == selected_index
 		var color := Color("#FDE68A") if selected else Color("#7DD3FC")
 		draw_circle(pos, 7.0, Color("#061120"))
@@ -119,11 +150,13 @@ func _gui_input(event: InputEvent) -> void:
 				selected_index = best
 				_dragging = best
 				emit_signal("point_selected", best)
+				emit_signal("edit_started")
 				queue_redraw()
 				accept_event()
 		else:
 			if _dragging >= 0:
 				_dragging = -1
+				emit_signal("edit_finished")
 				accept_event()
 	elif event is InputEventMouseMotion and _dragging >= 0:
 		var mm := event as InputEventMouseMotion

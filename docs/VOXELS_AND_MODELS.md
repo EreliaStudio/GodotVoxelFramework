@@ -6,7 +6,7 @@ native runtime resources, and two runtime paths built on it:
 ```text
 starter_pack/ or user://pack (JSON + PNG, no scripts)
   materials/*.json       atlas PNG + tile grid + render params (+ emission)
-  shapes/*.json          render shapes: convex polygons in a unit cube (slots + UVs)
+  shapes/*.json          render shapes: simple convex/concave polygons in a unit cube (slots + UVs)
   collision_shapes/*.json geometry-only convex polygons (no slots/UVs)
   voxels/*.json          registry id + render shape + optional collision + material +
                          slot tiles/flipbook + tags + optional light profile
@@ -60,16 +60,21 @@ characters is planned for the character/entity chantier.
 
 ## 2. Render shapes, voxels, flipbook slots
 
-A **render shape** (`shapes/<id>.json`, Studio **Forme**) is a set of convex polygons in the
-unit cube `[0,1]³`; each polygon has `positions`, `uvs` (normalized `[0,1]` inside the slot's
-image rectangle) and a `slot` name. The shared SketchUp-style workspace (**Crayon** +
+A **render shape** (`shapes/<id>.json`, Studio **Forme**) is a set of simple planar polygons
+(convex or concave) in the unit cube `[0,1]³`; each polygon has `positions`, `uvs` (normalized
+`[0,1]` inside the slot's image rectangle), a `slot` name and an optional per-face `name`.
+Concave faces (e.g. a single staircase side with more than 4 vertices) are ear-clipped into
+`N-2` triangles for preview/CSG/meshing; their UVs follow the face vertices and the mesher
+adds the chosen slot tile/span offset. The shared SketchUp-style workspace (**Crayon** +
 **Pousser/Tirer**, Undo/Redo, snap, shortcuts) draws free profiles on any visible face or on
 the y=0 ground plane and extrudes/carves them inside the unit cube (concave profiles are triangulated into convex
 polygons; new faces inherit the face slot or the chosen ground slot). Shapes support optional
 per-face `name` metadata, face-slot renaming (synced to voxels using the shape) and
 per-vertex UVs in [0,1]: the face inspector highlights/selects a face with numbered 3D
-vertex labels and provides a 2D 0–1 UV editor (drag numbered points or edit U/V). The mesher
-adds the selected slot tile/span offsets to these UVs when baking chunk vertices. It holds **all** visual geometry, including non-solid
+vertex labels and provides a 2D 0–1 UV editor (drag numbered points or edit U/V; triangles,
+quads and concave N-gons all work, with the same triangulation edges as the mesher; a drag
+records one undo step). The mesher adds the selected slot tile/span offsets to these UVs
+when baking chunk vertices. It holds **all** visual geometry, including non-solid
 geometry such as crossed quads, grass or vines (no `render_parts`). Shapes stay inside the unit
 cell and are compiled into 8 oriented variants (4 horizontal turns × vertical flip; orientation
 bits `(turns & 3) | (flip ? 4 : 0)`).
@@ -338,9 +343,10 @@ golem.play("walk")
 
 - `registry_id` must be unique and > 0; adding a voxel in Studio does not collide because the
   editor checks existing ids.
-- Shape polygons must stay inside the unit cube and remain convex; every render shape slot must
-  be configured in the voxel's `slots` map, and every frame rectangle must fit in the material
-  atlas without overlapping.
+- Render shape polygons must stay inside the unit cube and be simple planar polygons (convex
+  or concave; concave faces are ear-clipped automatically — collision shapes stay convex);
+  every render shape slot must be configured in the voxel's `slots` map, and every frame
+  rectangle must fit in the material atlas without overlapping.
 - A voxel without `collision.shape` is traversable; collision never comes from render geometry.
 - Model `parent` is an integer **index**, not a node name; `slot` must exist on the parent
   part.

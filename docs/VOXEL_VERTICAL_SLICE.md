@@ -96,8 +96,10 @@ starter pack version is newer (existing rule, starter becomes 2.0.0).
 Existing schema and editor stay: `data.slots` + `data.polygons[{slot, positions, uvs}]`.
 All visual geometry of a cell lives here, including non-solid geometry (crossed flame
 quads, grass, vines); there is no `render_parts`. `positions` are in the unit cube;
-polygons are convex and consistently wound. `uvs` are normalized `[0,1]` **within the
-slot's image rectangle** (one tile or a `tile_span` rectangle).
+polygons are simple planar polygons (convex or concave) and consistently wound; concave
+faces are ear-clipped for preview/CSG/meshing. `uvs` are normalized `[0,1]` **within the
+slot's image rectangle** (one tile or a `tile_span` rectangle) and can be edited per vertex in
+the Forme face inspector.
 
 ### 1.3 Collision shape (`collision_shapes/<id>.json`)
 
@@ -114,8 +116,9 @@ Dedicated geometry-only format (no slots, UVs, materials or textures):
 (The campfire collision is a box `[0.04, 0, 0.04]..[0.96, 0.25, 0.96]` baked into its six
 convex faces; only the slab collides, never the flame quads.)
 
-- Every polygon is convex, coplanar, 3+ vertices, inside `[0,1]^3`, non-degenerate and
-  consistently wound. The editor bakes box/prism/CSG operations into final convex polygons.
+- Every collision polygon is convex, coplanar, 3+ vertices, inside `[0,1]^3`, non-degenerate
+  and consistently wound. The collision editor bakes box/prism/CSG operations into final
+  convex polygons. (Render shapes also accept concave simple faces, which are ear-clipped.)
 - C++ resource `VoxelCollisionShape` (geometry-only, independent from `VoxelShape`).
 
 ### 1.4 Voxel (`voxels/<id>.json`)

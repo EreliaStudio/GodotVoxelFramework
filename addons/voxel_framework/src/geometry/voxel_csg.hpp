@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -44,6 +45,16 @@ namespace vx
 
 	[[nodiscard]] Vector3 csg_polygon_normal(const std::vector<CsgVertex> &vertices);
 	[[nodiscard]] float csg_polygon_area(const std::vector<CsgVertex> &vertices);
+	// Convexity (collinear edges allowed) and ear-clipped triangulation indices for simple
+	// convex or concave planar polygons. Convex polygons use a fan matching the renderer.
+	[[nodiscard]] bool csg_polygon_is_convex(const std::vector<CsgVertex> &vertices, const Vector3 &normal);
+	[[nodiscard]] bool csg_polygon_triangulate_indices(
+		const std::vector<CsgVertex> &vertices,
+		const Vector3 &normal,
+		std::vector<std::array<int32_t, 3>> &triangles);
+	// Non-convex polygons are split into triangles (UVs/slot/name preserved); convex polygons
+	// are returned as-is so quads/triangles keep their existing bake layout.
+	[[nodiscard]] std::vector<CsgPolygon> csg_triangulate_concave_polygon(const CsgPolygon &polygon);
 	[[nodiscard]] std::vector<CsgPolygon> csg_make_box(
 		const Vector3 &minimum,
 		const Vector3 &maximum,

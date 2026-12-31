@@ -588,6 +588,117 @@ namespace vx
 		}
 	}
 
+	bool csg_polygon_is_convex(const std::vector<CsgVertex> &vertices, const Vector3 &normal)
+	{
+		const std::size_t count = vertices.size();
+		if (count <= 3)
+		{
+			return true;
+		}
+		const Vector3 n = normal.length_squared() > 1.0e-12f ? normal.normalized() : csg_polygon_normal(vertices);
+		for (std::size_t i = 0; i < count; ++i)
+		{
+			const Vector3 &a = vertices[i].position;
+			const Vector3 &b = vertices[(i + 1) % count].position;
+			const Vector3 &c = vertices[(i + 2) % count].position;
+			if ((b - a).cross(c - b).dot(n) < -1.0e-5f)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool csg_polygon_triangulate_indices(
+		const std::vector<CsgVertex> &vertices,
+		const Vector3 &normal,
+		std::vector<std::array<int32_t, 3>> &triangles)
+	{
+		triangles.clear();
+		const int count = static_cast<int>(vertices.size());
+		if (count < 3)
+		{
+			return false;
+		}
+		const Vector3 n = normal.length_squared() > 1.0e-12f ? normal.normalized() : csg_polygon_normal(vertices);
+		if (csg_polygon_is_convex(vertices, n))
+		{
+			triangles.reserve(static_cast<std::size_t>(count - 2));
+			for (int i = 1; i + 1 < count; ++i)
+			{
+				triangles.push_back({0, i, i + 1});
+			}
+			return true;
+		}
+		const Vector3 helper = std::abs(n.y) < 0.9f ? Vector3(0, 1, 0) : Vector3(1, 0, 0);
+		const Vector3 u = helper.cross(n).normalized();
+		const Vector3 v = n.cross(u);
+		const Vector3 origin = vertices[0].position;
+		std::vector<Profile2D> flat;
+		std::vector<int32_t> order;
+		flat.reserve(static_cast<std::size_t>(count));
+		order.reserve(static_cast<std::size_t>(count));
+		for (int i = 0; i < count; ++i)
+		{
+			const Vector3 delta = vertices[static_cast<std::size_t>(i)].position - origin;
+			flat.push_back({delta.dot(u), delta.dot(v)});
+			order.push_back(i);
+		}
+		const float area = profile_polygon_area2(flat);
+		if (std::abs(area) < 1.0e-8f)
+		{
+			return false;
+		}
+		if (area < 0.0f)
+		{
+			std::reverse(flat.begin(), flat.end());
+			std::reverse(order.begin(), order.end());
+		}
+		std::vector<std::array<int, 3>> local;
+		if (!profile_ear_clip(flat, local))
+		{
+			return false;
+		}
+		triangles.reserve(local.size());
+		for (const std::array<int, 3> &tri : local)
+		{
+			triangles.push_back({
+				order[static_cast<std::size_t>(tri[0])],
+				order[static_cast<std::size_t>(tri[1])],
+				order[static_cast<std::size_t>(tri[2])]});
+		}
+		return !triangles.empty();
+	}
+
+	std::vector<CsgPolygon> csg_triangulate_concave_polygon(const CsgPolygon &polygon)
+	{
+		if (polygon.vertices.size() < 4 || csg_polygon_is_convex(polygon.vertices, polygon.plane.normal))
+		{
+			return {polygon};
+		}
+		std::vector<std::array<int32_t, 3>> indices;
+		if (!csg_polygon_triangulate_indices(polygon.vertices, polygon.plane.normal, indices))
+		{
+			return {polygon};
+		}
+		std::vector<CsgPolygon> pieces;
+		pieces.reserve(indices.size());
+		for (const std::array<int32_t, 3> &tri : indices)
+		{
+			CsgPolygon piece;
+			piece.plane = polygon.plane;
+			piece.slot = polygon.slot;
+			piece.name = polygon.name;
+			piece.vertices.reserve(3);
+			for (int32_t corner = 0; corner < 3; ++corner)
+			{
+				piece.vertices.push_back(polygon.vertices[static_cast<std::size_t>(tri[static_cast<std::size_t>(corner)])]);
+			}
+			pieces.push_back(std::move(piece));
+		}
+		return pieces;
+	}
+
 	bool csg_profile_is_valid(const std::vector<Vector3> &profile, const Vector3 &plane_normal)
 	{
 		std::vector<Vector3> clean3d;

@@ -395,9 +395,27 @@ namespace vx
 			{
 				const godot::Array array = values;
 				positions.clear();
+				positions.reserve(static_cast<std::size_t>(array.size()));
 				for (int64_t i = 0; i < array.size(); ++i)
 				{
-					positions.push_back(Vector3(array[i]));
+					const godot::Variant point = array[i];
+					if (point.get_type() == godot::Variant::VECTOR3)
+					{
+						positions.push_back(Vector3(point));
+					}
+					else if (point.get_type() == godot::Variant::ARRAY)
+					{
+						const godot::Array coordinates = point;
+						if (coordinates.size() < 3)
+						{
+							return false;
+						}
+						positions.push_back(Vector3(static_cast<float>(coordinates[0]), static_cast<float>(coordinates[1]), static_cast<float>(coordinates[2])));
+					}
+					else
+					{
+						return false;
+					}
 				}
 				return true;
 			}
@@ -444,9 +462,27 @@ namespace vx
 			{
 				const godot::Array array = values;
 				uvs.clear();
+				uvs.reserve(static_cast<std::size_t>(array.size()));
 				for (int64_t i = 0; i < array.size(); ++i)
 				{
-					uvs.push_back(Vector2(array[i]));
+					const godot::Variant entry = array[i];
+					if (entry.get_type() == godot::Variant::VECTOR2)
+					{
+						uvs.push_back(Vector2(entry));
+					}
+					else if (entry.get_type() == godot::Variant::ARRAY)
+					{
+						const godot::Array coordinates = entry;
+						if (coordinates.size() < 2)
+						{
+							return false;
+						}
+						uvs.push_back(Vector2(static_cast<float>(coordinates[0]), static_cast<float>(coordinates[1])));
+					}
+					else
+					{
+						return false;
+					}
 				}
 				return true;
 			}
@@ -489,6 +525,7 @@ namespace vx
 		godot::ClassDB::bind_method(godot::D_METHOD("set_face_name", "index", "name"), &VoxelShape::set_face_name);
 		godot::ClassDB::bind_method(godot::D_METHOD("set_face_slot", "index", "slot"), &VoxelShape::set_face_slot);
 		godot::ClassDB::bind_method(godot::D_METHOD("set_face_uv", "index", "vertex_index", "uv"), &VoxelShape::set_face_uv);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_face_triangles", "index"), &VoxelShape::get_face_triangles);
 		godot::ClassDB::bind_method(godot::D_METHOD("get_shape_data"), &VoxelShape::get_shape_data);
 		godot::ClassDB::bind_method(godot::D_METHOD("set_shape_data", "data"), &VoxelShape::set_shape_data);
 		godot::ClassDB::bind_method(godot::D_METHOD("validate"), &VoxelShape::validate);
@@ -568,7 +605,17 @@ namespace vx
 			}
 			polygon.plane.normal = csg_polygon_normal(polygon.vertices);
 			polygon.plane.w = polygon.plane.normal.dot(polygon.vertices[0].position);
-			result.push_back(std::move(polygon));
+			if (polygon.vertices.size() > 3 && !csg_polygon_is_convex(polygon.vertices, polygon.plane.normal))
+			{
+				for (CsgPolygon &piece : csg_triangulate_concave_polygon(polygon))
+				{
+					result.push_back(std::move(piece));
+				}
+			}
+			else
+			{
+				result.push_back(std::move(polygon));
+			}
 		}
 		return result;
 	}
@@ -819,6 +866,39 @@ namespace vx
 		return {};
 	}
 
+	godot::PackedInt32Array VoxelShape::get_face_triangles(int index) const
+	{
+		godot::PackedInt32Array result;
+		if (index < 0 || index >= _polygons.size())
+		{
+			return result;
+		}
+		const std::vector<Vector3> positions = polygon_positions(index);
+		if (positions.size() < 3)
+		{
+			return result;
+		}
+		std::vector<CsgVertex> vertices;
+		vertices.reserve(positions.size());
+		for (const Vector3 &position : positions)
+		{
+			vertices.push_back({position, Vector2(0, 0)});
+		}
+		std::vector<std::array<int32_t, 3>> triangles;
+		if (!csg_polygon_triangulate_indices(vertices, polygon_normal(positions), triangles))
+		{
+			return result;
+		}
+		result.resize(static_cast<int64_t>(triangles.size() * 3));
+		for (std::size_t i = 0; i < triangles.size(); ++i)
+		{
+			result[static_cast<int64_t>(i * 3 + 0)] = triangles[i][0];
+			result[static_cast<int64_t>(i * 3 + 1)] = triangles[i][1];
+			result[static_cast<int64_t>(i * 3 + 2)] = triangles[i][2];
+		}
+		return result;
+	}
+
 	godot::Dictionary VoxelShape::get_shape_data() const
 	{
 		godot::Dictionary data;
@@ -899,36 +979,19 @@ namespace vx
 				continue;
 			}
 			const Vector3 normal = polygon_normal(positions);
-			double area = 0.0;
-			for (std::size_t k = 1; k + 1 < positions.size(); ++k)
-			{
-				area += static_cast<double>((positions[k] - positions[0]).cross(positions[k + 1] - positions[0]).length()) * 0.5;
-			}
-			if (area < 1.0e-7)
-			{
-				errors.push_back(prefix + godot::String("face dégénérée."));
-				continue;
-			}
-			bool convex = true;
 			bool coplanar = true;
 			const std::size_t count = positions.size();
 			for (std::size_t k = 0; k < count; ++k)
 			{
 				const Vector3 &a = positions[k];
-				const Vector3 &b = positions[(k + 1) % count];
-				const Vector3 &c = positions[(k + 2) % count];
-				if ((b - a).cross(c - b).dot(normal) < -1.0e-5f)
-				{
-					convex = false;
-				}
 				if (std::abs((a - positions[0]).dot(normal)) > 2.0e-3f)
 				{
 					coplanar = false;
 				}
 			}
-			if (!convex)
+			if (!csg_profile_is_valid(positions, normal))
 			{
-				errors.push_back(prefix + godot::String("polygone non convexe."));
+				errors.push_back(prefix + godot::String("polygone invalide (auto-intersection ou dégénéré)."));
 			}
 			if (!coplanar)
 			{
@@ -1019,7 +1082,7 @@ namespace vx
 		const std::vector<Vector3> positions = polygon_positions(index);
 		const Vector3 normal = face_normal(index);
 		const std::string slot = std::string(polygon_slot(index).utf8().get_data());
-		const std::vector<CsgPolygon> cutter = csg_make_prism(positions, normal, depth, slot);
+		const std::vector<CsgPolygon> cutter = csg_make_profile_prism(positions, normal, depth, slot);
 		const std::vector<CsgPolygon> result = depth > 0.0f ? csg_union(current, cutter) : csg_subtract(current, cutter);
 		if (result.empty())
 		{

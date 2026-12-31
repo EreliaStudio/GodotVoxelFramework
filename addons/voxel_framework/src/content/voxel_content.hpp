@@ -56,6 +56,7 @@ namespace vx
 		[[nodiscard]] godot::String set_face_name(int index, const godot::String &name);
 		[[nodiscard]] godot::String set_face_slot(int index, const godot::String &slot);
 		[[nodiscard]] godot::String set_face_uv(int index, int vertex_index, const godot::Vector2 &uv);
+		[[nodiscard]] godot::PackedInt32Array get_face_triangles(int index) const;
 		[[nodiscard]] godot::Dictionary get_shape_data() const;
 		void set_shape_data(const godot::Dictionary &data);
 		[[nodiscard]] godot::Array validate() const;

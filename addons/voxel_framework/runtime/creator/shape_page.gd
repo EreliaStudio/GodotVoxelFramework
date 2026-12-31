@@ -34,6 +34,8 @@ var _uv_row_buttons: Array = []
 var _uv_u_spins: Array = []
 var _uv_v_spins: Array = []
 var _selected_face_vertex := -1
+var _uv_drag_active := false
+var _uv_drag_snapshot_taken := false
 var _updating_inspector := false
 
 var _selected_id := ""
@@ -164,6 +166,8 @@ func _build() -> void:
 	_uv_editor.custom_minimum_size = Vector2(180, 180)
 	_uv_editor.uv_changed.connect(_on_uv_editor_changed)
 	_uv_editor.point_selected.connect(_on_uv_point_selected)
+	_uv_editor.edit_started.connect(_on_uv_edit_started)
+	_uv_editor.edit_finished.connect(_on_uv_edit_finished)
 	uv_holder.add_child(_uv_editor)
 	var uv_scroll := Ui.scroll()
 	uv_scroll.custom_minimum_size.y = 124
@@ -395,16 +399,24 @@ func _refresh_face_panel() -> void:
 	_face_slot_edit.text = str(face.get("slot", ""))
 	var positions: PackedVector3Array = face.get("positions", PackedVector3Array())
 	var normal: Vector3 = face.get("normal", Vector3.UP)
+	var tri_indices: PackedInt32Array = face.get("triangles", PackedInt32Array())
 	var area := 0.0
-	if positions.size() >= 3:
+	if tri_indices.size() >= 3 and tri_indices.size() % 3 == 0:
+		for t in range(0, tri_indices.size(), 3):
+			var ia: int = tri_indices[t]
+			var ib: int = tri_indices[t + 1]
+			var ic: int = tri_indices[t + 2]
+			if ia >= 0 and ib >= 0 and ic >= 0 and ia < positions.size() and ib < positions.size() and ic < positions.size():
+				area += (positions[ib] - positions[ia]).cross(positions[ic] - positions[ia]).length() * 0.5
+	elif positions.size() >= 3:
 		for i in range(1, positions.size() - 1):
 			area += (positions[i] - positions[0]).cross(positions[i + 1] - positions[0]).length() * 0.5
-	_face_info_label.text = "%d sommets · aire %.4f\nNormale (%.2f, %.2f, %.2f)" % [positions.size(), area, normal.x, normal.y, normal.z]
+	_face_info_label.text = "%d sommets · %d triangles · aire %.4f\nNormale (%.2f, %.2f, %.2f)" % [positions.size(), tri_indices.size() / 3, area, normal.x, normal.y, normal.z]
 	var uvs: PackedVector2Array = face.get("uvs", PackedVector2Array())
 	if _selected_face_vertex >= uvs.size():
 		_selected_face_vertex = -1
 	if _uv_editor != null:
-		_uv_editor.set_uvs(uvs, _selected_face_vertex)
+		_uv_editor.set_uvs(uvs, _selected_face_vertex, tri_indices)
 	_rebuild_uv_rows(uvs)
 	_updating_inspector = false
 
@@ -476,10 +488,23 @@ func _on_uv_point_selected(index: int) -> void:
 		_workspace.rebuild_overlay()
 
 
+func _on_uv_edit_started() -> void:
+	_uv_drag_active = true
+	_uv_drag_snapshot_taken = false
+
+
+func _on_uv_edit_finished() -> void:
+	_uv_drag_active = false
+	_uv_drag_snapshot_taken = false
+
+
 func _on_uv_editor_changed(index: int, uv: Vector2) -> void:
 	if _updating_inspector:
 		return
-	_apply_face_uv(index, uv)
+	var take_snapshot := not (_uv_drag_active and _uv_drag_snapshot_taken)
+	var changed := _apply_face_uv(index, uv, take_snapshot)
+	if changed and _uv_drag_active:
+		_uv_drag_snapshot_taken = true
 	if index >= 0 and index < _uv_u_spins.size():
 		_updating_inspector = true
 		(_uv_u_spins[index] as SpinBox).value = uv.x
@@ -498,25 +523,32 @@ func _on_uv_spin_changed(value: float, index: int, axis: int) -> void:
 		uv.x = clampf(value, 0.0, 1.0)
 	else:
 		uv.y = clampf(value, 0.0, 1.0)
-	_apply_face_uv(index, uv)
+	_apply_face_uv(index, uv, true)
 	if _uv_editor != null:
 		_uv_editor.update_point(index, uv)
 
 
-func _apply_face_uv(index: int, uv: Vector2) -> void:
+func _apply_face_uv(index: int, uv: Vector2, take_snapshot: bool = true) -> bool:
 	if _shape == null or _selected_face < 0 or _selected_face >= _faces.size():
-		return
+		return false
 	var uvs: PackedVector2Array = _faces[_selected_face].get("uvs", PackedVector2Array())
 	if index < 0 or index >= uvs.size():
-		return
+		return false
 	uv = Vector2(clampf(uv.x, 0.0, 1.0), clampf(uv.y, 0.0, 1.0))
+	if uvs[index].distance_to(uv) < 1.0e-5:
+		return false
+	if take_snapshot:
+		_push_undo()
 	var err: String = _shape.set_face_uv(_selected_face, index, uv)
 	if err != "":
+		if take_snapshot and not _undo_stack.is_empty():
+			_undo_stack.pop_back()
 		_set_message(err, true)
-		return
+		return false
 	uvs[index] = uv
 	_faces[_selected_face]["uvs"] = uvs
 	_persist_shape_data()
+	return true
 
 
 func _persist_shape_data() -> void:
@@ -723,6 +755,7 @@ func _collect_faces() -> void:
 			"slot": str(polygon.get("slot", "")),
 			"name": str(polygon.get("name", "")),
 			"uvs": polygon.get("uvs", PackedVector2Array()),
+			"triangles": _shape.get_face_triangles(i),
 		})
 
 

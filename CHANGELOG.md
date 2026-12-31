@@ -2,6 +2,46 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.32.0] — 2026-12-31
+
+Arbitrary N-gon faces (convex or concave) in the UV editor + UV-edit undo/round-trip fixes.
+
+### Added
+
+- **Concave N-gon face support** in render shapes: `VoxelShape.validate()` now accepts simple
+  coplanar convex or concave polygons (self-intersecting bowties are still rejected); shared
+  C++ helpers `csg_polygon_triangulate_indices` / `csg_triangulate_concave_polygon` ear-clip
+  non-convex faces into triangles for preview, CSG and registry baking (preserving UVs, slot
+  and face name). Exposed **`VoxelShape.get_face_triangles(index)`** (fan for convex faces,
+  ear-clipped for concave staircase faces). `VoxelShape.extrude_face` now uses the
+  concave-aware profile prism. Collision shapes keep their convex-only contract.
+- **`VoxelUvEditor` for any simple polygon**: the 2D 0–1 square fills the face using the
+  exact 3D triangulation indices (fallback `Geometry2D.triangulate_polygon`) and draws the
+  internal triangle edges, so triangles (3 points), quads and 8+ vertex concave faces show
+  the same split as the mesher. `edit_started`/`edit_finished` signals drive one undo step per
+  full drag.
+- **Face info** now shows `N sommets · M triangles · aire` computed from the ear-clipped
+  triangles (correct concave area); the selected-face 3D overlay uses the same triangles.
+- **UV-edit undo**: dragging a point records a single undo snapshot; U/V SpinBox edits snapshot
+  per change; Undo restores the previous UVs.
+
+### Fixed
+
+- Shape data JSON round-trip: C++ `extract_positions`/`extract_uvs` now parse nested arrays
+  (`[[x,y,z]]`, `[[u,v]]`) as produced by `shape_to_dict`, so `VoxelShape.set_shape_data()`
+  / Undo restores actual positions and UVs instead of zeroed vectors (previously undo after
+  UV edits reset all UVs to 0,0 and corrupted geometry).
+- Face/slot/UV edits preserve face names and UVs through undo and CSG operations.
+
+### Tests & docs
+
+- `tests/tests.gd` +10 checks (**282 contract assertions; full suite 986 assertions**) covering
+  shape data round-trip, concave 8-vertex staircase face validation/triangulation, bowtie
+  rejection, mesher cap ear-clipping + slot tile UV offset, 8-point UV editor drag persistence,
+  single-step drag undo, undo UV restore and the 3-point triangular face UI.
+- Docs updated (README, ARCHITECTURE, STUDIO, VOXELS_AND_MODELS, CONTENT_PACK,
+  VOXEL_VERTICAL_SLICE, MINI_MINECRAFT, MINI_MINECRAFT_SCREENS, addon README); version 0.32.0.
+
 ## [0.31.0] — 2026-12-31
 
 Selected face visual with numbered vertices and per-face 2D UV editing.

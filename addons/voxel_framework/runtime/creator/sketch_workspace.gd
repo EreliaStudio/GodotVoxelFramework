@@ -1158,6 +1158,45 @@ func _overlay_material(color: Color, over_depth: bool = false) -> StandardMateri
 	return material
 
 
+func _face_triangle_indices(face: Dictionary, positions: PackedVector3Array) -> PackedInt32Array:
+	var provided = face.get("triangles", null)
+	if provided is PackedInt32Array:
+		var packed := provided as PackedInt32Array
+		if not packed.is_empty() and packed.size() % 3 == 0:
+			var valid := true
+			for index in packed:
+				if index < 0 or index >= positions.size():
+					valid = false
+					break
+			if valid:
+				return packed
+	var fallback := PackedInt32Array()
+	if positions.size() <= 4:
+		for i in range(1, positions.size() - 1):
+			fallback.append(0)
+			fallback.append(i)
+			fallback.append(i + 1)
+		return fallback
+	var normal: Vector3 = face.get("normal", Vector3.UP)
+	var abs_normal := normal.abs()
+	var poly := PackedVector2Array()
+	for point in positions:
+		if abs_normal.y >= abs_normal.x and abs_normal.y >= abs_normal.z:
+			poly.append(Vector2(point.x, point.z))
+		elif abs_normal.x >= abs_normal.z:
+			poly.append(Vector2(point.y, point.z))
+		else:
+			poly.append(Vector2(point.x, point.y))
+	var triangulated := Geometry2D.triangulate_polygon(poly)
+	if not triangulated.is_empty():
+		return triangulated
+	for i in range(1, positions.size() - 1):
+		fallback.append(0)
+		fallback.append(i)
+		fallback.append(i + 1)
+	return fallback
+
+
 func _add_face_highlight(parent: Node3D, face: Dictionary, color: Color) -> void:
 	var positions: PackedVector3Array = face.get("positions", PackedVector3Array())
 	if positions.size() < 3:
@@ -1168,10 +1207,11 @@ func _add_face_highlight(parent: Node3D, face: Dictionary, color: Color) -> void
 	var indices := PackedInt32Array()
 	for i in positions.size():
 		vertices.append(positions[i] + normal * 0.004)
-	for i in range(1, positions.size() - 1):
-		indices.append(0)
-		indices.append(i + 1)
-		indices.append(i)
+	var triangles := _face_triangle_indices(face, positions)
+	for t in range(0, triangles.size(), 3):
+		indices.append(triangles[t])
+		indices.append(triangles[t + 2])
+		indices.append(triangles[t + 1])
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices

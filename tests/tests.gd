@@ -46,6 +46,28 @@ func _mesh_signature(mesh: ArrayMesh) -> String:
 	return "|".join(parts)
 
 
+func _staircase_ngon_shape_data() -> Dictionary:
+	# Concave staircase profile in XZ, extruded along Y: 8-vertex concave caps + 8 side quads.
+	var profile := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 0.33), Vector2(0.66, 0.33), Vector2(0.66, 0.66), Vector2(0.33, 0.66), Vector2(0.33, 1), Vector2(0, 1)]
+	var polygons: Array = []
+	for side in [1.0, 0.0]:
+		var order: Array = profile.duplicate()
+		if side == 1.0:
+			order.reverse()
+		var positions: Array = []
+		var uvs: Array = []
+		for i in order.size():
+			var point: Vector2 = order[i]
+			positions.append([point.x, side, point.y])
+			uvs.append([0.2, 0.3] if i == 0 else [0.1 + point.x * 0.8, 0.1 + point.y * 0.8])
+		polygons.append({"slot": "top" if side == 1.0 else "bottom", "positions": positions, "uvs": uvs, "name": "Escalier"})
+	for i in profile.size():
+		var a: Vector2 = profile[i]
+		var b: Vector2 = profile[(i + 1) % profile.size()]
+		polygons.append({"slot": "side", "positions": [[a.x, 1, a.y], [b.x, 1, b.y], [b.x, 0, b.y], [a.x, 0, a.y]], "uvs": [[0, 0], [1, 0], [1, 1], [0, 1]]})
+	return {"slots": ["top", "bottom", "side"], "polygons": polygons}
+
+
 func _run() -> void:
 	print("[test] === Core content / pack ===")
 	_remove_dir_recursive("user://test_pack")
@@ -85,6 +107,45 @@ func _run() -> void:
 		_check(custom_shape != null and not custom_shape.is_full_cube(), "shape %s is not a full cube" % shape_id)
 	var wall_shape: VoxelShape = _pack.shape_resource("wall")
 	_check(wall_shape != null and wall_shape.polygon_count() == 6, "wall is a thin 1x1x0.25 panel")
+
+	# Shape JSON data round-trip + concave staircase N-gon face support.
+	var roundtrip := VoxelShape.new()
+	roundtrip.make_box(1.0)
+	var rt_before: Dictionary = roundtrip.get_polygon(0)
+	roundtrip.set_shape_data(VoxelContentPack.shape_to_dict(roundtrip).duplicate(true))
+	var rt_after: Dictionary = roundtrip.get_polygon(0)
+	_check(roundtrip.validate().is_empty() and (rt_after["positions"] as PackedVector3Array)[0].is_equal_approx((rt_before["positions"] as PackedVector3Array)[0]) and (rt_after["uvs"] as PackedVector2Array)[0].is_equal_approx((rt_before["uvs"] as PackedVector2Array)[0]), "shape JSON data round-trip preserves polygon positions and UVs")
+	var ngon_shape := VoxelContentPack.shape_from_dict(_staircase_ngon_shape_data())
+	var ngon_polygon: Dictionary = ngon_shape.get_polygon(0)
+	var ngon_info: Dictionary = ngon_shape.get_mesh_info()
+	_check(ngon_shape.validate().is_empty() and (ngon_polygon["positions"] as PackedVector3Array).size() == 8 and ngon_shape.get_face_triangles(0).size() == 18 and bool(ngon_info.get("closed", false)) and absf(float(ngon_info.get("material_volume", 0.0)) - 0.66) < 0.01, "concave 8-vertex staircase face validates, ear-clips to 6 triangles and closes the solid")
+	var bowtie := VoxelShape.new()
+	bowtie.set_slots(PackedStringArray(["top"]))
+	bowtie.set_polygons([{"slot": "top", "positions": PackedVector3Array([Vector3(0, 1, 0), Vector3(1, 1, 1), Vector3(1, 1, 0), Vector3(0, 1, 1)]), "uvs": PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)])}])
+	_check(not bowtie.validate().is_empty(), "self-intersecting polygon is rejected by shape validation")
+	_pack.shape_defs["ngon_test"] = {"id": "ngon_test", "name": "Ngon test", "data": _staircase_ngon_shape_data()}
+	_pack.voxel_defs["ngon_test_voxel"] = {"id": "ngon_test_voxel", "name": "Ngon test voxel", "registry_id": 990, "render": {"shape": "ngon_test"}, "material": "starter", "slots": {"top": {"tile": 5}, "bottom": {"tile": 9}, "side": {"tile": 2}}}
+	var ngon_registry: VoxelRegistry = _pack.build_registry()
+	var ngon_mesh: ArrayMesh = ngon_registry.build_definition_mesh(ngon_registry.get_definition(990), 0)
+	var ngon_arrays: Array = ngon_mesh.surface_get_arrays(0)
+	var ngon_normals: PackedVector3Array = ngon_arrays[Mesh.ARRAY_NORMAL]
+	var ngon_uvs: PackedVector2Array = ngon_arrays[Mesh.ARRAY_TEX_UV]
+	var ngon_cap_vertices := 0
+	var ngon_uv_rect_ok := true
+	var ngon_custom_uv := false
+	for i in ngon_normals.size():
+		if ngon_normals[i].y > 0.9:
+			ngon_cap_vertices += 1
+			var uv: Vector2 = ngon_uvs[i]
+			# starter atlas 4x4, top tile 5 = col 1 row 1 -> [0.25, 0.5]^2.
+			if uv.x < 0.249 or uv.x > 0.501 or uv.y < 0.249 or uv.y > 0.501:
+				ngon_uv_rect_ok = false
+			if absf(uv.x - 0.30) < 0.002 and absf(uv.y - 0.325) < 0.002:
+				ngon_custom_uv = true
+	_check(ngon_mesh.get_surface_count() == 1 and ngon_cap_vertices == 18 and ngon_uv_rect_ok and ngon_custom_uv, "concave N-gon mesh ear-clips the cap and adds the selected slot tile offset to edited UVs")
+	_pack.shape_defs.erase("ngon_test")
+	_pack.voxel_defs.erase("ngon_test_voxel")
+	_pack.invalidate()
 
 	# Oriented mesh variants via VoxelRegistry.
 	var registry: VoxelRegistry = _pack.build_registry()
@@ -501,6 +562,61 @@ func _run() -> void:
 		var escape_handled: bool = shape_ws.handle_escape()
 		await process_frame
 		_check(escape_handled and shape_page._selected_face == -1 and shape_page._general_panel.visible and not shape_page._face_panel.visible, "Escape deselects the face and restores general shape info")
+	# Concave N-gon + triangular faces in the face inspector / UV editor, drag + undo.
+	_pack.shape_defs["ngon_ui_test"] = {"id": "ngon_ui_test", "name": "Ngon UI test", "data": _staircase_ngon_shape_data()}
+	shape_page._select("ngon_ui_test", true)
+	await process_frame
+	var ngon_face := -1
+	for i in shape_page._faces.size():
+		if (shape_page._faces[i].get("positions", PackedVector3Array()) as PackedVector3Array).size() == 8:
+			ngon_face = i
+			break
+	_check(ngon_face >= 0 and (shape_page._faces[ngon_face].get("triangles", PackedInt32Array()) as PackedInt32Array).size() == 18, "shape page exposes a concave 8-vertex face with 6 ear-clipped triangles for the highlight")
+	shape_page._select_face(ngon_face)
+	await process_frame
+	_check(shape_page._uv_row_buttons.size() == 8 and shape_page._uv_editor.triangles.size() == 18, "face inspector creates 8 numbered UV points and matching triangulation for the concave face")
+	var ngon_uv_before: PackedVector2Array = shape_page._shape.get_polygon(ngon_face).get("uvs", PackedVector2Array())
+	var ngon_undo_before: int = shape_page._undo_stack.size()
+	var ngon_editor = shape_page._uv_editor
+	var drag_start: Vector2 = ngon_editor._uv_to_local(ngon_uv_before[1])
+	var drag_end: Vector2 = ngon_editor._uv_to_local(Vector2(0.78, 0.22))
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = drag_start
+	ngon_editor._gui_input(press)
+	for step in 2:
+		var move := InputEventMouseMotion.new()
+		move.position = drag_start.lerp(drag_end, float(step + 1) / 2.0)
+		move.button_mask = MOUSE_BUTTON_MASK_LEFT
+		ngon_editor._gui_input(move)
+	var release := InputEventMouseButton.new()
+	release.button_index = MOUSE_BUTTON_LEFT
+	release.pressed = false
+	release.position = drag_end
+	ngon_editor._gui_input(release)
+	await process_frame
+	var ngon_uv_after: PackedVector2Array = shape_page._shape.get_polygon(ngon_face).get("uvs", PackedVector2Array())
+	var ngon_persisted: Array = _pack.shape_defs["ngon_ui_test"]["data"]["polygons"][ngon_face]["uvs"]
+	_check(ngon_uv_after[1].distance_to(ngon_uv_before[1]) > 0.1 and absf(float(ngon_persisted[1][0]) - ngon_uv_after[1].x) < 0.001, "dragging a numbered point on an 8-vertex UV polygon updates and persists UVs")
+	_check(shape_page._undo_stack.size() == ngon_undo_before + 1, "a full UV drag records a single undo step")
+	shape_page._on_undo()
+	await process_frame
+	var ngon_uv_restored: PackedVector2Array = shape_page._shape.get_polygon(ngon_face).get("uvs", PackedVector2Array())
+	_check(ngon_uv_restored[1].is_equal_approx(ngon_uv_before[1]) and shape_page._shape.validate().is_empty(), "undo restores the previous UV data (shape JSON round-trip)")
+	_pack.shape_defs.erase("ngon_ui_test")
+	shape_page._select("slope", true)
+	await process_frame
+	var triangle_face := -1
+	for i in shape_page._faces.size():
+		if (shape_page._faces[i].get("positions", PackedVector3Array()) as PackedVector3Array).size() == 3:
+			triangle_face = i
+			break
+	if triangle_face >= 0:
+		shape_page._select_face(triangle_face)
+		await process_frame
+	_check(triangle_face >= 0 and shape_page._uv_row_buttons.size() == 3 and shape_page._uv_editor.triangles.size() == 3, "triangular face shows 3 numbered UV points and one triangle in the UV editor")
+	shape_page._select(new_shape_id, true)
 	shape_page._on_delete()
 	_check(_pack.shape_defs.size() == shape_count, "shape page deletes shape")
 

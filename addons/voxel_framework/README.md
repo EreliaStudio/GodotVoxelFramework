@@ -52,9 +52,10 @@ cues and rigs, visual effects/particles, fluids/water) live in
 document bar with « Ouvrir … » menus, no left panel, minimal inspectors, Undo/Redo, keyboard
 shortcuts) landed in 0.28.0, the contextual Forme face inspector landed in 0.29.0 and the
 icon-only modeling toolbar/document actions (`icons/*.svg`, tooltips) landed in 0.30.0 and
-the Forme selected-face 3D numbers + 2D 0–1 UV editor landed in 0.31.0 (see
-`docs/VOXEL_VERTICAL_SLICE.md` in the repository root); the remaining analyses are proposals,
-not implemented features.
+the Forme selected-face 3D numbers + 2D 0–1 UV editor landed in 0.31.0, and 0.32.0 added
+concave N-gon faces (shared ear-clipped triangulation for preview/CSG/meshing) and UV-edit
+undo (see `docs/VOXEL_VERTICAL_SLICE.md` in the repository root); the remaining analyses are
+proposals, not implemented features.
 
 To use it in a game: copy this directory into your Godot project's `addons/` folder (keep the
 compiled binaries in `bin/`), then follow `docs/PROJECT_SKELETON.md` and

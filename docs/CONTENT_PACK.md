@@ -83,7 +83,7 @@ creator pages.
 
 ## Render shape (`shapes/<id>.json`)
 
-Unit-cube convex polygons with a declared slot list and normalized UVs:
+Unit-cube simple planar polygons (convex or concave) with a declared slot list and normalized UVs:
 
 ```json
 {
@@ -102,11 +102,15 @@ Unit-cube convex polygons with a declared slot list and normalized UVs:
 }
 ```
 
-- Positions are in `[0, 1]³`; polygons must be convex, coplanar and consistently wound.
+- Positions are in `[0, 1]³`; polygons must be simple (non-self-intersecting), coplanar and
+  consistently wound. Concave faces (for example a staircase side with more than 4 vertices)
+  are supported: they are ear-clipped into `N-2` triangles for preview/CSG/meshing while the
+  stored polygon keeps its original vertices/UVs and optional `name`.
 - The render shape holds **all** visual geometry of the cell, including non-solid geometry
   such as crossed flame quads, grass or vines (there is no `render_parts`).
 - `uvs` are normalized `[0,1]` inside the slot's image rectangle (one tile, or a multi-tile
-  `tile_span`). Slots are just named regions mapped by the voxel. Inset full-tile UVs by
+  `tile_span`). They can be edited per vertex in the Forme face inspector (2D 0–1 UV editor);
+  values outside `[0,1]` are rejected. Slots are just named regions mapped by the voxel. Inset full-tile UVs by
   about one texel (`1 / tile_size`) when the tile touches opaque neighbour tiles so nearest
   sampling on edge-on quads never bleeds across the atlas grid.
 - Default shapes: `cube`, `slab`, `slope`, `stairs` and CSG shapes `wall`, `muret`, `post`,
