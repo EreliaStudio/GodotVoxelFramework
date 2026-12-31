@@ -18,8 +18,10 @@ It provides:
   interface (`src/world/voxel_generation_pass.hpp`). No concrete generation pass (noise,
   profiles, rules, caves, prefabs) is implemented in the addon; games implement them.
 - `VoxelWorld` streaming/meshing container (per-player observers, external chunk source `chunk_requested` / `supply_chunk_volume`, edits signals; no built-in chunk generation);
-- authoritative ENet multiplayer (`VoxelServer`, `VoxelClient`, `VoxelNetworkChannel`,
-  `VoxelServerLauncher`, `VoxelRemotePlayerProxy`);
+- authoritative ENet transport (`VoxelNetworkChannel`, `VoxelServer`, `VoxelClient`) with
+  multi-world hosting/switching, per-player chunk streaming, edit journals and player states.
+  Session orchestration (solo launch, listen host, dedicated menu, join, process launching,
+  remote avatar proxies) is **game-layer code**, demonstrated in `examples/mini_minecraft/`;
 - data-only save slots + journal export/import (`VoxelSaveStore`);
 - Voxel Studio, creator pages (`VoxelCreatorPage`, `VoxelCreatorSchemaPage`), prefab editor/runtime.
 

@@ -83,7 +83,7 @@ CLI shortcuts (user args after `--`):
 
 Inside the game, **Échap** opens the pause menu: Studio, host/join controls, save/load fields
 (`user://saves`), *Menu principal* and *Quitter*. Remote players are shown with lightweight
-`VoxelRemotePlayerProxy` avatars and streaming follows every player.
+`MiniRemotePlayerProxy` avatars (example game layer) and streaming follows every player.
 
 ## Save/load
 
@@ -117,7 +117,8 @@ Inside the game, **Échap** opens the pause menu: Studio, host/join controls, sa
 
 ## Dedicated server contract for your own game
 
-`VoxelServerLauncher` launches the current project's main scene with user args:
+The example's `MiniServerLauncher` (`examples/mini_minecraft/mini_server_launcher.gd`, game
+layer) launches the current project's main scene with user args:
 
 ```
 --headless [--path <project>] [scene] -- --voxel-server --port <port> --ready-file <path> --parent-pid <pid> [extra...]
@@ -125,7 +126,7 @@ Inside the game, **Échap** opens the pause menu: Studio, host/join controls, sa
 
 Your game's main scene must handle `--voxel-server` like `examples/mini_minecraft/main.gd` does:
 
-1. Parse args (`VoxelServerLauncher.get_arg(OS.get_cmdline_user_args(), "--port", "7777")`,
+1. Parse args (`MiniServerLauncher.get_arg(OS.get_cmdline_user_args(), "--port", "7777")`,
    `--ready-file`, `--parent-pid`, optional `--load-save`).
 2. Load the content pack, build the authoritative `VoxelWorld` (pure streaming/meshing
    container with no built-in generation), create your game-layer `VoxelGenerator` pipeline
@@ -136,7 +137,7 @@ Your game's main scene must handle `--voxel-server` like `examples/mini_minecraf
    `default_spawn`, connect your game callbacks, call `start(port, {pack_hash, ...})`.
 4. Build the game-ready state (spawn structures, or load a save), call
    `server.mark_game_ready(meta)`, write the ready-file, and quit when the parent pid is no
-   longer alive (`VoxelServerLauncher.is_parent_alive(parent_pid)`) or on shutdown.
+   longer alive (`MiniServerLauncher.is_parent_alive(parent_pid)`) or on shutdown.
 
 Copy the dedicated/session parts of `examples/mini_minecraft/main.gd` as a template; the addon
 classes do the rest. The example installs `MiniVoxelContent`/`MiniVoxelVisuals` before building

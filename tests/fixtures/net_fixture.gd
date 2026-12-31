@@ -28,7 +28,7 @@ func _ready() -> void:
 
 
 func _get_arg(name: String, fallback: String = "") -> String:
-	return VoxelServerLauncher.get_arg(_args, name, fallback)
+	return MiniServerLauncher.get_arg(_args, name, fallback)
 
 
 func _get_args(name: String) -> Array:
@@ -87,7 +87,7 @@ func _start_dedicated() -> void:
 	_world.set_stream_center(Vector3(8.5, 12.5, 20.5))
 	add_child(_world)
 	_world.set_stream_observer(1000000, Vector3(8.5, 12.5, 20.5), 1, 1, -500)
-	var multi_world := VoxelServerLauncher.has_arg(_args, "--multi-world")
+	var multi_world := MiniServerLauncher.has_arg(_args, "--multi-world")
 	if multi_world:
 		_world_dungeon = VoxelWorld.new()
 		_world_dungeon.name = "ServerWorldDungeon"
@@ -176,7 +176,7 @@ func _process(delta: float) -> void:
 		if _stats_timer <= 0.0:
 			_stats_timer = 0.2
 			_write_stats()
-		if _parent_pid > 0 and not VoxelServerLauncher.is_parent_alive(_parent_pid):
+		if _parent_pid > 0 and not MiniServerLauncher.is_parent_alive(_parent_pid):
 			print("[net_fixture] parent process gone, stopping dedicated server")
 			if _server != null:
 				_server.stop()
@@ -405,7 +405,7 @@ func _start_client() -> void:
 		await _wait_until(func(): return _world.get_voxel(cell) == expected, 12000)
 		result["watch_results"]["%d,%d,%d" % [cell.x, cell.y, cell.z]] = {"id": _world.get_voxel(cell), "expected": expected, "ok": _world.get_voxel(cell) == expected}
 	# Optional second state update to exercise live per-player streaming/observer updates.
-	if VoxelServerLauncher.has_arg(_args, "--second-state-yaw"):
+	if MiniServerLauncher.has_arg(_args, "--second-state-yaw"):
 		client.send_player_state({"position": position, "yaw": float(_get_arg("--second-state-yaw", "1.25"))})
 	# Linger so cross-player edits, events and host state updates arrive.
 	var linger_start := Time.get_ticks_msec()

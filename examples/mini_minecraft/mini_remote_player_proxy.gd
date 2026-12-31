@@ -1,8 +1,8 @@
-class_name VoxelRemotePlayerProxy
+class_name MiniRemotePlayerProxy
 extends Node3D
-## Lightweight visual proxy for a networked player in the demo / addon examples. Games can use
-## it directly or replace it with their own avatar: `apply_state(info)` reads `position`,
-## `yaw`, `third_person`, `name` from the replicated player dictionary.
+## Example-game lightweight visual proxy for a networked player (not part of the framework
+## addon). Games provide their own avatar: `apply_state(info)` reads `position`, `yaw`,
+## `third_person`, `name` from the replicated player dictionary.
 
 var peer_id: int = 0
 var player_name: String = ""

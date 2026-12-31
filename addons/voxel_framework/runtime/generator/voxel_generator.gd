@@ -4,8 +4,8 @@ extends RefCounted
 ## a `VoxelWorld` with `attach(world)`: the world emits `chunk_requested(coord)` when a chunk
 ## enters any observer's stream, and the generator runs all passes and supplies the finished
 ## volume (`supply_chunk_volume`).
-## On a dedicated/host server the generator therefore produces authoritative chunks; clients
-## never run it (they receive chunks from the server). The framework provides only this
+## In an authoritative server process the generator produces the chunks that are streamed to
+## clients; clients never run it (they receive chunks from the server). The framework provides only this
 ## generic pipeline engine, the pass interface, column cache and prefab buffer/marker
 ## services: concrete generation passes live in the game layer.
 ##

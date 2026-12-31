@@ -4,8 +4,8 @@ extends Node
 ## applies streamed chunk volumes (`supply_chunk_volume`), requests missing chunks, buffers
 ## and applies authoritative edit broadcasts (also for unloaded chunks via `chunk_loaded`),
 ## relays player states/events, and (by default) registers remote players as extra stream
-## observers so chunks stream around every visible player. Works with both a player-hosted
-## listen server and a dedicated `--voxel-server` program (including the hidden solo server).
+## observers so chunks stream around every visible player. Connects to any `VoxelServer` endpoint
+## (`host:port`) regardless of how the game chose to run that server process.
 
 signal joined(info: Dictionary)
 signal rejected(info: Dictionary)
@@ -730,8 +730,7 @@ func _sync_remote_observers() -> void:
 
 
 func _remove_client_observer_if_shared(peer_id: int) -> void:
-	# Remote observers use the peer id as observer id. In a listen-server tree, the host's own
-	# id is 1; nothing else to release on the client beyond `remove_stream_observer`.
+	# Remote observers use the peer id as observer id; removing the observer is enough.
 	pass
 
 

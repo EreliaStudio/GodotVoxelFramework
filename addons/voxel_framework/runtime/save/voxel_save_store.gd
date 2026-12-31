@@ -3,8 +3,8 @@ extends RefCounted
 ## Data-only save slots for authoritative worlds (JSON in `user://saves/<slot>.json`).
 ## A save stores the world configurations (seed, sizes, view distance, vertical radius), the
 ## primary player state, each world's edit journal (worlds can be rebuilt from their generator
-## + replayed edits without storing full chunk volumes) and free-form game metadata. Works for
-## both the player-hosted server and a dedicated process.
+## + replayed edits without storing full chunk volumes) and free-form game metadata. The store
+## is process-agnostic: any game process embedding a `VoxelServer` can capture/restore it.
 ##
 ## Schema (format 1, additive multi-world fields):
 ##   world / edits / meta        primary/default world mirror (backward compatible)

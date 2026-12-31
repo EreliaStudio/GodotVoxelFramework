@@ -112,7 +112,7 @@ func _run() -> void:
 	# ==================================================================
 	# A. Dedicated server program + two clients (different areas).
 	# ==================================================================
-	var launcher := VoxelServerLauncher.new()
+	var launcher := MiniServerLauncher.new()
 	launcher.name = "DedicatedLauncher"
 	root.add_child(launcher)
 	var launched: Dictionary = await launcher.launch_and_wait(0, {
@@ -200,11 +200,11 @@ func _run() -> void:
 	var rejected: Dictionary = await _wait_json(reject_file, 20000)
 	_check(not rejected.is_empty() and bool(rejected.get("rejected", false)) and str(rejected.get("reject_reason", "")) == "pack_hash_mismatch", "client with a mismatched content hash is rejected (pack_hash_mismatch)")
 	_check(bool(rejected.get("ok", false)) and str((rejected.get("reject_info", {}) as Dictionary).get("server_hash", "")) == _starter_pack().content_hash(), "rejection includes the server pack hash for the future download/update handshake")
-	var still_running := VoxelServerLauncher.is_process_alive(server_pid)
+	var still_running := MiniServerLauncher.is_process_alive(server_pid)
 	launcher.stop()
 	await process_frame
 	await process_frame
-	_check(still_running and not VoxelServerLauncher.is_process_alive(server_pid), "launcher.stop() terminates the dedicated server process")
+	_check(still_running and not MiniServerLauncher.is_process_alive(server_pid), "launcher.stop() terminates the dedicated server process")
 	_kill(alice_pid)
 	_kill(bob_pid)
 	_kill(reject_pid)
@@ -246,9 +246,9 @@ func _run() -> void:
 	root.add_child(server)
 	var server_events: Array = []
 	server.event_received.connect(func(event_name, data, sender): server_events.append({"name": event_name, "data": data, "sender": sender}))
-	var host_port := VoxelServerLauncher.pick_free_udp_port()
+	var host_port := MiniServerLauncher.pick_free_udp_port()
 	var server_started := server.start(host_port, {"pack_hash": server.pack_hash, "chunks_per_tick": 4})
-	server.register_host("Host", {"name": "Host", "position": ALICE_POS, "yaw": 0.0, "skin": "blue"})
+	server.register_local_player({"name": "Host", "position": ALICE_POS, "yaw": 0.0, "skin": "blue"})
 	_check(server_started and server.is_running() and server.get_players().has(1), "listen server starts in the host process and registers local host player 1 alongside world observer 0")
 
 	var carol_pid := _spawn_fixture([
@@ -315,7 +315,7 @@ func _run() -> void:
 	var bob_mw_file := TMP_DIR.path_join("mp_bob_mw_%s.json" % stamp)
 	for path in [multi_stats, alice_mw_file, bob_mw_file]:
 		_remove(path)
-	var launcher_mw := VoxelServerLauncher.new()
+	var launcher_mw := MiniServerLauncher.new()
 	launcher_mw.name = "DedicatedLauncherMW"
 	root.add_child(launcher_mw)
 	var launched_mw: Dictionary = await launcher_mw.launch_and_wait(0, {

@@ -1,11 +1,11 @@
-class_name VoxelServerLauncher
+class_name MiniServerLauncher
 extends Node
-## Launches a hidden dedicated server process of the current project (`--voxel-server`) on a
-## free loopback UDP port. Used by the demo's hidden solo mode: the game runs as a normal
-## multiplayer client connected to a real ENet server subprocess on 127.0.0.1. The server
-## writes a ready-file once it listens, so startup is deterministic (no connect retry guess).
-## The server receives `--parent-pid` and exits by itself if this process dies; `stop()` kills
-## it and removes the ready-file.
+## Example-game session helper (not part of the framework addon): launches a hidden dedicated
+## server process of the current project (`--voxel-server`) on a free loopback UDP port for the
+## demo's hidden solo mode. The game then runs as a normal ENet client connected to a real
+## server subprocess on 127.0.0.1. The server writes a ready-file once it listens, so startup
+## is deterministic (no connect retry guess). The server receives `--parent-pid` and exits by
+## itself if this process dies; `stop()` kills it and removes the ready-file.
 
 signal server_exited(exit_code: int)
 

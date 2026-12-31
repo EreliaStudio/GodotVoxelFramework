@@ -2,6 +2,36 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.22.0] — 2026-12-31
+
+Keep only network transport in the framework; session orchestration belongs to the game layer.
+
+### Changed
+
+- Moved `VoxelServerLauncher` out of the addon to the example game as `MiniServerLauncher`
+  (`examples/mini_minecraft/mini_server_launcher.gd`): hidden `--voxel-server` subprocess
+  launching, free loopback port, ready-file, parent liveness and CLI helpers are now
+  game-layer session code, not framework API.
+- Moved `VoxelRemotePlayerProxy` to the example game as `MiniRemotePlayerProxy`
+  (`examples/mini_minecraft/mini_remote_player_proxy.gd`): the avatar presentation helper is
+  not part of the framework.
+- `VoxelServer` no longer knows about listen-host sessions: replaced `register_host`,
+  `get_host_world_id` and host-named internals with the generic optional co-located local
+  player API (`LOCAL_PLAYER_ID = 1`, `register_local_player(state)`,
+  `set_local_player_state(state)`, `get_local_player_world_id()`). The server itself only
+  hosts worlds and serves network peers; the game decides how and where it runs.
+- Docs/example/tests updated: solo, host, join, dedicated modes, menus, process launching and
+  remote proxies are documented as example-game (`examples/mini_minecraft/`) composition over
+  `VoxelServer` / `VoxelClient` / `VoxelNetworkChannel`; the addon README, ARCHITECTURE,
+  MULTIPLAYER, COMMON_FOUNDATION, PROJECT_SKELETON, MINI_MINECRAFT and README state the
+  transport-only boundary.
+
+### Tests
+
+- Full suite **795 assertions** green (multiplayer 56, save/load 57, studio 59, ...): the
+  real ENet fixture/tests now use `MiniServerLauncher`; the in-process server test uses
+  `register_local_player`. Version 0.22.0.
+
 ## [0.21.1] — 2026-12-31
 
 Use only the `anchor` marker tag for prefab placement.

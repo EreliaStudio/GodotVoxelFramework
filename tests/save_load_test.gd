@@ -119,7 +119,7 @@ func _run() -> void:
 	server.world = world
 	server.pack_hash = pack_hash
 	root.add_child(server)
-	var port := VoxelServerLauncher.pick_free_udp_port()
+	var port := MiniServerLauncher.pick_free_udp_port()
 	_check(server.start(port, {"pack_hash": pack_hash}), "source authoritative server starts")
 	var applied := server.apply_edits([edit_a, edit_b, {"cell": Vector3i(0, 12, 20), "id": 7, "turns": 2, "flip": false}])
 	_check(applied == 3 and server.get_journal_edit_count() == 3 and server.get_revision() == 1, "server edits are journaled with one revision")
@@ -162,7 +162,7 @@ func _run() -> void:
 	restored_server.world = restored_world
 	restored_server.pack_hash = pack_hash
 	root.add_child(restored_server)
-	restored_server.start(VoxelServerLauncher.pick_free_udp_port(), {"pack_hash": pack_hash})
+	restored_server.start(MiniServerLauncher.pick_free_udp_port(), {"pack_hash": pack_hash})
 	var imported := restored_server.import_journal_edits(read_back.get("edits", []), 5)
 	_check(restored_loaded and imported == 3 and restored_server.get_journal_edit_count() == 3 and restored_server.get_revision() == 5, "import_journal_edits restores the journal and revision")
 	_check(restored_world.get_voxel(Vector3i(2, 12, 20)) == 8 and restored_world.get_voxel_orientation(Vector3i(2, 12, 20)) == 5 and restored_world.get_voxel(Vector3i(4, 10, 20)) == 0 and restored_world.get_voxel(Vector3i(0, 12, 20)) == 7, "imported edits are applied to already-loaded chunks (ids + packed turns/flip)")
@@ -178,7 +178,7 @@ func _run() -> void:
 	replay_server.world = replay_world
 	replay_server.pack_hash = pack_hash
 	root.add_child(replay_server)
-	replay_server.start(VoxelServerLauncher.pick_free_udp_port(), {"pack_hash": pack_hash})
+	replay_server.start(MiniServerLauncher.pick_free_udp_port(), {"pack_hash": pack_hash})
 	replay_server.import_journal_edits(read_back.get("edits", []), 5)
 	var replay_loaded := await _wait_until(func(): return _all_wanted_loaded(replay_world), 15000)
 	_check(replay_loaded and replay_world.get_voxel(Vector3i(2, 12, 20)) == 8 and replay_world.get_voxel_orientation(Vector3i(2, 12, 20)) == 5 and replay_world.get_voxel(Vector3i(4, 10, 20)) == 0 and replay_world.get_voxel(Vector3i(0, 12, 20)) == 7, "imported journal replays automatically when chunks load after import")
@@ -204,7 +204,7 @@ func _run() -> void:
 	mw_server.register_world("dungeon", mw_world_b)
 	mw_server.set_world_spawn("default", Vector3(4.5, 12.0, 20.5))
 	mw_server.set_world_spawn("dungeon", Vector3(1.5, 14.0, 22.5))
-	mw_server.start(VoxelServerLauncher.pick_free_udp_port(), {"pack_hash": pack_hash})
+	mw_server.start(MiniServerLauncher.pick_free_udp_port(), {"pack_hash": pack_hash})
 	var mw_edit_a := Vector3i(2, 12, 20)
 	var mw_edit_b := Vector3i(1, 14, 22)
 	mw_server.apply_edits([{"cell": mw_edit_a, "id": 8, "turns": 0, "flip": false}], "default")
@@ -254,7 +254,7 @@ func _run() -> void:
 	mw_restore_server.pack_hash = pack_hash
 	root.add_child(mw_restore_server)
 	mw_restore_server.register_world("dungeon", mw_restore_b)
-	mw_restore_server.start(VoxelServerLauncher.pick_free_udp_port(), {"pack_hash": pack_hash})
+	mw_restore_server.start(MiniServerLauncher.pick_free_udp_port(), {"pack_hash": pack_hash})
 	var mw_report := VoxelSaveStore.restore_all_worlds_into_server(mw_restore_server, mw_read)
 	_check(bool(mw_report.get("ok", false)) and int(mw_report.get("restored", 0)) == 2 and mw_restore_server.get_journal_edit_count("default") == 1 and mw_restore_server.get_journal_edit_count("dungeon") == 2 and mw_restore_server.get_revision("dungeon") == 4 and mw_restore_server.get_world_spawn("dungeon").distance_to(Vector3(1.5, 14.0, 22.5)) < 0.001, "restore_all_worlds_into_server restores journals/revisions/spawns into registered worlds")
 	_check(bool(mw_restore_server.is_game_ready("default")) and str(mw_restore_server.get_game_ready_meta("dungeon").get("kind", "")) == "dungeon" and mw_restore_a.get_seed() == 2026 and mw_restore_b.get_seed() == 7777, "restored worlds keep their game-ready state/meta and config-driven seeds")
@@ -284,7 +284,7 @@ func _run() -> void:
 	var first_ready := await _wait_until(func(): return bool(main.get("_spawn_ready")), 30000)
 	var client1: VoxelClient = main.get("_net_client")
 	var world1: VoxelWorld = main.get("world")
-	var launcher: VoxelServerLauncher = main.get("_server_launcher")
+	var launcher: MiniServerLauncher = main.get("_server_launcher")
 	var first_pid := launcher.pid if launcher != null else 0
 	_check(first_ready and client1 != null and client1.is_joined() and first_pid > 0, "solo button launches the hidden dedicated server and joins as a real client")
 	var edit_cell := Vector3i(3, 12, 25)
@@ -341,7 +341,7 @@ func _run() -> void:
 	var host_out := "/tmp/opencode/save_test_host_carol_%s.json" % str(Time.get_ticks_usec())
 	if FileAccess.file_exists(host_out):
 		DirAccess.remove_absolute(host_out)
-	var host_port := VoxelServerLauncher.pick_free_udp_port()
+	var host_port := MiniServerLauncher.pick_free_udp_port()
 	main.call("start_host_game", host_port)
 	var host_ready := await _wait_until(func(): return bool(main.get("_spawn_ready")), 25000)
 	var host_server: VoxelServer = main.get("_net_server")

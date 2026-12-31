@@ -1,35 +1,44 @@
-# Multiplayer & per-player world streaming
+# Multiplayer transport & per-player world streaming
 
-The framework is **multiplayer by default**: every game session runs an authoritative ENet
-server and network clients whose worlds stream chunks from it. Solo is simply multiplayer with a **hidden local dedicated
-server** launched as a child process on `127.0.0.1`; a player can also **host** the server in
-their own game process (listen server), or run a **dedicated program** headless.
+The addon provides **network transport classes only**: an authoritative `VoxelServer`, a
+`VoxelClient` and their RPC channel. It does **not** define session modes: solo, listen host,
+dedicated program, join, menus, CLI flags and process launching are game-layer orchestration.
+The classes can be embedded in any game process: headless, with a co-located local player, or
+as a remote client whose world streams chunks from the server.
 
-## Session topologies
+`examples/mini_minecraft/` shows one way to compose them (Solo = hidden local server child
+process; player-hosted listen server; dedicated headless program; remote client).
+
+## Example session topologies (`examples/mini_minecraft/`)
+
+These modes are **example-game behavior**, not framework concepts:
 
 | Mode | Authoritative world | Transport | Entry point |
 | --- | --- | --- | --- |
-| **Solo (hidden multi)** | Hidden `--voxel-server` child process of the current project, on a free loopback UDP port; world has `local_observer_enabled=false`, a persistent spawn anchor observer and per-peer observers. | Real ENet client/server on `127.0.0.1` (no in-process shortcut). | Main menu *Solo* / `start_solo_game()` / `--solo`; launched by `VoxelServerLauncher`. |
-| **Player-hosted (listen)** | The host player's own process: local observer `0` streams around the host player; local host player is peer id `1` (direct world access). Remote peers get observer id = their ENet peer id. | Real ENet server + client peers in other processes. | Main menu *Héberger* / pause menu / `--host 7777`. |
+| **Solo (hidden multi)** | Hidden `--voxel-server` child process of the current project, on a free loopback UDP port; world has `local_observer_enabled=false`, a persistent spawn anchor observer and per-peer observers. | Real ENet client/server on `127.0.0.1` (no in-process shortcut). | Main menu *Solo* / `start_solo_game()` / `--solo`; launched by `MiniServerLauncher`. |
+| **Player-hosted (listen)** | The host player's own process: local observer `0` streams around the host player; the game registers a co-located local player (`VoxelServer.LOCAL_PLAYER_ID = 1`) for direct world access. Remote peers get observer id = their ENet peer id. | Real ENet server + client peers in other processes. | Main menu *Héberger* / pause menu / `--host 7777`. |
 | **Dedicated program** | Headless process launched with `--voxel-server --port P` (or `--load-save slot`), no local player/UI, persistent anchor + peer observers. | ENet server for remote clients. | `godot --headless --path . -- --voxel-server --port 7777` or `scripts/test.sh` fixture/demo launcher. |
 | **Client** | Server owns chunks, edits, journal and saves; client world has no local generation, requests chunks via `chunk_requested` and receives volumes from the server. | ENet client. | Main menu *Rejoindre* / pause menu / `--join host:port`. |
 
-`VoxelServerLauncher` (`runtime/net/voxel_server_launcher.gd`) picks a free UDP port, creates
-the child process (`--headless [--path <project>] [scene] -- --voxel-server --port P
---ready-file <file> --parent-pid <pid> ...`), waits for the ready-file written by the server,
-and kills the child on `stop()`. The child monitors its parent and exits if the parent dies
-(`/proc/<pid>` on Linux). See [PROJECT_SKELETON.md](PROJECT_SKELETON.md) for the dedicated
-contract a game's main scene must implement.
+`MiniServerLauncher` (`examples/mini_minecraft/mini_server_launcher.gd`, game layer) picks a
+free UDP port, creates the child process (`--headless [--path <project>] [scene] --
+--voxel-server --port P --ready-file <file> --parent-pid <pid> ...`), waits for the ready-file
+written by the server, and kills the child on `stop()`. The child monitors its parent and
+exits if the parent dies (`/proc/<pid>` on Linux). See [PROJECT_SKELETON.md](PROJECT_SKELETON.md)
+for the dedicated contract a game's main scene must implement.
 
-## Generic runtime classes (`addons/voxel_framework/runtime/net/`)
+## Framework transport classes (`addons/voxel_framework/runtime/net/`)
 
 | Class | Role |
 | --- | --- |
 | `VoxelNetworkChannel` | Fixed-path RPC relay `/root/VoxelNetworkChannel`: reliable `_c2s`/`_s2c` (client→server any_peer / server→client authority) and unreliable-ordered `_c2s_fast`/`_s2c_fast`; emits `c2s_received(peer, kind, payload)` / `s2c_received(kind, payload)`. Both processes add it under the same root path so RPC paths match. |
-| `VoxelServer` | Authoritative session hosting one or more `VoxelWorld`s by `world_id`: handshake, peer table, per-player observers, request queue/throttle, edit intent validation + per-world journal/revision + world-scoped broadcast, player states/world, events, custom messages, game-ready per world, world switching, save journal export/import. |
+| `VoxelServer` | Authoritative server hosting one or more `VoxelWorld`s by `world_id`: handshake, peer table, optional co-located local player (`LOCAL_PLAYER_ID`), per-player observers, request queue/throttle, edit intent validation + per-world journal/revision + world-scoped broadcast, player states/world, events, custom messages, game-ready per world, world switching, save journal export/import. |
 | `VoxelClient` | Network client attached to an external-chunk `VoxelWorld`: handshake, pending request queue, chunk supply, buffered/loaded edit application, remote player table, automatic remote-player observers, events/messages, save requests. |
-| `VoxelServerLauncher` | Hidden local dedicated server process launcher + free-port picker, ready-file wait, parent liveness helper, arg parsing helpers. |
-| `VoxelRemotePlayerProxy` | Optional lightweight avatar proxy (capsule/head/visor/label) driven by replicated player dictionaries. |
+
+Example session-layer helpers (`examples/mini_minecraft/`, not in the addon):
+`MiniServerLauncher` (hidden server subprocess + CLI/ready-file helpers),
+`MiniRemotePlayerProxy` (optional capsule/head/visor/label avatar driven by replicated player
+state), and `main.gd` (menu, solo/host/join/dedicated boot).
 
 ### Wire messages
 
@@ -40,7 +49,7 @@ Reliable (default channel) except where noted:
 | C→S | `hello` | `{protocol, pack_hash, name, position, ...join_data}` |
 | S→C | `welcome` | `{protocol, peer_id, server_name, pack_hash, world: {seed, chunk_size, voxel_size, view_distance, vertical_radius, spawn}, players: [...], revision, game_ready, game_ready_meta}` |
 | S→C | `reject` | `{reason, ...details}`; `pack_hash_mismatch` includes `server_hash` and `client_hash`; connection is closed after a short delay. |
-| C→S | `player_state` (unreliable-ordered; reliable when requested) | `{position, yaw, pitch, third_person, ...extras}` — server updates observer + broadcasts to other peers; welcome/host state use same shape. |
+| C→S | `player_state` (unreliable-ordered; reliable when requested) | `{position, yaw, pitch, third_person, ...extras}` — server updates observer + broadcasts to other peers; welcome/local-player state use same shape. |
 | S→C | `player_joined` / `player_left` / `player_state` | peer info / `{id}` / updated state. |
 | C→S | `chunk_request` | `Vector3i` coord. |
 | S→C | `chunk` | `{coord, ids, orientations, hash, revision}` from `VoxelWorld.export_chunk_volume`. |
@@ -106,9 +115,9 @@ server.mark_game_ready({"mode": "dungeon"}, "dungeon")
   starts requesting target-world chunks. Client API: `world_changed(info)` signal,
   `world_switch_rejected(reason, data)`, `get_active_world_id()`, `get_known_worlds()`. Server
   helpers: `switch_peer_world(peer, world_id, position = null)`,
-  `peer_world_changed(peer, from, to)`, `get_host_world_id()` (host local player defaults to
-  the primary world; `switch_peer_world(1, ...)` updates the host table entry — a listen server
-  game manages its own local `VoxelWorld` node when switching the host).
+  `peer_world_changed(peer, from, to)`, `get_local_player_world_id()` (an optional co-located
+  local player defaults to the primary world; `switch_peer_world(LOCAL_PLAYER_ID, ...)` updates
+  its table entry — the game manages its own local `VoxelWorld` node when switching it).
 - `welcome` carries `world_id`, `worlds`, the active world's `world` config, `revision`,
   `game_ready` and `game_ready_meta`; `player_joined`/`player_state` entries include
   `world_id`; clients keep remote observers only for players in their active world.
@@ -150,8 +159,9 @@ server.mark_game_ready({"mode": "dungeon"}, "dungeon")
 
 1. Each authenticated peer gets an observer with id = ENet peer id via
    `world.set_stream_observer(peer_id, position, -1, -1, priority)` (position updated by
-   `player_state`). A listen server also has local observer `0`; a dedicated server usually
-   keeps a low-priority persistent anchor observer (demo id `1000000` at spawn/lobby).
+   `player_state`). When the server process is embedded in a game with a local player it can
+   also keep local observer `0`; a headless server usually keeps a low-priority persistent
+   anchor observer (demo id `1000000` at spawn/lobby).
 2. The server world streams the **union** of all observers (own priority, hysteresis,
    worker meshing, cross-chunk occlusion).
 3. Chunk requests from each peer are queued per peer (deduped, max 512 pending). Every server
@@ -191,9 +201,10 @@ server.mark_game_ready({"mode": "dungeon"}, "dungeon")
   `event` to authenticated clients; `VoxelClient.send_event(name, data)` is validated by the
   optional `event_policy(peer_id, name, data) -> bool` and relayed to all clients + the server
   signal. Clients emit `event_received(name, data, sender)`.
-- Host player state: `register_host(name, state)` + `set_local_player_state(state)` merge and
-  broadcast only when fields change; late joiners receive it in `welcome.players`. Dedicated
-  servers have no host entry.
+- Optional local player state (e.g. a listen-host game): `register_local_player(state)` +
+  `set_local_player_state(state)` register/update table id `1` and broadcast only when fields
+  change; late joiners receive it in `welcome.players`. A server without a local player simply
+  has no entry for it.
 - `mark_game_ready(meta)` stores readiness and broadcasts `game_ready`; late joiners get
   `game_ready` + `game_ready_meta` in `welcome`. In the demo, dedicated/host servers mark
   ready once the spawn prefab chunks (spawn room, physics course, trees/rocks generated by
@@ -231,11 +242,11 @@ server.mark_game_ready({"mode": "dungeon"}, "dungeon")
 ## Tests
 
 - `tests/multiplayer_test.gd` (56 checks): real ENet dedicated subprocess launched with
-  `VoxelServerLauncher` + two real client subprocesses at different positions (chunk streaming
+  `MiniServerLauncher` + two real client subprocesses at different positions (chunk streaming
   union + per-peer sets + remote-player auto observers, cross-player edit replication, events,
-  player table, pack hash mismatch rejection, launcher cleanup); in-process listen server
-  (local observer 0 + peer observer, host direct edits, client edit intent, host state,
-  events, save/host stats); world journal checks; multi-world dedicated server with default +
+  player table, pack hash mismatch rejection, launcher cleanup); in-process server + local
+  player (local observer 0 + peer observer, local direct edits, client edit intent, local
+  player state, events, stats); world journal checks; multi-world dedicated server with default +
   dungeon worlds in parallel, per-world journal/cell isolation, and a client switching from
   dungeon to default (config, chunks, target journal transfer, post-switch edit) and the
   client world catalogue (`world_infos`).

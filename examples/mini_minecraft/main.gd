@@ -58,7 +58,7 @@ var _dedicated_parent_pid := 0
 var _ready_file_written := false
 var _net_client: VoxelClient
 var _net_server: VoxelServer
-var _server_launcher: VoxelServerLauncher
+var _server_launcher: MiniServerLauncher
 var _world_generator: MiniVoxelWorldGenerator
 var _server_ready := false
 var _spawn_position: Vector3 = Vector3.ZERO
@@ -854,33 +854,33 @@ func _parse_address(text: String, fallback_host: String = "127.0.0.1", fallback_
 
 
 func _parse_cli_session() -> void:
-	if VoxelServerLauncher.has_arg(_cli_args, "--host"):
+	if MiniServerLauncher.has_arg(_cli_args, "--host"):
 		_session_mode = "host"
-		var raw := VoxelServerLauncher.get_arg(_cli_args, "--host", str(DEFAULT_HOST_PORT))
+		var raw := MiniServerLauncher.get_arg(_cli_args, "--host", str(DEFAULT_HOST_PORT))
 		if raw.begins_with("--"):
 			raw = str(DEFAULT_HOST_PORT)
 		_host_port = int(_parse_address(raw, "0.0.0.0", DEFAULT_HOST_PORT).port)
-	elif VoxelServerLauncher.has_arg(_cli_args, "--join"):
+	elif MiniServerLauncher.has_arg(_cli_args, "--join"):
 		_session_mode = "client"
-		var target := VoxelServerLauncher.get_arg(_cli_args, "--join", "127.0.0.1:%d" % DEFAULT_HOST_PORT)
+		var target := MiniServerLauncher.get_arg(_cli_args, "--join", "127.0.0.1:%d" % DEFAULT_HOST_PORT)
 		if target.begins_with("--"):
 			target = "127.0.0.1:%d" % DEFAULT_HOST_PORT
 		var parsed := _parse_address(target, "127.0.0.1", DEFAULT_HOST_PORT)
 		_join_host = str(parsed.host)
 		_join_port = int(parsed.port)
-	elif VoxelServerLauncher.has_arg(_cli_args, "--load-save") or VoxelServerLauncher.has_arg(_cli_args, "--solo"):
+	elif MiniServerLauncher.has_arg(_cli_args, "--load-save") or MiniServerLauncher.has_arg(_cli_args, "--solo"):
 		_session_mode = "solo"
-		var slot_arg := VoxelServerLauncher.get_arg(_cli_args, "--load-save", "")
+		var slot_arg := MiniServerLauncher.get_arg(_cli_args, "--load-save", "")
 		if slot_arg != "" and not slot_arg.begins_with("--"):
 			_load_slot = slot_arg
 	else:
 		_session_mode = "menu"
-	if VoxelServerLauncher.has_arg(_cli_args, "--world"):
-		var world_arg := VoxelServerLauncher.get_arg(_cli_args, "--world", "default")
+	if MiniServerLauncher.has_arg(_cli_args, "--world"):
+		var world_arg := MiniServerLauncher.get_arg(_cli_args, "--world", "default")
 		if world_arg != "" and not world_arg.begins_with("--"):
 			_join_world_id = world_arg
-	if VoxelServerLauncher.has_arg(_cli_args, "--port"):
-		var p_raw := VoxelServerLauncher.get_arg(_cli_args, "--port", str(DEFAULT_HOST_PORT))
+	if MiniServerLauncher.has_arg(_cli_args, "--port"):
+		var p_raw := MiniServerLauncher.get_arg(_cli_args, "--port", str(DEFAULT_HOST_PORT))
 		if not p_raw.begins_with("--") and p_raw.is_valid_int():
 			if _session_mode == "host":
 				_host_port = int(p_raw)
@@ -890,9 +890,9 @@ func _parse_cli_session() -> void:
 func _run_dedicated() -> void:
 	_is_dedicated = true
 	_session_mode = "dedicated"
-	_dedicated_port = int(VoxelServerLauncher.get_arg(_cli_args, "--port", "7777"))
-	_dedicated_ready_file = VoxelServerLauncher.get_arg(_cli_args, "--ready-file", "")
-	var parent_text := VoxelServerLauncher.get_arg(_cli_args, "--parent-pid", "0")
+	_dedicated_port = int(MiniServerLauncher.get_arg(_cli_args, "--port", "7777"))
+	_dedicated_ready_file = MiniServerLauncher.get_arg(_cli_args, "--ready-file", "")
+	var parent_text := MiniServerLauncher.get_arg(_cli_args, "--parent-pid", "0")
 	_dedicated_parent_pid = int(parent_text) if parent_text.is_valid_int() else 0
 	pack = VoxelContentPack.load_or_create()
 	MiniVoxelContent.install(pack)
@@ -900,7 +900,7 @@ func _run_dedicated() -> void:
 	snapshot = pack.build_snapshot(true)
 	_pack_hash = VoxelContentPack.hash_directory(pack.pack_dir)
 	_spawn_position = _resolve_spawn_position()
-	var load_slot := VoxelServerLauncher.get_arg(_cli_args, "--load-save", "")
+	var load_slot := MiniServerLauncher.get_arg(_cli_args, "--load-save", "")
 	var save_data: Dictionary = {}
 	var spawn := _spawn_position
 	if load_slot != "":
@@ -973,7 +973,7 @@ func _write_dedicated_ready_file() -> void:
 
 
 func _process_dedicated() -> void:
-	if _dedicated_parent_pid > 0 and not VoxelServerLauncher.is_parent_alive(_dedicated_parent_pid):
+	if _dedicated_parent_pid > 0 and not MiniServerLauncher.is_parent_alive(_dedicated_parent_pid):
 		print("[voxel-server] parent process ended, shutting down")
 		if _net_server != null:
 			_net_server.stop()
@@ -1104,7 +1104,7 @@ func _start_solo(slot: String = "") -> void:
 	_reset_session_state()
 	_show_toast("Chargement de la sauvegarde « %s »…" % slot if slot != "" else "Démarrage du serveur local (multijoueur caché)…")
 	if _server_launcher == null:
-		_server_launcher = VoxelServerLauncher.new()
+		_server_launcher = MiniServerLauncher.new()
 		_server_launcher.name = "LocalServerLauncher"
 		add_child(_server_launcher)
 	var token := _reconnect_token
@@ -1195,7 +1195,7 @@ func _start_host(port: int) -> void:
 	if not started:
 		_show_session_error("port UDP %d indisponible pour l'hébergement" % port)
 		return
-	_net_server.register_host(_player_name, {"name": _player_name, "position": _spawn_position, "yaw": 0.0, "third_person": false})
+	_net_server.register_local_player({"name": _player_name, "position": _spawn_position, "yaw": 0.0, "third_person": false})
 	_show_toast("Serveur hébergé sur le port %d · en attente de joueurs" % port)
 
 
@@ -1291,9 +1291,9 @@ func _update_remote_proxies(players: Dictionary, local_id: int) -> void:
 		if not (info.get("position") is Vector3):
 			continue
 		seen[peer_id] = true
-		var proxy: VoxelRemotePlayerProxy = _remote_proxies.get(peer_id)
+		var proxy: MiniRemotePlayerProxy = _remote_proxies.get(peer_id)
 		if proxy == null:
-			proxy = VoxelRemotePlayerProxy.new()
+			proxy = MiniRemotePlayerProxy.new()
 			proxy.name = "Remote_%d" % peer_id
 			_remote_players_root.add_child(proxy)
 			proxy.setup(info, _proxy_color(peer_id))
@@ -1327,7 +1327,7 @@ func _reconnect_after_pack_save() -> void:
 func _restart_solo_after_pack_save() -> void:
 	var token := _reconnect_token
 	if _server_launcher == null:
-		_server_launcher = VoxelServerLauncher.new()
+		_server_launcher = MiniServerLauncher.new()
 		_server_launcher.name = "LocalServerLauncher"
 		add_child(_server_launcher)
 	var options: Dictionary = {}

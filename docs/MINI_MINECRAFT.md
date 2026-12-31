@@ -25,7 +25,7 @@ godot --path . -- --solo       # direct hidden-solo session
 | 3D models & animations | **Done** | `VoxelModelPart` CSG + slots + 512 PNG textures, `VoxelModel` hierarchy, rigid animations, `VoxelModelInstance` shared mesh/material cache. Showcase golem/statue use shared models and `VoxelVisualEntity` (pure visuals). |
 | Generic visual entities | **Done** | `VoxelVisualKit`: data-only `entity` content type + Studio **Entités** page with 3D preview; example seeds `golem_sentinel`/`statue_guardian`. No effect attachment. |
 | Custom content example | **Done** | `biome` data type + **Biomes** page (`mini_game_content.gd`), consumed by `MiniBiomePass`: `temperature`/`humidity` select the biome, `surface_voxel` sets the generated surface, `tree_density` scales tree scatter. Editing and saving a biome changes the generated world. |
-| Multiplayer | **Done** | Solo = hidden `--voxel-server` subprocess + real ENet client; host/join; dedicated `--voxel-server --port`; pack SHA-256 handshake; per-player streaming; player proxies; events/messages. |
+| Multiplayer | **Done** | Game-layer session orchestration: Solo = hidden `--voxel-server` subprocess (`MiniServerLauncher`) + real ENet client; host/join; dedicated `--voxel-server --port`; pack SHA-256 handshake; per-player streaming; `MiniRemotePlayerProxy` avatars; events/messages. |
 | Save / load | **Done** | Authoritative JSON slots (`user://saves`), multi-world schema (`worlds` per world id with config/spawn/journal/revision/game-ready meta, active/default ids, world summaries/selection, legacy normalization), world/journal/player/structure meta, hidden `--load-save` server, menu + pause controls. Saves journal only player edits: spawn prefabs, trees and rocks are regenerated deterministically. CLI `--world <id>` joins a specific world id on a multi-world server. |
 | Visual effects | **Not included (deferred)** | Removed pending redesign (see [VISUAL_CONTENT.md](VISUAL_CONTENT.md#visual-effects--removed-for-now-future-design-notes)). |
 
@@ -33,7 +33,9 @@ godot --path . -- --solo       # direct hidden-solo session
 
 | File | Responsibility |
 | --- | --- |
-| `examples/mini_minecraft/main.gd` | Main menu, session modes (solo/host/join/dedicated), HUD/hotbar, pause menu, save requests, remote proxies, Studio wiring, showcase entities. |
+| `examples/mini_minecraft/main.gd` | Main menu, session modes (solo/host/join/dedicated), HUD/hotbar, pause menu, save requests, Studio wiring, showcase entities. |
+| `examples/mini_minecraft/mini_server_launcher.gd` | Game-layer session helper: hidden dedicated server subprocess, free loopback port, ready-file wait, parent liveness, CLI arg helpers (`MiniServerLauncher`). |
+| `examples/mini_minecraft/mini_remote_player_proxy.gd` | Game-layer avatar proxy for networked players (`MiniRemotePlayerProxy`). |
 | `examples/mini_minecraft/player.gd` | CharacterBody3D controller, step-up, FPS/TPS camera. |
 | `examples/mini_minecraft/mini_world_generator.gd` | `VoxelGenerator` pipeline registering game-layer passes from `generation/` (`height`, `biomes`, `spawn_prefabs`, `trees`, `rocks`). |
 | `examples/mini_minecraft/generation/` | Game-layer generation implementations (business logic): `MiniGenerationData`, `MiniDataTerrainPass`, `MiniBiomePass`, `MiniNoiseTerrainPass`, `MiniCavesPass`, `MiniOreVeinsPass`, `MiniReplacePass`, `MiniEmptyChunkPass`, `MiniPrefabPlacementPass`, `MiniPrefabScatterPass`. Nothing here is in the addon. |
@@ -47,9 +49,9 @@ godot --path . -- --solo       # direct hidden-solo session
 
 ```text
 main menu / CLI
-  ├─ Solo: VoxelServerLauncher starts `--headless -- --voxel-server --port P`
+  ├─ Solo: MiniServerLauncher starts `--headless -- --voxel-server --port P`
   │        (same main.gd dedicated branch) → VoxelClient ENet loopback
-  ├─ Host: main process runs VoxelServer + local observer 0 + host player 1
+  ├─ Host: main process runs VoxelServer + local observer 0 + register_local_player (id 1)
   ├─ Join: VoxelClient connects to host:port
   └─ Load: Solo + `--load-save slot` → server imports save before streaming
 

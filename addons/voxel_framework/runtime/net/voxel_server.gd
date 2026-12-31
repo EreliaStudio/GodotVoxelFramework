@@ -1,14 +1,15 @@
 class_name VoxelServer
 extends Node
-## Authoritative multiplayer session hosting one or more `VoxelWorld`s ("worlds"), each with
-## its own observers, chunk streaming, edit journal/revision and game-ready state. Runs either
-## inside the player-hosted process (listen server: local host player keeps observer 0 and
-## direct world access on the default world) or inside a dedicated headless program. It
-## answers the pack-hash handshake, streams chunks per player on request (throttled), validates
-## and broadcasts voxel edits with a per-world revision/journal (replayed when the server
-## reloads a chunk), relays player states/events and supports switching a player's active
-## world (`world_switch` / `switch_peer_world`). Backward compatible: assigning `world` and
-## calling `start()` registers that world under `default_world_id` ("default").
+## Authoritative network server hosting one or more `VoxelWorld`s ("worlds"), each with its
+## own observers, chunk streaming, edit journal/revision and game-ready state. It knows nothing
+## about session menus or solo/host/dedicated modes: a game embeds it in any process and decides
+## how players join. It answers the pack-hash handshake, streams chunks per player on request
+## (throttled), validates and broadcasts voxel edits with a per-world revision/journal
+## (replayed when the server reloads a chunk), relays player states/events and supports
+## switching a player's active world (`world_switch` / `switch_peer_world`). An embedded game
+## may register an optional co-located local player (`LOCAL_PLAYER_ID`, no network peer) with
+## `register_local_player` / `set_local_player_state`. Assigning `world` and calling `start()`
+## registers that world under `default_world_id` ("default").
 
 signal started(port: int)
 signal stopped
@@ -25,6 +26,8 @@ signal peer_world_changed(peer_id: int, from_world_id: String, to_world_id: Stri
 signal notice(text: String)
 
 const PROTOCOL_VERSION := 1
+## Reserved player-table id for an optional local (non-network) player embedded in the server.
+const LOCAL_PLAYER_ID := 1
 const MAX_PENDING_CHUNKS := 512
 const MAX_EDITS_PER_INTENT := 512
 const AUTH_TIMEOUT_MS := 10000
@@ -68,8 +71,8 @@ var _pending_sets: Dictionary = {}
 var _pending_ages: Dictionary = {}
 var _pending_connected_at: Dictionary = {}
 var _pending_reject: Dictionary = {}
-var _host_registered: bool = false
-var _host_world_id: String = "default"
+var _local_player_registered: bool = false
+var _local_player_world_id: String = "default"
 var _local_player_state: Dictionary = {}
 var _chunks_sent: int = 0
 var _edits_broadcast: int = 0
@@ -113,7 +116,7 @@ func register_world(world_id: String, p_world: VoxelWorld) -> bool:
 	if world == null and _world_states.size() == 1:
 		world = p_world
 		default_world_id = clean_id
-		_host_world_id = clean_id
+		_local_player_world_id = clean_id
 	if _running:
 		_connect_world_signals(clean_id, p_world)
 	return true
@@ -290,7 +293,7 @@ func start(p_port: int = 0, p_options: Dictionary = {}) -> bool:
 	if not _ensure_default_world_registered():
 		notice.emit("VoxelServer.start: no world assigned")
 		return false
-	_host_world_id = default_world_id
+	_local_player_world_id = default_world_id
 	_tree = get_tree()
 	if _tree == null:
 		return false
@@ -334,8 +337,8 @@ func start(p_port: int = 0, p_options: Dictionary = {}) -> bool:
 	_pending_ages.clear()
 	_pending_connected_at.clear()
 	_pending_reject.clear()
-	_host_registered = false
-	_host_world_id = default_world_id
+	_local_player_registered = false
+	_local_player_world_id = default_world_id
 	_local_player_state = {}
 	_chunks_sent = 0
 	_edits_broadcast = 0
@@ -392,38 +395,40 @@ func get_channels() -> VoxelNetworkChannel:
 # Public session helpers
 # ---------------------------------------------------------------------------
 
-## Registers the local host player (peer id 1) for listen-server sessions. Its world stream
-## comes from the host world's local observer (id 0); remote clients receive its state.
-func register_host(host_name: String = "Host", state: Dictionary = {}) -> void:
-	_host_registered = true
+## Registers an optional local player embedded in this server process (table id
+## `LOCAL_PLAYER_ID`, not a network peer). Remote players receive its state like any other
+## player; the game is responsible for streaming its world (e.g. world local observer 0).
+func register_local_player(state: Dictionary = {}) -> void:
+	_local_player_registered = true
 	var info := state.duplicate(true)
-	info["id"] = 1
-	info["name"] = host_name
+	info["id"] = LOCAL_PLAYER_ID
+	if not info.has("name") or str(info["name"]) == "":
+		info["name"] = "Player"
 	var requested_world := str(info.get("world_id", default_world_id))
 	if _world_states.has(requested_world):
-		_host_world_id = requested_world
+		_local_player_world_id = requested_world
 	else:
-		info["world_id"] = _host_world_id
+		info["world_id"] = _local_player_world_id
 	if not info.has("position"):
-		var host_world := _state_world(_host_world_id)
-		info["position"] = host_world.get_stream_center() if host_world != null else Vector3.ZERO
-	info["world_id"] = _host_world_id
+		var local_world := _state_world(_local_player_world_id)
+		info["position"] = local_world.get_stream_center() if local_world != null else Vector3.ZERO
+	info["world_id"] = _local_player_world_id
 	_local_player_state = info
-	_players[1] = info
-	_peer_world[1] = _host_world_id
+	_players[LOCAL_PLAYER_ID] = info
+	_peer_world[LOCAL_PLAYER_ID] = _local_player_world_id
 
 
 func set_local_player_state(state: Dictionary) -> void:
 	if not _running:
 		return
-	if not _host_registered:
+	if not _local_player_registered:
 		var info := state.duplicate(true)
 		if not info.has("name"):
-			info["name"] = "Host"
-		register_host(str(info.get("name", "Host")), info)
+			info["name"] = "Player"
+		register_local_player(info)
 	else:
 		var changed := false
-		var info: Dictionary = _players.get(1, {})
+		var info: Dictionary = _players.get(LOCAL_PLAYER_ID, {})
 		for key in state:
 			if key == "id" or key == "world_id":
 				continue
@@ -431,16 +436,16 @@ func set_local_player_state(state: Dictionary) -> void:
 			if not info.has(key) or info[key] != value:
 				info[key] = value
 				changed = true
-		info["world_id"] = _host_world_id
-		_players[1] = info
+		info["world_id"] = _local_player_world_id
+		_players[LOCAL_PLAYER_ID] = info
 		_local_player_state = info
 		if not changed:
 			return
-	broadcast("player_state", _players[1], 1)
+	broadcast("player_state", _players[LOCAL_PLAYER_ID], LOCAL_PLAYER_ID)
 
 
-func get_host_world_id() -> String:
-	return _host_world_id
+func get_local_player_world_id() -> String:
+	return _local_player_world_id
 
 
 ## Marks the authoritative game state ready for a world and notifies its players; late
@@ -504,7 +509,7 @@ func get_revision(world_id: String = "") -> int:
 	return int(_state(world_id).get("revision", 0))
 
 
-## Drops the edit journal/revision of a world, e.g. after a host reloads its content pack.
+## Drops the edit journal/revision of a world, e.g. after the game reloads its content pack.
 func reset_journal(world_id: String = "") -> void:
 	var state := _state(world_id)
 	if state.is_empty():
@@ -656,7 +661,7 @@ func broadcast(kind: String, payload: Variant, except_peer: int = 0) -> void:
 	if not _running or _channel == null:
 		return
 	for peer_id in _authenticated:
-		if int(peer_id) == 1 or int(peer_id) == except_peer:
+		if int(peer_id) == LOCAL_PLAYER_ID or int(peer_id) == except_peer:
 			continue
 		VoxelNetworkChannel.send_to_peer(_channel, int(peer_id), kind, payload, true)
 
@@ -665,14 +670,14 @@ func _broadcast_world(world_id: String, kind: String, payload: Variant, except_p
 	if not _running or _channel == null:
 		return
 	for peer_id in _authenticated:
-		if int(peer_id) == 1 or int(peer_id) == except_peer:
+		if int(peer_id) == LOCAL_PLAYER_ID or int(peer_id) == except_peer:
 			continue
 		if get_peer_world_id(int(peer_id)) == world_id:
 			VoxelNetworkChannel.send_to_peer(_channel, int(peer_id), kind, payload, true)
 
 
 func send_to(peer_id: int, kind: String, payload: Variant, reliable: bool = true) -> bool:
-	if not _running or not _authenticated.has(peer_id) or peer_id == 1:
+	if not _running or not _authenticated.has(peer_id) or peer_id == LOCAL_PLAYER_ID:
 		return false
 	return VoxelNetworkChannel.send_to_peer(_channel, peer_id, kind, payload, reliable) == OK
 
@@ -700,7 +705,7 @@ func disconnect_peer(peer_id: int, reason: String = "kicked") -> void:
 func switch_peer_world(peer_id: int, world_id: String, position = null) -> bool:
 	if not _world_states.has(world_id):
 		return false
-	if peer_id != 1 and not _players.has(peer_id):
+	if peer_id != LOCAL_PLAYER_ID and not _players.has(peer_id):
 		return false
 	var payload: Dictionary = {}
 	if position is Vector3:
@@ -726,16 +731,16 @@ func _apply_world_switch(peer_id: int, target_world_id: String, payload: Diction
 	var pos: Vector3 = _world_spawn(target_world_id)
 	if payload.get("position") is Vector3:
 		pos = payload["position"]
-	if peer_id == 1:
-		_host_world_id = target_world_id
-		_peer_world[1] = target_world_id
-		var host_info: Dictionary = (_players.get(1, {}) as Dictionary).duplicate(true)
-		host_info["world_id"] = target_world_id
-		host_info["position"] = pos
-		_players[1] = host_info
-		_local_player_state = host_info
-		broadcast("player_state", host_info, 1)
-		peer_world_changed.emit(1, old_world_id, target_world_id)
+	if peer_id == LOCAL_PLAYER_ID:
+		_local_player_world_id = target_world_id
+		_peer_world[LOCAL_PLAYER_ID] = target_world_id
+		var local_info: Dictionary = (_players.get(LOCAL_PLAYER_ID, {}) as Dictionary).duplicate(true)
+		local_info["world_id"] = target_world_id
+		local_info["position"] = pos
+		_players[LOCAL_PLAYER_ID] = local_info
+		_local_player_state = local_info
+		broadcast("player_state", local_info, LOCAL_PLAYER_ID)
+		peer_world_changed.emit(LOCAL_PLAYER_ID, old_world_id, target_world_id)
 		return true
 	if old_world != null:
 		old_world.remove_stream_observer(peer_id)
@@ -778,7 +783,7 @@ func _apply_world_switch(peer_id: int, target_world_id: String, payload: Diction
 # ---------------------------------------------------------------------------
 
 func _on_peer_connected(peer_id: int) -> void:
-	if not _running or peer_id == 1:
+	if not _running or peer_id == LOCAL_PLAYER_ID:
 		return
 	_pending_connected_at[peer_id] = Time.get_ticks_msec()
 
@@ -807,7 +812,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 
 
 func _on_c2s(peer_id: int, kind: String, payload: Variant) -> void:
-	if not _running or peer_id == 1:
+	if not _running or peer_id == LOCAL_PLAYER_ID:
 		return
 	match kind:
 		"hello":
@@ -1141,7 +1146,7 @@ func _drain_chunk_queues() -> void:
 	var wanted_by_world: Dictionary = {}
 	for peer_key in _pending_queues.keys():
 		var peer_id := int(peer_key)
-		if not _authenticated.has(peer_id) or peer_id == 1:
+		if not _authenticated.has(peer_id) or peer_id == LOCAL_PLAYER_ID:
 			continue
 		var world_id := get_peer_world_id(peer_id)
 		var state := _state(world_id)

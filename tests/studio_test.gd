@@ -67,7 +67,7 @@ func _run() -> void:
 	_check(bool(main.get("_spawn_ready")), "main scene spawns through hidden solo multiplayer (local dedicated server + ENet client) and builds room + course (%d frames, %d ms)" % [frames, Time.get_ticks_msec() - wait_start])
 	_check(str(main.get("_session_mode")) == "solo", "choosing Solo starts the hidden multiplayer session")
 	var solo_client: VoxelClient = main.get("_net_client")
-	var solo_launcher: VoxelServerLauncher = main.get("_server_launcher")
+	var solo_launcher: MiniServerLauncher = main.get("_server_launcher")
 	var solo_world: VoxelWorld = main.get("world")
 	_check(solo_client != null and solo_client.is_joined() and solo_client.get_local_peer_id() > 1, "solo client is a real ENet client connected to a server-assigned peer id")
 	_check(solo_launcher != null and solo_launcher.pid > 0 and solo_launcher.port > 0 and solo_client.get_welcome().get("server_name", "") != "", "solo runs a real hidden dedicated server subprocess on loopback (UDP port %d)" % (solo_launcher.port if solo_launcher != null else 0))
@@ -209,8 +209,8 @@ func _run() -> void:
 		reload_frames += 1
 	_check(bool(main.get("_spawn_ready")), "solo session restarts its hidden server, reloads world, room and course after the pack save (%d frames, %d ms)" % [reload_frames, Time.get_ticks_msec() - reload_start])
 	_check(str(main.get("_session_mode")) == "solo" and main.get("_net_client") != null and (main.get("_net_client") as VoxelClient).is_joined(), "client is reconnected to the freshly started local server after pack save")
-	_check(main.get("_server_launcher") != null and (main.get("_server_launcher") as VoxelServerLauncher).pid > 0 and (main.get("_server_launcher") as VoxelServerLauncher).pid != solo_pid_before, "a new hidden dedicated server process was launched for the updated pack")
-	_check(not VoxelServerLauncher.is_process_alive(solo_pid_before), "the previous hidden server process was terminated during the reload")
+	_check(main.get("_server_launcher") != null and (main.get("_server_launcher") as MiniServerLauncher).pid > 0 and (main.get("_server_launcher") as MiniServerLauncher).pid != solo_pid_before, "a new hidden dedicated server process was launched for the updated pack")
+	_check(not MiniServerLauncher.is_process_alive(solo_pid_before), "the previous hidden server process was terminated during the reload")
 	_check(studio.is_open() and studio.get_active_document_id() == doc1_id and editor1.stage.block_count() == 2 and editor1.stage.marker_count() == 2, "studio stays open on the same prefab tab with its content after pack reload")
 	_check(str(studio.get_open_documents()[0]["title"]).find("●") < 0, "content tab is clean after save")
 

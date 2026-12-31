@@ -123,7 +123,8 @@ add_child(world)
 3. Passes read/write **columns** (`context.column(x, z)`): the first query creates a cached
    `VoxelGenerationColumn` by running every enabled pass with `provides_columns` in order;
    all other passes/chunks reuse it.
-4. The generator runs on the **authoritative server** (dedicated process or listen host);
+4. The generator runs on the **authoritative server process** (the game decides whether that
+   process is headless, a listen host or a hidden local server);
    clients never execute passes, they receive chunk volumes over ENet. Server-only `mods/`
    prefabs and generation data never need to be sent to players.
 5. Player edits use the authoritative journal and replay on top of generated chunks when a

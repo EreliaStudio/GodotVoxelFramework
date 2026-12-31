@@ -1,11 +1,13 @@
 # Godot Voxel Framework
 
-**v0.21.1 — generic voxel framework (addon) + separate example game layer: generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, translucent voxels), pure streaming/meshing `VoxelWorld` with an external chunk source (no built-in terrain generator), example biomes driving generated terrain surfaces and tree density, generic pass/column-pass interfaces + pipeline engine (column cache, prefab buffer/markers, threaded execution) with **no built-in generation algorithm** (Perlin, data profiles, terrain rules, caves/ores/scatter live in the example/game layer) + native C++ pass interface header, server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet multiplayer (hosted by player or dedicated program, solo = hidden local server, multi-world hosting/switching), per-player streaming, multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
+**v0.22.0 — generic voxel framework (addon) + separate example game layer: generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, translucent voxels), pure streaming/meshing `VoxelWorld` with an external chunk source (no built-in terrain generator), example biomes driving generated terrain surfaces and tree density, generic pass/column-pass interfaces + pipeline engine (column cache, prefab buffer/markers, threaded execution) with **no built-in generation algorithm** (Perlin, data profiles, terrain rules, caves/ores/scatter live in the example/game layer) + native C++ pass interface header, server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet transport (`VoxelServer`/`VoxelClient`, multi-world hosting/switching, per-player streaming; solo/host/dedicated/menu orchestration stays in the example game layer), multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
 This repository separates **the framework from the game**:
 
 - **`addons/voxel_framework/`** — the reusable framework: data-only content packs, visual
-  catalogue, mesher/world/streaming, pass generator, authoritative multiplayer, saves, Voxel
-  Studio and open base classes for game modules. It imports nothing from the example game.
+  catalogue, mesher/world/streaming, pass generator, authoritative network transport
+  (`VoxelServer`/`VoxelClient`), saves, Voxel Studio and open base classes for game modules. It
+  does not define session modes (solo/host/dedicated/join), menus or process launchers and
+  imports nothing from the example game.
 - **`examples/mini_minecraft/`** — a small Minecraft-like **example game built from the
   framework** (menu, solo/host/join, saves, FPS/TPS player, prefab spawn room/course, prefab
   trees/rocks via a Perlin + prefab generator pipeline, example pure visual entities). Copy it
@@ -136,11 +138,13 @@ addons/voxel_framework/        THE FRAMEWORK (library, zero game rules, no impor
   runtime/prefab/              PrefabStore/Editor/Stage/FlyCamera + PrefabRuntime (blocks + markers)
   runtime/visual/              generic visual entity catalogue: entity content type/page, VoxelVisualEntity, VoxelVisualPreview
   runtime/generator/           generic VoxelGenerator engine + pass/column interfaces + VoxelPrefabBuffer (no concrete passes)
-  runtime/net/                 VoxelNetworkChannel, VoxelServer, VoxelClient, VoxelServerLauncher, VoxelRemotePlayerProxy
+  runtime/net/                 VoxelNetworkChannel, VoxelServer, VoxelClient (transport only, no session modes)
   runtime/save/                VoxelSaveStore JSON slots + journal capture/restore
 
 examples/mini_minecraft/       EXAMPLE GAME LAYER (consumer, template to copy)
-  main.gd / main.tscn          menu, solo/host/join/dedicated session boot, HUD, pause, saves, proxies
+  main.gd / main.tscn          menu, solo/host/join/dedicated session orchestration, HUD, pause, saves
+  mini_server_launcher.gd      example session helper: hidden `--voxel-server` subprocess launcher for solo
+  mini_remote_player_proxy.gd  example remote-player avatar driven by replicated player state
   mini_world_generator.gd      game pass pipeline (height + pack biomes + spawn prefabs at origin + biome-density trees/rocks)
   generation/                  game-layer passes (MiniGenerationData, MiniDataTerrainPass, MiniBiomePass, prefab/cave/ore/replace passes)
   mini_game_visuals.gd         game-seeded pure visual entities (golem sentinel, statue guardian)
@@ -190,11 +194,12 @@ Full guide with Erelia (equipment) and Vaylora (monsters + feat board) integrati
 ## New in 0.9.0 — generic worlds, multiplayer, saves, skeleton
 
 - **Generic pass-based generator** (`VoxelGenerator`, `VoxelGenerationPass`, `VoxelGenerationContext`, `VoxelGenerationColumn`): interfaces + engine only — ordered passes, optional per-column pass interface (`provides_columns`/`populate_column`), bounded column cache, `VoxelPrefabBuffer`, marker registry, callable passes and `WorkerThreadPool` threading (`worker_threads`). Header-only native C++ pass contract `src/world/voxel_generation_pass.hpp`. Everything concrete (Perlin/noise, data-only profiles/rules, caves, ores, replace, prefab placement/scatter policies) lives in the game layer: the example implements them under `examples/mini_minecraft/generation/` (`MiniGenerationData`, `MiniDataTerrainPass`, `MiniPrefabPlacementPass`, `MiniPrefabScatterPass`, ...). `attach(world)` answers the world's external `chunk_requested` / `supply_chunk_volume` stream. Guide: [docs/GENERATION.md](docs/GENERATION.md).
-- **Authoritative ENet multiplayer** (`runtime/net/`): `VoxelNetworkChannel` fixed-path RPC
-  relay, `VoxelServer`, `VoxelClient`, `VoxelServerLauncher`, `VoxelRemotePlayerProxy`.
-  Solo = hidden `--voxel-server` child process on `127.0.0.1` (`VoxelServerLauncher` + ready
-  file + parent monitor), player-hosted listen server (`--host` / menu *Héberger*), dedicated
-  headless program (`--voxel-server --port`), remote client (`--join`). Pack SHA-256 handshake
+- **Authoritative ENet transport** (`runtime/net/`): `VoxelNetworkChannel` fixed-path RPC
+  relay, `VoxelServer`, `VoxelClient`. Session modes are composed by the example game layer
+  (`examples/mini_minecraft/`): `MiniServerLauncher` + `main.gd` implement Solo as a hidden
+  `--voxel-server` child process on `127.0.0.1`, player-hosted listen server (`--host` / menu
+  *Héberger*), dedicated headless program (`--voxel-server --port`) and remote client
+  (`--join`). Pack SHA-256 handshake
   (mismatch rejected with `server_hash`), per-player chunk request queues/throttle, streaming
   around own + remote players, edit intents/journal/revision broadcast with replay on chunk
   reload, player states, events, custom messages, game-ready. Guide:
@@ -419,7 +424,7 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
 - `tests/multiplayer_test.gd` — **56 real ENet assertions**: dedicated server subprocess +
   two client subprocesses at different areas (handshake/game_ready, 30-chunk per-player
   streaming union + remote-player auto observers, bidirectional edits, events, player table,
-  live server stats/journal, pack hash mismatch, launcher kill); in-process player-hosted
+  live server stats/journal, pack hash mismatch, launcher kill); in-process server + local player
   (listen) server with remote client (host edits, client edits, host state, events, per-peer
   observers, journal), and a multi-world dedicated server (parallel default/dungeon worlds,
   isolated journals/cells, client world switch with target config/chunks/journal transfer and
@@ -475,11 +480,13 @@ addons/voxel_framework/
   runtime/prefab/                 PrefabEditor, PrefabStage, PrefabFlyCamera, PrefabStore, PrefabRuntime
   src/world/voxel_generation_pass.hpp generic native C++ pass/column-pass interface (header only, no implementations)
   runtime/generator/              generic VoxelGenerator engine, pass/column interfaces, VoxelPrefabBuffer (no concrete passes)
-  runtime/net/                    VoxelNetworkChannel, VoxelServer, VoxelClient, VoxelServerLauncher, VoxelRemotePlayerProxy
+  runtime/net/                    VoxelNetworkChannel, VoxelServer, VoxelClient (transport only)
   runtime/save/voxel_save_store.gd JSON save slots + journal capture/restore helpers
   runtime/visual/                 VoxelVisualKit, VoxelVisualEntity, VoxelVisualPreview (pure visual entities catalogue)
 examples/mini_minecraft/          separate example game layer built from the framework
   main.gd, main.tscn, player.gd   main menu, solo/host/join/dedicated sessions, saves, FPS/TPS player, studio wiring
+  mini_server_launcher.gd         solo/dedicated subprocess launcher + CLI/arg/ready-file helpers (game layer)
+  mini_remote_player_proxy.gd     example remote-player proxy avatar (game layer)
   mini_world_generator.gd         example pipeline registering game-layer passes (no chunk algorithm in addon)
   generation/                     game-layer passes + data/profile loader (MiniGenerationData, MiniDataTerrainPass, MiniBiomePass, MiniPrefab*Pass, ...)
   mini_game_visuals.gd            example seeded pure visual entities
