@@ -11,9 +11,10 @@ game layer (`examples/`, Erelia, Vaylora, future projects).
 
 ## Documents
 
-1. [Voxel visuals](voxel-visuals.md) — material profiles, glowing voxels/torches, voxel
-   lights, animated textures (what is useful and what is not), mesh/render grouping by
-   material/texture, C++ mesher impact, authoring and compatibility.
+1. [Voxel visuals](voxel-visuals.md) — material profiles, glowing voxels/torches,
+   realistic voxel lights (no Minecraft light propagation), multi-frame/animated materials +
+   voxel render parts (cross-plane flames), per-slot materials, mesh/render grouping by
+   material, C++ mesher impact and authoring.
 2. [Entities](entities.md) — generic entity runtime, definitions vs instances, world objects,
    open component/feature extension for games, authoritative replication, persistence and
    projectiles/props boundaries.
@@ -53,8 +54,9 @@ game layer (`examples/`, Erelia, Vaylora, future projects).
 
 | Need | Current state | Proposal |
 | --- | --- | --- |
-| Rich voxel look (glow, torches, many materials/textures) | One `StandardMaterial3D` opaque + one translucent for the whole registry; single atlas | Material profiles + render groups + emissive/glow + pooled voxel lights |
-| Animated voxel textures | None | Optional material shader presets (UV scroll/flipbook) for water/portals/energy; objects prefer models/props |
+| Rich voxel look (glow, torches, many materials/textures) | One `StandardMaterial3D` opaque + one translucent for the whole registry; single atlas | Material profiles (material-owned textures) + per-material render groups + per-slot materials + render parts + emissive/glow |
+| Realistic voxel lighting | Sun/ambient hardcoded; no light emission | Emissive materials + data-driven pooled `OmniLight3D`/`SpotLight3D` with shadows/budget/culling derived from luminous voxels; Godot PBR/environment lighting; no voxel light propagation |
+| Animated voxel frames (torches, flames, panels) | None | First-class material flipbook/UV-scroll frames + voxel render parts (`cross_planes`, `quad`, `box`) with per-part materials and per-voxel phase; models/effects for moving geometry |
 | Generic entities/world objects | Pure visual entities only; placed by game code | Entity definitions/instances, components, streaming placement, replication, persistence |
 | Open game features on entities | Subclass `VoxelVisualEntity` | Registered component factories + server/client hooks + content types/pages |
 | Audio | None | Pack audio assets, sound definitions, playback kit, zones, material sounds |
@@ -79,9 +81,9 @@ game layer (`examples/`, Erelia, Vaylora, future projects).
    effect instance, fluid cell, sound cue), never rules ("torch burns", "water drowns",
    "fireball deals damage"). Games plug behavior via registered components, custom content
    types, pass callables and script actions.
-5. **Backward compatibility**: existing packs/voxels/animations/prefabs must keep working;
-   new fields are additive, formats versioned, legacy node/slot animation tracks and single
-   atlas remain supported.
+5. **Clean break allowed (no backward compatibility)**: no legacy atlas special cases, no
+   node/slot animation fallback, no deprecated formats kept working; schemas are versioned
+   and existing packs/demo content are migrated or rewritten when needed.
 6. **Authoring first**: every new asset type gets pack validation, Studio page/fields, 2D/3D
    preview and tests; EreliaStudio should never need to hand-edit opaque IDs.
 
@@ -102,13 +104,13 @@ game layer (`examples/`, Erelia, Vaylora, future projects).
 
 ## Open decisions for the team
 
-- Material textures: keep a single shared atlas per pack (current) or let each material
-  profile own an atlas/texture? (Analysis recommends material-owned textures/groups with
-  legacy atlas fallback.)
-- Dynamic voxel lights: pooled dynamic `OmniLight3D` first, or invest in light propagation
-  (skylight/blocklight) from the start?
-- Animated textures: scope limited to material shader presets (recommended) or a flipbook
-  editor in Studio?
+- Material textures: material-owned standalone textures/sheets (recommended, no global
+  atlas). Optional per-material atlas only if later needed.
+- Realistic voxel lights: budget/shadow policy for pooled dynamic lights (no voxel light
+  propagation); which lights cast shadows, how many, fallback when over budget.
+- Animated frames: flipbook sheets + rows/cols/fps/loop/phase as material data; decide how
+  many render-part primitives in V1 (`quad`, `cross_planes`, `box`) and whether Studio needs
+  sheet authoring/import tooling later.
 - Animation rigs: add an optional `articulation` name on model nodes (recommended), or a
   separate `rig` content type?
 - Entity extension: component composition (recommended) vs subclass-only, or both?

@@ -194,7 +194,8 @@ reusable animations (walk, hurt, attack) across golem/humanoid/etc., animations 
 
 Introduce **articulation names** as the public rig contract:
 
-- Each model node can declare an optional `articulation` string, e.g.:
+- Each model node declares an `articulation` string (mandatory for models used with
+  animations/anchors), e.g.:
   ```json
   {"name": "body", "part_id": "body", "parent": -1, "articulation": "root", ...},
   {"name": "head_node", "part_id": "head", "parent": 0, "slot": "head", "articulation": "head"},
@@ -212,8 +213,8 @@ Introduce **articulation names** as the public rig contract:
   ```
   Either node property or rig map can be canonical; recommend supporting node
   `articulation` as primary and deriving the map (optionally explicit `rig` for tooling and
-  validation). Nodes without articulation names keep legacy behavior (name itself used as
-  fallback) so old models/animations still work.
+  validation). There is **no node-name fallback**: a model without articulation names has
+  no animation/anchor contract until it is annotated/rewritten.
 - **Animation track format**:
   ```json
   {"target": "rotation", "articulation": "arm_l", "keys": [...]},
@@ -227,10 +228,11 @@ Introduce **articulation names** as the public rig contract:
 - **Meaning of base pose**: articulation transforms are offsets from the model’s rest
   transforms (existing `VoxelModelInstance` resets base pose then applies animation). The
   same clip can play on models with different proportions/rest poses.
-- **Compatibility validation**: an animation declares `required_articulations` (derived from
-  tracks). When assigning/playing on a model/entity:
+- **Rig validation**: an animation declares `required_articulations` (derived from tracks).
+  When assigning/playing on a model/entity:
   - missing required articulation → validation error in Studio/world validation; playback
-    skips missing tracks with a warning and a signal `missing_articulation(name)`.
+    emits `missing_articulation(name)` and skips that track (strict validators should prevent
+    shipping invalid combos).
   - extra articulations on model are ignored.
   - `animation.model` becomes optional/preview hint, not a hard binding (or remains a
     suggested preview model); entity role mapping references animations by id.
@@ -252,16 +254,16 @@ Introduce **articulation names** as the public rig contract:
 - Studio animation page can select/drag articulation names from the preview model rig,
   and a “compatibility” preview on another model sharing those names.
 
-### 4.4 Migration/backward compatibility
+### 4.4 Clean break (no backward compatibility)
 
-- Legacy tracks with `node`/`slot` keep working unchanged in `VoxelModelInstance`.
-- New tracks with `articulation` take precedence; validation ensures a track has either
-  articulation or legacy fields.
-- Animations/pack format versioning additive; Studio can migrate a model-specific animation
-  by matching node/slot names to articulation names when available.
-- Existing models with duplicate/missing articulation names: validation error only when
-  an animation/entity requires them, or always in Studio with an explicit “legacy model”
-  notice; avoid breaking old packs.
+- **No legacy node/slot fallback tracks**: animation tracks reference articulation names
+  only. Existing animations/models (including the demo pack) are rewritten/migrated.
+- Pack/animation format can bump cleanly; validation rejects tracks without
+  `articulation` and model nodes without articulation names when an animation/anchor needs
+  them.
+- Studio may provide an **offline migration helper** (match old node/slot names to new
+  articulation names) for authoring convenience, but runtime does not carry legacy paths.
+- Duplicate articulation names in a model are validation errors.
 
 ## 5. Proposed rollout
 
@@ -280,9 +282,9 @@ Introduce **articulation names** as the public rig contract:
   resolution chain; example cue in demo animations maybe optional.
 
 **Animation R2 — Articulation rigs**
-- Model `articulation` property / rig map; animation tracks by articulation; validation and
-  runtime resolution in `VoxelModelInstance`; Studio model/animation UI; compatibility
-  tests; anchor lookup.
+- Model `articulation` property / rig map; animation tracks by articulation only; validation
+  and runtime resolution in `VoxelModelInstance`; rewrite/migrate demo models & animations;
+  Studio model/animation UI; rig validation tests; anchor lookup.
 
 **Later**
 - Animation `effect`/`hitbox` events (reusing event track), blending/layers, skeletal

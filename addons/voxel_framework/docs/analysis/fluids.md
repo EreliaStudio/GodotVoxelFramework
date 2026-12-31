@@ -48,8 +48,8 @@ prediction.
   - `level` (0–8: falling/source/flow levels), `falling` flag, maybe flow direction bits.
   - Could be a parallel `PackedByteArray` `fluids` per chunk (one byte per cell: encoded
     level+falling/type if one fluid per voxel; or separate arrays per fluid type later).
-- Chunk volume export/network `supply_chunk_volume` extends with optional fluid byte array
-  (backward compatible: empty/zero = no fluid).
+- Chunk volume export/network `supply_chunk_volume` extends with the fluid byte array
+  (all-zero means no fluid; format version is bumped, no legacy chunk schema kept).
 - Saves/journal include fluid edits when flow changes cells; or save fluid cells like voxel
   edits in the same journal cell record (`id` can be water level variant? better explicit
   fluid field).
@@ -282,8 +282,8 @@ Framework exposes generic queries/events; games decide rules:
 - **Journal/save**:
   - Extend edit record with optional fluid field; world journal records authoritative fluid
     cell changes so save/reload restores water state; coalesce per cell to limit growth.
-  - `VoxelSaveStore` world config/journal format versioning; old saves without fluid default
-    no fluid; replay on chunk load.
+  - `VoxelSaveStore` world config/journal schema bumped for fluid data; saves/packs are
+    rewritten as needed (no compatibility layer for old saves); replay on chunk load.
   - Generated initial water sources deterministic from generator; only changes need journal
     (or initial generation provides baseline). Static source placement in generator/prefab
     can be deterministic; flowing results saved as edits/compact fluid snapshot.
