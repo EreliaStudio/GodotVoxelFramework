@@ -32,6 +32,11 @@ It provides:
 - data-only save slots + journal export/import (`VoxelSaveStore`);
 - Voxel Studio, creator pages (`VoxelCreatorPage`, `VoxelCreatorSchemaPage`), prefab editor/runtime.
 
+Design analyses for upcoming generic capabilities (voxel materials/glow/lighting, animated
+textures and render groups, entities/extension points, animation sound cues and rigs, visual
+effects/particles, fluids/water) live in [`docs/analysis/`](docs/analysis/README.md). They
+are proposals, not implemented features.
+
 To use it in a game: copy this directory into your Godot project's `addons/` folder (keep the
 compiled binaries in `bin/`), then follow `docs/PROJECT_SKELETON.md` and
 `docs/VISUAL_CONTENT.md` in the repository root. The runnable example game lives in
