@@ -120,7 +120,12 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   allows selecting a numbered vertex (highlighted yellow in the 3D face overlay) and editing
   U/V SpinBoxes (0..1, step 0.01). UV edits persist to the shape JSON `uvs`; a full drag is
   one undo step (Ctrl+Z restores previous UVs) and the mesher adds each slot's tile/span
-  offset when baking chunk vertices.
+  offset when baking chunk vertices. **Through-holes/tubes**: pushing a profile on a face
+  inward by the full depth (`-1.00`) carves a hole through the shape; CSG splits the ring
+  faces into convex pieces (continuous UVs) and adds the inner tube walls, all listed in the
+  face list and editable (for a closed tube: 20 faces, 4 inner walls). Visible inner walls
+  can be clicked through the opening; vertex labels/dots are depth-tested so hidden inner
+  faces no longer show through outer walls.
 - **Forme**: shared workspace constrained to the unit cube, contextual face inspector +
   numbered 3D face points + 2D UV editor, general shape info (clickable face list), slot
   picker for y=0 profiles, clear via the document bar, Undo/Redo.

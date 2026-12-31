@@ -147,6 +147,71 @@ func _run() -> void:
 	_pack.voxel_defs.erase("ngon_test_voxel")
 	_pack.invalidate()
 
+	# Through-hole / tube shape: profile pushed through the full cube (depth -1), inner walls + UVs.
+	var tube_shape := VoxelShape.new()
+	tube_shape.make_box(1.0)
+	var hole_profile := PackedVector3Array([Vector3(0.3, 1, 0.3), Vector3(0.7, 1, 0.3), Vector3(0.7, 1, 0.7), Vector3(0.3, 1, 0.7)])
+	var tube_err: String = tube_shape.push_pull_profile(hole_profile, Vector3.UP, -1.0, "side")
+	var tube_info: Dictionary = tube_shape.get_mesh_info()
+	var tube_inner_face := -1
+	var tube_inner_faces := 0
+	for i in tube_shape.polygon_count():
+		var positions: PackedVector3Array = tube_shape.get_polygon(i).get("positions", PackedVector3Array())
+		var on_unit_plane := false
+		for axis in 3:
+			var at_zero := true
+			var at_one := true
+			for point in positions:
+				var coordinate: float = point.x if axis == 0 else (point.y if axis == 1 else point.z)
+				if absf(coordinate) > 0.001:
+					at_zero = false
+				if absf(coordinate - 1.0) > 0.001:
+					at_one = false
+			if at_zero or at_one:
+				on_unit_plane = true
+		if not on_unit_plane:
+			tube_inner_faces += 1
+			if tube_inner_face < 0:
+				tube_inner_face = i
+	_check(tube_err == "" and tube_shape.validate().is_empty() and bool(tube_info.get("closed", false)) and absf(float(tube_info.get("material_volume", 0.0)) - 0.84) < 0.01 and not tube_shape.point_inside(Vector3(0.5, 0.5, 0.5)) and tube_shape.point_inside(Vector3(0.1, 0.5, 0.5)) and tube_inner_faces == 4, "pushing a square profile through the cube (depth -1) carves a valid closed tube with 4 inner wall faces")
+	tube_shape.set_face_uv(tube_inner_face, 0, Vector2(0.25, 0.75))
+	_pack.shape_defs["tube_test"] = {"id": "tube_test", "name": "Tube test", "data": VoxelContentPack.shape_to_dict(tube_shape)}
+	_pack.voxel_defs["tube_test_voxel"] = {"id": "tube_test_voxel", "name": "Tube test voxel", "registry_id": 991, "render": {"shape": "tube_test"}, "material": "starter", "slots": {"top": {"tile": 5}, "bottom": {"tile": 9}, "side": {"tile": 2}}}
+	var tube_registry: VoxelRegistry = _pack.build_registry()
+	var tube_alone: Dictionary = tube_registry.debug_mesh_volume({"size": Vector3i(1, 1, 1), "ids": PackedInt32Array([991]), "orientations": PackedByteArray([0])})
+	var tube_alone_stats: Dictionary = tube_alone.get("stats", {})
+	_check(int(tube_alone.get("triangles", 0)) == 40 and int(tube_alone_stats.get("inner_emitted", 0)) == 1, "isolated tube mesh renders the outer shell and 4 inner walls (40 triangles)")
+	var tube_surface: Dictionary = (tube_alone.get("surfaces", []) as Array)[0]
+	var tube_vertices: PackedVector3Array = tube_surface.get("vertices", PackedVector3Array())
+	var tube_normals: PackedVector3Array = tube_surface.get("normals", PackedVector3Array())
+	var tube_uvs: PackedVector2Array = tube_surface.get("uvs", PackedVector2Array())
+	var tube_inner_vertices := 0
+	var tube_inner_uv_ok := true
+	var tube_inner_custom := false
+	for i in tube_vertices.size():
+		var point: Vector3 = tube_vertices[i]
+		if absf(tube_normals[i].y) < 0.5 and point.x > 0.25 and point.x < 0.75 and point.z > 0.25 and point.z < 0.75:
+			tube_inner_vertices += 1
+			var uv: Vector2 = tube_uvs[i]
+			# starter atlas 4x4, side tile 2 = col 2 row 0 -> [0.5, 0.75] x [0, 0.25].
+			if uv.x < 0.499 or uv.x > 0.751 or uv.y < -0.001 or uv.y > 0.251:
+				tube_inner_uv_ok = false
+			if absf(uv.x - (0.5 + 0.25 / 4.0)) < 0.002 and absf(uv.y - (0.75 / 4.0)) < 0.002:
+				tube_inner_custom = true
+	_check(tube_inner_vertices == 24 and tube_inner_uv_ok and tube_inner_custom, "inner tube wall UVs use the slot tile offset and pick up edited UVs")
+	var stone_test_id: int = int(_pack.voxel_defs["stone"]["registry_id"])
+	var tube_plus_above: Dictionary = tube_registry.debug_mesh_volume({"size": Vector3i(1, 2, 1), "ids": PackedInt32Array([991, stone_test_id]), "orientations": PackedByteArray([0, 0])})
+	_check(int((tube_plus_above.get("stats", {}) as Dictionary).get("inner_emitted", 0)) == 1 and int(tube_plus_above.get("triangles", 0)) == 44, "tube inner walls stay visible under a covering neighbour while the neighbour bottom keeps the opening cap")
+	var enclosed_ids := PackedInt32Array()
+	enclosed_ids.resize(27)
+	enclosed_ids.fill(stone_test_id)
+	enclosed_ids[13] = 991
+	var tube_enclosed: Dictionary = tube_registry.debug_mesh_volume({"size": Vector3i(3, 3, 3), "ids": enclosed_ids, "orientations": PackedByteArray()})
+	_check(int((tube_enclosed.get("stats", {}) as Dictionary).get("inner_emitted", 0)) == 0 and int((tube_enclosed.get("stats", {}) as Dictionary).get("inner_skipped_closed", 0)) == 1, "tube inner walls are skipped when the hole is fully enclosed by neighbours")
+	_pack.shape_defs.erase("tube_test")
+	_pack.voxel_defs.erase("tube_test_voxel")
+	_pack.invalidate()
+
 	# Oriented mesh variants via VoxelRegistry.
 	var registry: VoxelRegistry = _pack.build_registry()
 	var snap: Dictionary = _pack.build_snapshot(true)
@@ -616,6 +681,50 @@ func _run() -> void:
 		shape_page._select_face(triangle_face)
 		await process_frame
 	_check(triangle_face >= 0 and shape_page._uv_row_buttons.size() == 3 and shape_page._uv_editor.triangles.size() == 3, "triangular face shows 3 numbered UV points and one triangle in the UV editor")
+	# Tube shape in the face inspector: 20 faces, click a visible inner wall through the opening.
+	_pack.shape_defs["tube_ui_test"] = {"id": "tube_ui_test", "name": "Tube UI test", "data": VoxelContentPack.shape_to_dict(tube_shape)}
+	shape_page._select("tube_ui_test", true)
+	await process_frame
+	var tube_front_inner := -1
+	for i in shape_page._faces.size():
+		var positions: PackedVector3Array = shape_page._faces[i].get("positions", PackedVector3Array())
+		var on_unit_plane := false
+		for axis in 3:
+			var at_zero := true
+			var at_one := true
+			for point in positions:
+				var coordinate: float = point.x if axis == 0 else (point.y if axis == 1 else point.z)
+				if absf(coordinate) > 0.001:
+					at_zero = false
+				if absf(coordinate - 1.0) > 0.001:
+					at_one = false
+			if at_zero or at_one:
+				on_unit_plane = true
+		var normal: Vector3 = shape_page._faces[i].get("normal", Vector3.UP)
+		var centroid: Vector3 = shape_page._faces[i].get("centroid", Vector3.ZERO)
+		if not on_unit_plane and normal.x > 0.9 and centroid.x < 0.4:
+			tube_front_inner = i
+			break
+	_check(shape_page._faces.size() == 20 and tube_front_inner >= 0, "shape page exposes all 20 tube faces (outer shell, split rings, 4 inner walls)")
+	shape_page._preview.pitch = deg_to_rad(70.0)
+	shape_page._preview._update_camera()
+	await process_frame
+	var inner_screen: Vector2 = shape_page._preview.project(shape_page._faces[tube_front_inner].get("centroid", Vector3.ZERO))
+	var inner_pick: int = shape_ws._pick_face_at(inner_screen)
+	shape_ws.simulate_pointer_moved(inner_screen)
+	shape_ws.simulate_click(inner_screen)
+	await process_frame
+	_check(inner_pick == tube_front_inner and shape_page._selected_face == tube_front_inner and shape_page._face_panel.visible and shape_page._uv_row_buttons.size() == 4, "clicking a visible inner tube wall through the opening opens its 4-point face inspector")
+	var tube_depth_tested := true
+	var tube_labels := 0
+	if shape_ws._overlay_node != null:
+		for child in shape_ws._overlay_node.get_children():
+			if child is Label3D:
+				tube_labels += 1
+				if (child as Label3D).no_depth_test:
+					tube_depth_tested = false
+	_check(tube_labels == 4 and tube_depth_tested, "selected tube face vertex labels are depth-tested (no bleed through outer walls)")
+	_pack.shape_defs.erase("tube_ui_test")
 	shape_page._select(new_shape_id, true)
 	shape_page._on_delete()
 	_check(_pack.shape_defs.size() == shape_count, "shape page deletes shape")

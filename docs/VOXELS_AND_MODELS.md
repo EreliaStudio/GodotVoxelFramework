@@ -65,7 +65,12 @@ A **render shape** (`shapes/<id>.json`, Studio **Forme**) is a set of simple pla
 `[0,1]` inside the slot's image rectangle), a `slot` name and an optional per-face `name`.
 Concave faces (e.g. a single staircase side with more than 4 vertices) are ear-clipped into
 `N-2` triangles for preview/CSG/meshing; their UVs follow the face vertices and the mesher
-adds the chosen slot tile/span offset. The shared SketchUp-style workspace (**Crayon** +
+adds the chosen slot tile/span offset. A shape with a through-hole/tube is represented by
+CSG as split ring faces (e.g. 4 quads on top/bottom with continuous UVs) plus inner-wall
+faces (inner shell: vertices not all on a unit-cube boundary plane); pushing a profile at
+depth `-1.0` on a full cube carves such a tube. All pieces are normal editable faces; the
+chunk mesher emits inner walls whenever the hole is not fully enclosed by six full
+neighbours. The shared SketchUp-style workspace (**Crayon** +
 **Pousser/Tirer**, Undo/Redo, snap, shortcuts) draws free profiles on any visible face or on
 the y=0 ground plane and extrudes/carves them inside the unit cube (concave profiles are triangulated into convex
 polygons; new faces inherit the face slot or the chosen ground slot). Shapes support optional
@@ -74,7 +79,8 @@ per-vertex UVs in [0,1]: the face inspector highlights/selects a face with numbe
 vertex labels and provides a 2D 0–1 UV editor (drag numbered points or edit U/V; triangles,
 quads and concave N-gons all work, with the same triangulation edges as the mesher; a drag
 records one undo step). The mesher adds the selected slot tile/span offsets to these UVs
-when baking chunk vertices. It holds **all** visual geometry, including non-solid
+when baking chunk vertices. Inner-wall faces of a tube are picked through the opening and
+vertex markers/labels are depth-tested (hidden inner faces do not bleed through outer walls). It holds **all** visual geometry, including non-solid
 geometry such as crossed quads, grass or vines (no `render_parts`). Shapes stay inside the unit
 cell and are compiled into 8 oriented variants (4 horizontal turns × vertical flip; orientation
 bits `(turns & 3) | (flip ? 4 : 0)`).

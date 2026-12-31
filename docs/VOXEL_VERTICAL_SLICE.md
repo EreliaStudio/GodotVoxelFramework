@@ -99,7 +99,9 @@ quads, grass, vines); there is no `render_parts`. `positions` are in the unit cu
 polygons are simple planar polygons (convex or concave) and consistently wound; concave
 faces are ear-clipped for preview/CSG/meshing. `uvs` are normalized `[0,1]` **within the
 slot's image rectangle** (one tile or a `tile_span` rectangle) and can be edited per vertex in
-the Forme face inspector.
+the Forme face inspector. Through-hole/tube shapes carve with a depth `-1` profile push;
+CSG splits ring faces into convex pieces with continuous UVs and stores the inner walls as
+inner-shell faces, which the chunk mesher emits unless the hole is fully enclosed.
 
 ### 1.3 Collision shape (`collision_shapes/<id>.json`)
 

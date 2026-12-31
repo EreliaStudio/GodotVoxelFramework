@@ -105,7 +105,11 @@ Unit-cube simple planar polygons (convex or concave) with a declared slot list a
 - Positions are in `[0, 1]³`; polygons must be simple (non-self-intersecting), coplanar and
   consistently wound. Concave faces (for example a staircase side with more than 4 vertices)
   are supported: they are ear-clipped into `N-2` triangles for preview/CSG/meshing while the
-  stored polygon keeps its original vertices/UVs and optional `name`.
+  stored polygon keeps its original vertices/UVs and optional `name`. A hole/tube is not
+  stored as a polygon-with-hole: CSG splits ring faces into convex pieces (with continuous
+  UVs) and stores the inner walls as separate inner-shell polygons (not all vertices on a
+  unit-cube boundary plane). A profile pushed at depth `-1` through the unit cube produces
+  a closed tube (for a square through-hole: 20 convex faces, 4 inner walls).
 - The render shape holds **all** visual geometry of the cell, including non-solid geometry
   such as crossed flame quads, grass or vines (there is no `render_parts`).
 - `uvs` are normalized `[0,1]` inside the slot's image rectangle (one tile, or a multi-tile

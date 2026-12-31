@@ -2,6 +2,34 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.33.0] — 2026-12-31
+
+Through-hole / tube shapes validated end to end (CSG, UV editor, chunk mesher, overlay).
+
+### Changed
+
+- **Tube / through-hole shapes**: pushing a profile through the full cube (`depth = -1.0`)
+  carves a valid closed tube (square hole: 20 convex faces, 4 inner-wall faces, volume
+  0.84, hole center outside material). Ring faces on top/bottom are split into convex quads
+  with continuous UVs; the 4 hole walls are classified as inner-shell faces (vertices not
+  all on a unit-cube plane) and rendered with the chosen slot tile (e.g. `side`).
+- **Chunk mesher inner-shell validation**: an isolated tube emits 40 triangles (outer shell
+  + 4 inner walls); under a covering neighbour the inner walls stay emitted and the
+  neighbour bottom keeps the opening cap (44 triangles); with six full neighbours the hole
+  is fully enclosed and its inner walls are skipped.
+- **Face inspector / overlay for tubes**: all 20 tube faces are listed and editable; a
+  visible inner wall can be clicked through the opening (top-down orbit) and opens its
+  4-point UV inspector. Vertex dots/labels are now **depth-tested** (`no_depth_test =
+  false`), so selecting a hidden inner wall no longer draws its numbers/dots through the
+  outer solid. Refreshed `docs/screenshots/creator-shape-face.png`.
+- Tests: `tests/tests.gd` +8 checks (**290 contract assertions; full suite 994
+  assertions**) covering full-depth profile push tube validation, inner-wall UV slot offset
+  with edited UVs, isolated/covered/enclosed tube meshing, 20-face tube UI, clicking a
+  visible inner wall through the opening and depth-tested labels.
+- Docs updated (README, ARCHITECTURE, STUDIO, VOXELS_AND_MODELS, CONTENT_PACK,
+  VOXEL_VERTICAL_SLICE, MINI_MINECRAFT, MINI_MINECRAFT_SCREENS, addon README); version
+  0.33.0.
+
 ## [0.32.0] — 2026-12-31
 
 Arbitrary N-gon faces (convex or concave) in the UV editor + UV-edit undo/round-trip fixes.

@@ -1281,7 +1281,7 @@ func _add_face_vertex_numbers(parent: Node3D, positions: PackedVector3Array, nor
 		var point: Vector3 = positions[i]
 		var selected := i == selected_vertex
 		var color := Color("#FDE68A") if selected else Color("#7DD3FC")
-		_add_dot(parent, point + n * 0.015, 0.045 if selected else 0.032, color, true)
+		_add_dot(parent, point + n * 0.015, 0.045 if selected else 0.032, color, false)
 		var outward := point - centroid
 		outward -= n * outward.dot(n)
 		if outward.length() > 1.0e-4:
@@ -1297,7 +1297,7 @@ func _add_face_vertex_numbers(parent: Node3D, positions: PackedVector3Array, nor
 		label.modulate = Color("#FDE68A") if selected else Color("#EAF6FF")
 		label.outline_modulate = Color(0.03, 0.06, 0.11, 0.98)
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.no_depth_test = true
+		label.no_depth_test = false
 		label.shaded = false
 		label.double_sided = true
 		label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
