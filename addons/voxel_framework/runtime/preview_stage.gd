@@ -4,6 +4,7 @@ extends Control
 ## Used by every page of the in-game creator.
 
 signal clicked(screen_position: Vector2)
+signal pointer_moved(screen_position: Vector2)
 signal camera_changed()
 
 const ThemeBuilder = preload("res://addons/voxel_framework/runtime/theme.gd")
@@ -205,6 +206,8 @@ func _gui_input(event: InputEvent) -> void:
 		if _orbiting:
 			orbit(mm.relative.x * 0.008, mm.relative.y * 0.008)
 			accept_event()
+		else:
+			emit_signal("pointer_moved", mm.position)
 	elif event is InputEventMagnifyGesture:
 		var mg := event as InputEventMagnifyGesture
 		zoom(-(mg.factor - 1.0) * 4.0)
@@ -213,6 +216,28 @@ func _gui_input(event: InputEvent) -> void:
 
 func project(point_in_world: Vector3) -> Vector2:
 	return camera.unproject_position(pivot.to_global(point_in_world))
+
+
+## Projects a screen/control click onto a local-space plane and returns the hit in the
+## preview content's local space: {hit: bool, point: Vector3, world: Vector3}.
+func screen_to_plane(screen_position: Vector2, plane_origin_local: Vector3, plane_normal_local: Vector3) -> Dictionary:
+	if camera == null or pivot == null:
+		return {"hit": false}
+	var xform := pivot.global_transform
+	var origin_world := xform * plane_origin_local
+	var normal_world := (xform.basis * plane_normal_local).normalized()
+	if normal_world.length_squared() < 1.0e-8:
+		return {"hit": false}
+	var ray_origin := camera.project_ray_origin(screen_position)
+	var ray_dir := camera.project_ray_normal(screen_position)
+	var denom := ray_dir.dot(normal_world)
+	if absf(denom) < 1.0e-5:
+		return {"hit": false}
+	var t := (origin_world - ray_origin).dot(normal_world) / denom
+	if t < 0.0:
+		return {"hit": false}
+	var world_point := ray_origin + ray_dir * t
+	return {"hit": true, "point": pivot.to_local(world_point), "world": world_point}
 
 
 func make_slot_markers(slots: Array) -> Node3D:

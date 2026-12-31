@@ -136,6 +136,30 @@ func _run() -> void:
 	bad_part.set_forms([{"op": "subtract", "kind": "box", "position": Vector3.ZERO, "rotation": Vector3.ZERO, "size": Vector3(1, 1, 1)}])
 	_check(not bad_part.validate().is_empty(), "part without additive form is rejected")
 
+	# Drawn profile forms (SketchUp-style pencil + push/pull): convex, concave, cut, invalid.
+	var profile_part := VoxelModelPart.new()
+	profile_part.set_slots([{"name": "top", "position": Vector3(0, 1, 0), "rotation": Vector3.ZERO}])
+	var square_profile := PackedVector3Array([Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(1, 0, 1), Vector3(0, 0, 1)])
+	profile_part.set_forms([{"op": "add", "kind": "profile", "profile": square_profile, "normal": Vector3(0, 1, 0), "depth": 0.5, "position": Vector3.ZERO, "rotation": Vector3.ZERO}])
+	_check(profile_part.validate().is_empty(), "convex drawn profile validates")
+	_check(int(profile_part.get_bake_info().get("polygons", 0)) == 6 and profile_part.get_baked_faces().size() == 6, "convex drawn profile extrudes to a closed prism with pickable baked faces")
+	var l_profile := PackedVector3Array([Vector3(0, 0, 0), Vector3(1.5, 0, 0), Vector3(1.5, 0, 0.5), Vector3(0.5, 0, 0.5), Vector3(0.5, 0, 1.5), Vector3(0, 0, 1.5)])
+	profile_part.set_forms([{"op": "add", "kind": "profile", "profile": l_profile, "normal": Vector3(0, 1, 0), "depth": 0.5, "position": Vector3.ZERO, "rotation": Vector3.ZERO}])
+	_check(profile_part.validate().is_empty() and int(profile_part.get_bake_info().get("polygons", 0)) > 6, "concave drawn profile is triangulated and validates")
+	var pocket_profile := PackedVector3Array([Vector3(0.25, 0.5, 0.25), Vector3(0.75, 0.5, 0.25), Vector3(0.75, 0.5, 0.75), Vector3(0.25, 0.5, 0.75)])
+	profile_part.set_forms([
+		{"op": "add", "kind": "box", "position": Vector3(0.5, 0.25, 0.5), "rotation": Vector3.ZERO, "size": Vector3(1, 0.5, 1), "sides": 6},
+		{"op": "subtract", "kind": "profile", "profile": pocket_profile, "normal": Vector3(0, 1, 0), "depth": 0.25, "position": Vector3.ZERO, "rotation": Vector3.ZERO},
+	])
+	_check(profile_part.validate().is_empty() and int(profile_part.get_bake_info().get("triangles", 0)) > 12, "profile subtraction cuts a pocket")
+	var bowtie_profile := PackedVector3Array([Vector3(0, 0, 0), Vector3(1, 0, 1), Vector3(1, 0, 0), Vector3(0, 0, 1)])
+	profile_part.set_forms([{"op": "add", "kind": "profile", "profile": bowtie_profile, "normal": Vector3(0, 1, 0), "depth": 0.5, "position": Vector3.ZERO, "rotation": Vector3.ZERO}])
+	_check(not profile_part.validate().is_empty(), "self-intersecting drawn profile is rejected")
+	profile_part.set_forms([{"op": "add", "kind": "profile", "profile": PackedVector3Array([Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(1, 1, 1)]), "normal": Vector3(0, 1, 0), "depth": 0.5, "position": Vector3.ZERO, "rotation": Vector3.ZERO}])
+	_check(not profile_part.validate().is_empty(), "non-coplanar drawn profile is rejected")
+	profile_part.set_forms([{"op": "add", "kind": "profile", "profile": square_profile, "normal": Vector3(0, 1, 0), "depth": 0.0, "position": Vector3.ZERO, "rotation": Vector3.ZERO}])
+	_check(not profile_part.validate().is_empty(), "drawn profile with zero depth is rejected")
+
 	# Model / animation runtime.
 	_check(not (snap["models"]["golem"] as VoxelModel).validate().is_empty() == false, "golem model validates")
 	var instance := VoxelModelInstance.new()
@@ -410,6 +434,81 @@ func _run() -> void:
 	part_page.export_texture()
 	_check(FileAccess.file_exists("user://exports/%s.png" % new_part_id), "part texture exports to user://exports")
 	_check(part_page.reload_texture() or FileAccess.file_exists(_pack.part_texture_path(new_part_id)), "part texture can be reloaded")
+
+	# SketchUp-style tools: pencil draws on y=0 when empty, push/pull previews + commits.
+	while (part_page._forms() as Array).size() > 0:
+		part_page._selected_form = 0
+		part_page._on_delete_form()
+	_check((part_page._forms() as Array).is_empty() and part_page._baked_faces.is_empty(), "deleting every form leaves an empty part ready for y=0 ground drawing")
+	part_page._set_tool("pencil")
+	_check(part_page._tool == "pencil" and part_page._preview.camera.global_position.y > 0.0, "pencil tool on an empty part frames the y=0 ground plane from above")
+	var ground_pts := [Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(0, 0, 1)]
+	for pt in ground_pts:
+		var click_screen: Vector2 = part_page._preview.project(pt)
+		part_page._on_preview_pointer_moved(click_screen)
+		part_page._on_preview_clicked(click_screen)
+		await process_frame
+	_check(part_page._pencil_points.size() == 3 and part_page._tool == "pencil", "pencil clicks draw a profile on the y=0 ground plane")
+	var first_ground_screen: Vector2 = part_page._preview.project(ground_pts[0])
+	part_page._on_preview_pointer_moved(first_ground_screen)
+	part_page._on_preview_clicked(first_ground_screen)
+	await process_frame
+	_check(part_page._tool == "pushpull" and part_page._push_active and part_page._push_is_pending, "closing the pencil profile switches to push/pull with the pending face")
+	part_page._set_push_depth(0.5, true)
+	_check(part_page._push_valid and part_page._push_preview_shown, "push/pull updates a live preview and numeric depth")
+	part_page._commit_push()
+	await process_frame
+	_check((part_page._forms() as Array).size() == 1 and str(part_page._forms()[0].get("kind", "")) == "profile" and _pack.build_part(new_part_id).validate().is_empty(), "push/pull commits the drawn profile as a valid part form")
+	part_page._set_tool("pushpull")
+	await process_frame
+	var sketch_top := -1
+	for i in part_page._baked_faces.size():
+		var normal: Vector3 = part_page._baked_faces[i].get("normal", Vector3.UP)
+		if normal.y > 0.9:
+			sketch_top = i
+			break
+	_check(sketch_top >= 0, "baked faces are available for face picking")
+	if sketch_top >= 0:
+		var face_center: Vector3 = part_page._baked_faces[sketch_top].get("centroid", Vector3.ZERO)
+		part_page._on_preview_clicked(part_page._preview.project(face_center))
+		await process_frame
+		part_page._set_push_depth(0.25, true)
+		part_page._commit_push()
+		await process_frame
+		_check((part_page._forms() as Array).size() == 2 and str(part_page._forms()[1].get("op", "")) == "add", "push/pull face outward adds an extruded form")
+		part_page._set_tool("pushpull")
+		await process_frame
+		sketch_top = -1
+		for i in part_page._baked_faces.size():
+			var normal2: Vector3 = part_page._baked_faces[i].get("normal", Vector3.UP)
+			if normal2.y > 0.9:
+				sketch_top = i
+				break
+		if sketch_top >= 0:
+			var face_center2: Vector3 = part_page._baked_faces[sketch_top].get("centroid", Vector3.ZERO)
+			part_page._on_preview_clicked(part_page._preview.project(face_center2))
+			await process_frame
+			part_page._set_push_depth(-0.15, true)
+			part_page._commit_push()
+			await process_frame
+			_check((part_page._forms() as Array).size() == 3 and str(part_page._forms()[2].get("op", "")) == "subtract" and _pack.build_part(new_part_id).validate().is_empty(), "pulling a face inward subtracts a pocket")
+	part_page._set_tool("pushpull")
+	await process_frame
+	var before_cancel: int = (part_page._forms() as Array).size()
+	sketch_top = -1
+	for i in part_page._baked_faces.size():
+		var normal3: Vector3 = part_page._baked_faces[i].get("normal", Vector3.UP)
+		if normal3.y > 0.9:
+			sketch_top = i
+			break
+	if sketch_top >= 0:
+		var cancel_center: Vector3 = part_page._baked_faces[sketch_top].get("centroid", Vector3.ZERO)
+		part_page._on_preview_clicked(part_page._preview.project(cancel_center))
+		await process_frame
+		part_page._set_push_depth(0.2, true)
+		part_page._cancel_active_operation()
+		await process_frame
+		_check(not part_page._push_active and (part_page._forms() as Array).size() == before_cancel and not part_page._push_preview_shown, "cancelling push/pull restores the model without adding a form")
 	part_page._on_delete()
 	_check(_pack.part_defs.size() == part_count, "part page deletes part")
 

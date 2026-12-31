@@ -196,15 +196,26 @@ game-layer `VoxelGenerator` passes ([GENERATION.md](GENERATION.md)).
 A part (`parts/<id>.json`) is a reusable 3D piece:
 
 - `forms`: CSG primitives — `kind: "box"` or `"prism"` (regular polygon, `sides` 3..12),
-  `op: "add"` (union) or `"subtract"` (carve), with `position`, `rotation`, `size`;
+  `op: "add"` (union) or `"subtract"` (carve), with `position`, `rotation`, `size` — or
+  **drawn profiles** `kind: "profile"` with `profile` (3D points on a support plane, 3..64
+  points, convex or concave simple polygon), `normal`, `depth` and `op` (negative push/pull
+  direction stored as `op: "subtract"` with positive `depth`);
 - `slots`: named attachment pivots `{name, position, rotation}` used to articulate children
   (e.g. `head`, `arm_l`, `arm_r`, `leg_l`, `leg_r`, `top` on the golem body);
 - `base_color` and optional generated `textures/parts/<id>.png` (512×512).
 
-`VoxelModelPart` bakes forms through BSP CSG into a mesh with auto-generated UV atlas. Studio
-**Partie** edits forms/slots, previews the baked part, exports/regenerates/reloads the PNG
-texture. You can repaint the PNG externally (e.g. in an image editor) and click reload; the
-part then uses the new texture.
+`VoxelModelPart` bakes forms through BSP CSG into a mesh with auto-generated UV atlas
+(concave profiles are ear-clipped into triangle prisms and unioned). Studio **Partie** uses a
+SketchUp-style workflow: a floating **Sélection / Crayon / Pousser/Tirer** tool palette and a
+bottom status/measurement bar. **Crayon** draws a closed polygon directly on a visible face or
+on the ground plane y=0 (click the first point / double-click to close, 0.05 grid snap
+optional); it then switches automatically to **Pousser/Tirer**, which previews the live
+extruded/carved solid along the normal as the mouse moves (positive = add, negative = carve,
+numeric depth editable) and commits on click/Valider. **Pousser/Tirer** also works directly on
+any baked face. Quick CSG boxes/prisms remain available in the part forms list. The page also
+edits slots, previews the baked part and exports/regenerates/reloads the PNG texture. You can
+repaint the PNG externally (e.g. in an image editor) and click reload; the part then uses the
+new texture.
 
 **New arm type** = a new part with your own forms/slots/texture (for example a `slot: "hand"`
 on the forearm), assembled on a parent's shoulder slot in the model page.

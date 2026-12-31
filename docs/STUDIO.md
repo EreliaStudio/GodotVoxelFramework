@@ -96,8 +96,14 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   duration ms, frame stride) with animated preview, free tag chips, optional light profile
   fields (omni/spot, color/energy/range/attenuation/offset/shadow/priority/flicker/spot
   direction/angle), orientation preview.
-- **Partie / Modèle / Animation** retain their CSG forms/textures, articulation-slot assembly
-  and timeline preview pages.
+- **Partie** uses a SketchUp-style tool palette inside the 3D preview (**Sélection**,
+  **Crayon**, **Pousser/Tirer**), a bottom status/measurement bar (numeric signed depth + Valider
+  / Annuler) and a 0.05 grid-snap toggle: **Crayon** draws a profile on any visible face or on
+  the y=0 ground plane when no face exists (click first point / double-click to close, auto
+  switch to **Pousser/Tirer** with live preview, click or Valider to commit); **Pousser/Tirer**
+  also pushes/pulls any existing face outward (add) or inward (carve). Quick CSG boxes/prisms,
+  form list/properties, slots, texture regeneration/export/reload remain on the right.
+- **Modèle / Animation** retain their articulation-slot assembly and timeline preview pages.
 Each game can add its own content types and pages (declarative `VoxelCreatorSchemaPage` or
 bespoke `VoxelCreatorPage`) without modifying the addon — see
 [EXTENDING_CONTENT.md](EXTENDING_CONTENT.md) and the demo `examples/mini_minecraft/mini_game_content.gd`.

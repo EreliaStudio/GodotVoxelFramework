@@ -23,7 +23,7 @@ godot --path . -- --solo       # direct hidden-solo session
 | Creative hotbar | **Done (new)** | All pack voxels are paginated in the hotbar (10 per page, preferred blocks first); `1–0` selects, `Page↑/Page↓` cycles pages. A block added in Studio is placeable after pack reload without editing `main.gd`. |
 | Voxel Studio integration | **Done** | `F7` content pack document, `F8` new prefab document, pause menu link; pack save restarts the hidden local server (solo) or rebuilds host world. |
 | Voxel visuals, collision, tags & lights | **Done (v0.25.0, campfire demo v0.25.1)** | Per-voxel material atlases + fixed base voxel shader + slot flipbook tiles, one chunk mesh with one surface per material render group, render/collision shape split, greedy collision (`BoxShape3D` + `ConcavePolygonShape3D`) with per-chunk cache, free voxel tags + callable `raycast_voxel` filter. Example `MiniVoxelCampfire` seeds `campfire` (wooden slab + crossed flame flipbook quads + slab-only collision + omni light profile); four campfires are placed in `spawn_room`, the environment has glow enabled and a client `VoxelLightManager` pools lights (32 lights / 4 shadows / 64 m defaults, paused while Studio is open). |
-| 3D models & animations | **Done** | `VoxelModelPart` CSG + slots + 512 PNG textures, `VoxelModel` hierarchy, rigid animations, `VoxelModelInstance` shared mesh/material cache. Showcase golem/statue use shared models and `VoxelVisualEntity` (pure visuals). |
+| 3D models & animations | **Done (free part tools v0.26.0)** | `VoxelModelPart` with SketchUp-style part modeling (Crayon draws profiles on faces or y=0 ground, Pousser/Tirer live extrudes/carves), CSG boxes/prisms, slots, 512 PNG textures, `VoxelModel` hierarchy, rigid animations, `VoxelModelInstance` shared mesh/material cache. Showcase golem/statue use shared models and `VoxelVisualEntity` (pure visuals). |
 | Generic visual entities | **Done** | `VoxelVisualKit`: data-only `entity` content type + Studio **Entités** page with 3D preview; example seeds `golem_sentinel`/`statue_guardian`. No effect attachment. |
 | Custom content example | **Done** | `biome` data type + **Biomes** page (`mini_game_content.gd`), consumed by `MiniBiomePass`: `temperature`/`humidity` select the biome, `surface_voxel` sets the generated surface, `tree_density` scales tree scatter. Editing and saving a biome changes the generated world. |
 | Scripts / cutscenes | **Done (core)** | Data-only server scripts in `mods/mini_minecraft/scripts/`: `spawn_cutscene.json` (camera fly-through, controls locked) and `forced_walk.json` (server-side forced path for all players + tracking camera). Generic `VoxelScriptRunner` (addon); game layer: `MiniServerScripts` (`force_move`/`camera` actions, `main.run_server_script`), `MiniServerPlayers.force_move` (polyline path over time, broadcast via 20 Hz states), `MiniCutsceneDirector` (host/client camera + input lock from replicated `voxel_script` payloads). Server-side only; script authoring UI not built yet. See [SCRIPTS.md](SCRIPTS.md). |
@@ -160,7 +160,7 @@ are in **[MINI_MINECRAFT_SCREENS.md](MINI_MINECRAFT_SCREENS.md)**.
 
 ### Add a 3D entity/model to the mini game today
 
-1. *Partie* → create/edit CSG parts (arms, head, pieces) + slots; paint/repaint the 512 PNG
+1. *Partie* → create/edit parts with Crayon + Pousser/Tirer (profiles drawn on faces or y=0 ground) or quick CSG boxes/prisms + slots; paint/repaint the 512 PNG
    externally and reload if needed.
 2. *Modèle* → assemble parts through slots; add animations in *Animation*.
 3. *Entités* → create a visual entity referencing the model, scale and animation roles.
@@ -192,8 +192,8 @@ Suggested order (nothing here is implemented yet unless marked):
 
 ## Current validation
 
-`scripts/test.sh` runs the full suite — **935 assertions**:
-231 contract + 85 voxel slice + 34 occlusion + 58 streaming + 117 extensibility + 41 shared
+`scripts/test.sh` runs the full suite — **952 assertions**:
+248 contract + 85 voxel slice + 34 occlusion + 58 streaming + 117 extensibility + 41 shared
 foundation + 44 visual entities + 101 generator + 18 script runtime + 61 real ENet multiplayer +
 60 save/load + 23 walkability + 62 studio integration. Tests drive the real example scene for
 the menu, hidden-solo startup, Studio (seven content pages, materials/collision/voxel editing),

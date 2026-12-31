@@ -58,6 +58,7 @@ namespace vx
 		[[nodiscard]] godot::Ref<godot::ArrayMesh> build_mesh() const;
 		[[nodiscard]] godot::Ref<godot::Image> generate_texture(int size = 512) const;
 		[[nodiscard]] godot::Dictionary get_bake_info() const;
+		[[nodiscard]] godot::Array get_baked_faces() const;
 		[[nodiscard]] godot::Vector3 get_slot_position(const godot::String &slot_name) const;
 		[[nodiscard]] godot::Vector3 get_slot_rotation(const godot::String &slot_name) const;
 	};

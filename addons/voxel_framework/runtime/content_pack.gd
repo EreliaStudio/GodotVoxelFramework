@@ -835,13 +835,21 @@ func render_polygons_as_collision_data(render_id: String) -> Dictionary:
 # Resource builders (C++ objects)
 # ---------------------------------------------------------------------------
 
-func _to_forms_array(id: String) -> Array:
+## Converts serialized part forms (JSON arrays) into the runtime dictionary format used by
+## VoxelModelPart (Vector3 values, PackedVector3Array profiles).
+func forms_to_runtime(forms: Array) -> Array:
 	var out: Array = []
-	var def: Dictionary = part_defs.get(id, {})
-	for form_variant in def.get("forms", []):
+	for form_variant in forms:
 		if not (form_variant is Dictionary):
 			continue
 		var form: Dictionary = form_variant
+		var profile := PackedVector3Array()
+		var raw_profile = form.get("profile", [])
+		if raw_profile is PackedVector3Array:
+			profile = raw_profile
+		else:
+			for point_variant in raw_profile:
+				profile.append(v3(point_variant))
 		out.append({
 			"op": str(form.get("op", "add")),
 			"kind": str(form.get("kind", "box")),
@@ -849,8 +857,16 @@ func _to_forms_array(id: String) -> Array:
 			"rotation": v3(form.get("rotation", [0, 0, 0])),
 			"size": v3(form.get("size", [1, 1, 1]), Vector3(1, 1, 1)),
 			"sides": int(form.get("sides", 6)),
+			"profile": profile,
+			"normal": v3(form.get("normal", [0, 1, 0]), Vector3(0, 1, 0)),
+			"depth": float(form.get("depth", 0.4)),
 		})
 	return out
+
+
+func _to_forms_array(id: String) -> Array:
+	var def: Dictionary = part_defs.get(id, {})
+	return forms_to_runtime(def.get("forms", []) if def.get("forms", []) is Array else [])
 
 
 func _to_slots_array(id: String) -> Array:

@@ -2,6 +2,37 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.26.0] — 2026-12-31
+
+Free SketchUp-style part modeling: draw profiles on faces or on the y=0 ground plane, then
+push/pull them with live preview (add or carve).
+
+### Added
+
+- **Drawn profile forms in `VoxelModelPart`**: new `kind: "profile"` part form (`profile` 3D
+  points on a support plane, `normal`, `depth`, `op` add/subtract). Convex profiles extrude
+  directly with `csg_make_prism`; concave simple polygons are ear-clipped into triangle prisms
+  and unioned. Validation rejects non-coplanar, self-intersecting, degenerate or out-of-range
+  profiles; `forms_to_runtime()` in `VoxelContentPack` converts JSON forms (including
+  `PackedVector3Array` profiles); `VoxelModelPart.get_baked_faces()` exposes faces for picking.
+- **SketchUp-style Partie editor UI** (`part_page.gd` + `VoxelPreviewStage` pointer/plane
+  helpers): floating **Sélection / Crayon / Pousser/Tirer** tool palette, bottom status and
+  measurement bar with signed numeric depth + Valider/Annuler, 0.05 grid-snap toggle, ground
+  grid and face/point/outline overlays. **Crayon** draws a closed profile directly on a
+  visible face or on the y=0 ground plane (no form required; click first point or double-click
+  to close), then automatically switches to **Pousser/Tirer** with live extruded/carved solid
+  preview; **Pousser/Tirer** also works on any baked face, positive depth adds material,
+  negative depth carves a pocket. Quick CSG boxes/prisms/subtract remain in the part form list.
+  Part preview now frames from above; `_frame_camera` positive pitch, temporary preview mesh
+  rebuilt from candidate forms during push/pull.
+- Tests: `tests/tests.gd` +17 checks (248 contract assertions; full suite **952 assertions**)
+  covering convex/concave/subtract/invalid drawn profiles, baked face exposure, empty-part
+  ground camera, pencil clicks on y=0, auto push/pull switch, live preview/commit, outward
+  face push, inward face cut and cancel restore.
+- Docs/screenshots: README, ARCHITECTURE, VOXELS_AND_MODELS, STUDIO, VISUAL_CONTENT,
+  COMMON_FOUNDATION, MINI_MINECRAFT, PROJECT_SKELETON, MINI_MINECRAFT_SCREENS and refreshed
+  `creator-part.png` / `screens-overview.png`; version bumped to 0.26.0.
+
 ## [0.25.1] — 2026-12-31
 
 Example campfire voxel replaces the torch demo (render fix), Studio layout/material preview
