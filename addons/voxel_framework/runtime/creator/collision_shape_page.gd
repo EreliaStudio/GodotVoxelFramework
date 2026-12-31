@@ -3,6 +3,7 @@ extends Control
 ## for geometry-only collision shapes, plus box/prism/hole helpers and explicit render import.
 
 const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
+const Icons = preload("res://addons/voxel_framework/runtime/creator/icons.gd")
 
 var pack: VoxelContentPack
 var creator = null
@@ -202,18 +203,18 @@ func _workspace_config() -> Dictionary:
 		"can_undo": Callable(self, "_can_undo"),
 		"can_redo": Callable(self, "_can_redo"),
 		"tool_changed": Callable(self, "_on_workspace_tool_changed"),
-		"open_label": "Ouvrir une collision  ▾",
+		"open_label": "Ouvrir une collision",
 		"items_provider": Callable(self, "_header_items"),
 		"current_provider": Callable(self, "_header_current_id"),
 		"open_callback": Callable(self, "_header_open_item"),
 		"actions": [
-			{"label": "Nouvelle", "primary": true, "callback": Callable(self, "_on_new"), "tooltip": "Créer une collision"},
-			{"label": "Dupliquer", "callback": Callable(self, "_on_duplicate")},
-			{"label": "Suppr.", "danger": true, "callback": Callable(self, "_on_delete")},
-			{"label": "Vider", "callback": Callable(self, "_on_clear_shape"), "tooltip": "Effacer les faces pour repartir du sol y=0"},
+			{"label": "Nouvelle", "icon": "new", "primary": true, "callback": Callable(self, "_on_new"), "tooltip": "Nouvelle collision"},
+			{"label": "Dupliquer", "icon": "duplicate", "callback": Callable(self, "_on_duplicate"), "tooltip": "Dupliquer la collision"},
+			{"label": "Suppr.", "icon": "delete", "danger": true, "callback": Callable(self, "_on_delete"), "tooltip": "Supprimer la collision"},
+			{"label": "Vider", "icon": "clear", "callback": Callable(self, "_on_clear_shape"), "tooltip": "Vider la collision (repartir du sol y=0)"},
 		],
 		"menus": [
-			{"label": "Importer rendu  ▾", "tooltip": "Copier la géométrie d'une forme de rendu (sans lien)", "items_provider": Callable(self, "_header_shape_items"), "callback": Callable(self, "_on_import_menu_selected")},
+			{"label": "Importer rendu", "icon": "import", "tooltip": "Importer depuis une forme de rendu (copie sans lien)", "items_provider": Callable(self, "_header_shape_items"), "callback": Callable(self, "_on_import_menu_selected")},
 		],
 		"use_bounds": true,
 		"bounds_min": Vector3.ZERO,

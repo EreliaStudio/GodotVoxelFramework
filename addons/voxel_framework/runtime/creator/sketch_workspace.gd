@@ -17,6 +17,7 @@ extends Control
 ##   ground_grid_center / ground_grid_extent / ground_grid_step / ground_camera_distance
 
 const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
+const Icons = preload("res://addons/voxel_framework/runtime/creator/icons.gd")
 const GRID_SNAP := 0.05
 
 var preview: VoxelPreviewStage
@@ -33,7 +34,7 @@ var _toolbar_panel: PanelContainer
 var _status_panel: PanelContainer
 var _hint_top_label: Label
 var _tool_buttons: Dictionary = {}
-var _snap_toggle: CheckBox
+var _snap_toggle: Button
 var _status_label: Label
 var _push_depth_label: Label
 var _push_depth_spin: SpinBox
@@ -197,35 +198,33 @@ func _ensure_built() -> void:
 	tool_holder.add_child(_toolbar_panel)
 	var tool_row := Ui.hbox(6)
 	_toolbar_panel.add_child(tool_row)
-	for entry in [["select", "Sélection", "Orbiter / sélectionner (Espace)"], ["pencil", "Crayon", "Dessiner un profil sur une face ou au sol y=0 (L)"], ["pushpull", "Pousser/Tirer", "Extruder ou creuser une face ou un profil (P)"]]:
+	for entry in [["select", "Sélection", "Sélection (Espace)", "select"], ["pencil", "Crayon", "Crayon (L) : dessiner un profil sur une face ou au sol y=0", "pencil"], ["pushpull", "Pousser/Tirer", "Pousser/Tirer (P) : extruder ou creuser une face ou un profil", "pushpull"]]:
 		var tool_btn := Button.new()
-		tool_btn.text = entry[1]
-		tool_btn.tooltip_text = entry[2]
-		tool_btn.focus_mode = Control.FOCUS_NONE
-		tool_btn.custom_minimum_size = Vector2(0, 34)
+		tool_btn.custom_minimum_size = Vector2(38, 34)
+		Icons.apply_icon(tool_btn, str(entry[3]), str(entry[2]), 21)
 		tool_btn.pressed.connect(func(): set_tool(entry[0]))
 		tool_row.add_child(tool_btn)
 		_tool_buttons[entry[0]] = tool_btn
 	_undo_button = Button.new()
-	_undo_button.text = "↶"
-	_undo_button.tooltip_text = "Annuler (Ctrl+Z)"
-	_undo_button.focus_mode = Control.FOCUS_NONE
-	_undo_button.custom_minimum_size = Vector2(30, 34)
+	_undo_button.custom_minimum_size = Vector2(34, 34)
+	Icons.apply_icon(_undo_button, "undo", "Annuler (Ctrl+Z)", 20)
 	_undo_button.pressed.connect(_do_undo)
 	tool_row.add_child(_undo_button)
 	_redo_button = Button.new()
-	_redo_button.text = "↷"
-	_redo_button.tooltip_text = "Rétablir (Ctrl+Shift+Z)"
-	_redo_button.focus_mode = Control.FOCUS_NONE
-	_redo_button.custom_minimum_size = Vector2(30, 34)
+	_redo_button.custom_minimum_size = Vector2(34, 34)
+	Icons.apply_icon(_redo_button, "redo", "Rétablir (Ctrl+Shift+Z)", 20)
 	_redo_button.pressed.connect(_do_redo)
 	tool_row.add_child(_redo_button)
-	_snap_toggle = CheckBox.new()
-	_snap_toggle.text = "Aimant 0.05"
+	_snap_toggle = Button.new()
+	_snap_toggle.toggle_mode = true
 	_snap_toggle.button_pressed = true
-	_snap_toggle.focus_mode = Control.FOCUS_NONE
-	_snap_toggle.tooltip_text = "Aligner les points et les profondeurs sur une grille de 0.05"
-	_snap_toggle.add_theme_font_size_override("font_size", 12)
+	_snap_toggle.custom_minimum_size = Vector2(34, 34)
+	_snap_toggle.theme_type_variation = "PrimaryButton"
+	Icons.apply_icon(_snap_toggle, "snap", "Aimant grille 0.05 (actif)", 20)
+	_snap_toggle.toggled.connect(func(enabled):
+		_snap_toggle.theme_type_variation = "PrimaryButton" if enabled else "Button"
+		_snap_toggle.tooltip_text = "Aimant grille 0.05 (actif)" if enabled else "Aimant grille 0.05 (désactivé)"
+	)
 	tool_row.add_child(_snap_toggle)
 
 	_status_panel = PanelContainer.new()
@@ -257,12 +256,16 @@ func _ensure_built() -> void:
 		_set_push_depth(float(v), false)
 	)
 	status_row.add_child(_push_depth_spin)
-	_push_commit_button = Ui.button("Valider", true)
+	_push_commit_button = Ui.button("", true)
 	_push_commit_button.visible = false
+	_push_commit_button.custom_minimum_size = Vector2(34, 30)
+	Icons.apply_icon(_push_commit_button, "validate", "Valider (Entrée)", 18)
 	_push_commit_button.pressed.connect(_commit_push)
 	status_row.add_child(_push_commit_button)
-	_push_cancel_button = Ui.button("Annuler")
+	_push_cancel_button = Ui.button("")
 	_push_cancel_button.visible = false
+	_push_cancel_button.custom_minimum_size = Vector2(34, 30)
+	Icons.apply_icon(_push_cancel_button, "deselect", "Annuler (Échap)", 18)
 	_push_cancel_button.pressed.connect(cancel_active_operation)
 	status_row.add_child(_push_cancel_button)
 
@@ -279,11 +282,8 @@ func _rebuild_header() -> void:
 		return
 	if not _items_provider.is_null():
 		var open_btn := MenuButton.new()
-		open_btn.text = _open_label
-		open_btn.tooltip_text = "Choisir un élément à éditer"
-		open_btn.focus_mode = Control.FOCUS_NONE
-		open_btn.custom_minimum_size.y = 30
-		open_btn.add_theme_font_size_override("font_size", 13)
+		open_btn.custom_minimum_size = Vector2(36, 30)
+		Icons.apply_menu_icon(open_btn, "open", _open_label, 20)
 		var popup := open_btn.get_popup()
 		popup.about_to_popup.connect(func(): _populate_header_menu(popup, _items_provider, _current_provider))
 		popup.index_pressed.connect(func(index):
@@ -296,11 +296,17 @@ func _rebuild_header() -> void:
 		if not (entry_variant is Dictionary):
 			continue
 		var entry: Dictionary = entry_variant
-		var btn := Ui.button(str(entry.get("label", "")), bool(entry.get("primary", false)), bool(entry.get("danger", false)), bool(entry.get("ghost", false)))
-		btn.tooltip_text = str(entry.get("tooltip", ""))
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.custom_minimum_size.y = 30
-		btn.add_theme_font_size_override("font_size", 13)
+		var icon_name := str(entry.get("icon", ""))
+		var btn := Ui.button("" if icon_name != "" else str(entry.get("label", "")), bool(entry.get("primary", false)), bool(entry.get("danger", false)), bool(entry.get("ghost", false)))
+		var tooltip_text := str(entry.get("tooltip", entry.get("label", "")))
+		if icon_name != "":
+			Icons.apply_icon(btn, icon_name, tooltip_text, 20)
+			btn.custom_minimum_size = Vector2(36, 30)
+		else:
+			btn.tooltip_text = tooltip_text
+			btn.focus_mode = Control.FOCUS_NONE
+			btn.custom_minimum_size.y = 30
+			btn.add_theme_font_size_override("font_size", 13)
 		var callback: Callable = entry.get("callback", Callable())
 		if callback.is_valid():
 			btn.pressed.connect(func(): callback.call())
@@ -310,11 +316,16 @@ func _rebuild_header() -> void:
 			continue
 		var menu_entry: Dictionary = menu_variant
 		var menu_btn := MenuButton.new()
-		menu_btn.text = str(menu_entry.get("label", "Menu"))
-		menu_btn.tooltip_text = str(menu_entry.get("tooltip", ""))
-		menu_btn.focus_mode = Control.FOCUS_NONE
-		menu_btn.custom_minimum_size.y = 30
-		menu_btn.add_theme_font_size_override("font_size", 13)
+		var menu_icon := str(menu_entry.get("icon", ""))
+		if menu_icon != "":
+			menu_btn.custom_minimum_size = Vector2(36, 30)
+			Icons.apply_menu_icon(menu_btn, menu_icon, str(menu_entry.get("tooltip", menu_entry.get("label", "Menu"))), 20)
+		else:
+			menu_btn.text = str(menu_entry.get("label", "Menu"))
+			menu_btn.tooltip_text = str(menu_entry.get("tooltip", ""))
+			menu_btn.focus_mode = Control.FOCUS_NONE
+			menu_btn.custom_minimum_size.y = 30
+			menu_btn.add_theme_font_size_override("font_size", 13)
 		var menu_popup := menu_btn.get_popup()
 		var items_cb: Callable = menu_entry.get("items_provider", Callable())
 		var current_cb: Callable = menu_entry.get("current_provider", Callable())

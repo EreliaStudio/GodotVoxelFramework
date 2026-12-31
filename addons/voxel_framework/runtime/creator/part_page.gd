@@ -3,6 +3,7 @@ extends Control
 ## baked geometry and a generated UV texture that can be repainted outside and reloaded.
 
 const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
+const Icons = preload("res://addons/voxel_framework/runtime/creator/icons.gd")
 
 const PALETTE := [
 	Color(0.34, 0.5, 0.7), Color(0.46, 0.64, 0.86), Color(0.27, 0.82, 0.96),
@@ -155,11 +156,15 @@ func _build() -> void:
 	props.add_child(_slots_list)
 	var slot_actions := Ui.hbox(6)
 	props.add_child(slot_actions)
-	var add_slot_btn := Ui.button("+ Slot", true)
+	var add_slot_btn := Ui.button("", true)
 	add_slot_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_slot_btn.custom_minimum_size = Vector2(36, 30)
+	Icons.apply_icon(add_slot_btn, "slot_add", "Ajouter un slot", 18)
 	add_slot_btn.pressed.connect(_on_add_slot)
 	slot_actions.add_child(add_slot_btn)
-	var del_slot_btn := Ui.button("Supprimer le slot")
+	var del_slot_btn := Ui.button("")
+	del_slot_btn.custom_minimum_size = Vector2(36, 30)
+	Icons.apply_icon(del_slot_btn, "slot_remove", "Supprimer le slot", 18)
 	del_slot_btn.pressed.connect(_on_delete_slot)
 	slot_actions.add_child(del_slot_btn)
 	_slot_summary = Ui.muted("Sélectionnez un slot pour régler sa position et son orientation.")
@@ -184,26 +189,37 @@ func _build() -> void:
 	_texture_path_label = Ui.muted("")
 	_texture_path_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	props.add_child(_texture_path_label)
-	_copy_path_button = Ui.button("Copier le chemin")
+	var tex_actions := Ui.hbox(6)
+	props.add_child(tex_actions)
+	_copy_path_button = Ui.button("")
+	_copy_path_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_copy_path_button.custom_minimum_size = Vector2(36, 30)
+	Icons.apply_icon(_copy_path_button, "copy_path", "Copier le chemin de la texture", 18)
 	_copy_path_button.pressed.connect(func():
 		if _selected_id != "":
 			DisplayServer.clipboard_set(ProjectSettings.globalize_path(pack.part_texture_path(_selected_id)))
 			_message_label.text = "Chemin de la texture copié."
 			_message_label.add_theme_color_override("font_color", Color("#34D399"))
 	)
-	props.add_child(_copy_path_button)
-	var tex_actions := Ui.hbox(6)
-	props.add_child(tex_actions)
-	_regenerate_button = Ui.button("Régénérer la texture", true)
+	tex_actions.add_child(_copy_path_button)
+	_regenerate_button = Ui.button("", true)
 	_regenerate_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_regenerate_button.custom_minimum_size = Vector2(36, 30)
+	Icons.apply_icon(_regenerate_button, "refresh", "Régénérer la texture (écrase le PNG)", 18)
 	_regenerate_button.pressed.connect(regenerate_texture)
 	tex_actions.add_child(_regenerate_button)
-	_reload_button = Ui.button("Recharger")
+	_reload_button = Ui.button("")
+	_reload_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_reload_button.custom_minimum_size = Vector2(36, 30)
+	Icons.apply_icon(_reload_button, "reload", "Recharger la texture depuis le PNG", 18)
 	_reload_button.pressed.connect(reload_texture)
 	tex_actions.add_child(_reload_button)
-	_export_button = Ui.button("Exporter vers user://exports")
+	_export_button = Ui.button("")
+	_export_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_export_button.custom_minimum_size = Vector2(36, 30)
+	Icons.apply_icon(_export_button, "export", "Exporter la texture vers user://exports", 18)
 	_export_button.pressed.connect(export_texture)
-	props.add_child(_export_button)
+	tex_actions.add_child(_export_button)
 	props.add_child(Ui.divider())
 
 	_validation_label = Ui.label("", "CalloutLabel")
@@ -847,15 +863,15 @@ func _workspace_config() -> Dictionary:
 		"can_undo": Callable(self, "_can_undo"),
 		"can_redo": Callable(self, "_can_redo"),
 		"tool_changed": Callable(self, "_on_workspace_tool_changed"),
-		"open_label": "Ouvrir une partie  ▾",
+		"open_label": "Ouvrir une partie",
 		"items_provider": Callable(self, "_header_items"),
 		"current_provider": Callable(self, "_header_current_id"),
 		"open_callback": Callable(self, "_header_open_item"),
 		"actions": [
-			{"label": "Nouvelle", "primary": true, "callback": Callable(self, "_on_new"), "tooltip": "Créer une partie"},
-			{"label": "Dupliquer", "callback": Callable(self, "_on_duplicate")},
-			{"label": "Suppr.", "danger": true, "callback": Callable(self, "_on_delete")},
-			{"label": "Éditeur Modèle", "callback": Callable(self, "_on_open_model"), "tooltip": "Ouvrir dans l'éditeur Modèle"},
+			{"label": "Nouvelle", "icon": "new", "primary": true, "callback": Callable(self, "_on_new"), "tooltip": "Nouvelle partie"},
+			{"label": "Dupliquer", "icon": "duplicate", "callback": Callable(self, "_on_duplicate"), "tooltip": "Dupliquer la partie"},
+			{"label": "Suppr.", "icon": "delete", "danger": true, "callback": Callable(self, "_on_delete"), "tooltip": "Supprimer la partie"},
+			{"label": "Éditeur Modèle", "icon": "model", "callback": Callable(self, "_on_open_model"), "tooltip": "Ouvrir dans l'éditeur Modèle"},
 		],
 		"hint_title": "APERÇU 3D  ·  PASTILLES OR = SLOTS",
 		"use_bounds": true,

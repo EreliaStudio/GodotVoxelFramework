@@ -2,6 +2,26 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.30.0] — 2026-12-31
+
+Icon-only modeling UI (toolbar, document bar and inspector actions).
+
+### Changed
+
+- Added generic line-icon assets (`addons/voxel_framework/icons/*.svg`, 22 icons) and
+  `runtime/creator/icons.gd` (loader + `apply_icon` / `apply_menu_icon`), with
+  Button/MenuButton icon theme colors wired in `theme.gd` (normal/hover/pressed/danger/disabled).
+- `VoxelSketchWorkspace`: tool palette (Sélection, Crayon, Pousser/Tirer), Annuler/Rétablir,
+  snap toggle (now an icon toggle instead of a checkbox), bottom Valider/Annuler and the
+  document-bar Open menu / actions / import menu are all icon-only buttons with tooltips and
+  existing keyboard shortcuts; active tool/snap keep the cyan PrimaryButton state.
+- Forme, Collision and Partie page bars use icon-only actions (new, duplicate, delete, clear,
+  voxel editor, model editor, import render) with tooltips; Forme face-inspector deselect and
+  Partie slot add/remove + texture copy/regenerate/reload/export buttons are icon-only too.
+- Refreshed `creator-shape.png`, `creator-collision.png`, `creator-part.png`,
+  `screens-overview.png`; docs updated; version 0.30.0. No test count change (13 suites /
+  972 assertions green).
+
 ## [0.29.0] — 2026-12-31
 
 Contextual face inspector for Forme and lighter modeling interface.

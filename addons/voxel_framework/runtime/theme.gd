@@ -52,6 +52,11 @@ static func _apply_button(theme: Theme, type_name: String, normal: StyleBoxFlat,
 	theme.set_color("font_hover_pressed_color", type_name, font_pressed)
 	theme.set_color("font_focus_color", type_name, font_hover)
 	theme.set_color("font_disabled_color", type_name, font_disabled)
+	theme.set_color("icon_normal_color", type_name, font_color)
+	theme.set_color("icon_hover_color", type_name, font_hover)
+	theme.set_color("icon_pressed_color", type_name, font_pressed)
+	theme.set_color("icon_focus_color", type_name, font_hover)
+	theme.set_color("icon_disabled_color", type_name, font_disabled)
 
 
 static func build() -> Theme:

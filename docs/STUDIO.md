@@ -88,9 +88,10 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   the fixed base voxel shader + editor-only environment toggle (day/neutral/dark with glow).
 - **Forme / Collision / Partie** share the same **viewport-first SketchUp-style workspace**
   (`VoxelSketchWorkspace`). There is **no left list/inspector panel**: a compact document bar
-  above the viewport hosts an **« Ouvrir une forme / collision / partie »** menu plus direct
-  actions (Nouvelle, Dupliquer, Suppr., Vider, Éditeur Voxel/Modèle; Collision also exposes an
-  **Importer rendu** menu). Modeling itself happens directly in the 3D preview: floating
+  above the viewport hosts an **« Ouvrir une forme / collision / partie »** menu plus direct icon-only actions with tooltips
+  (Nouvelle, Dupliquer, Suppr., Vider, Éditeur Voxel/Modèle; Collision also exposes an
+  icon-only **Importer rendu** menu). All modeling/toolbar/action buttons are icon-only
+  (`addons/voxel_framework/icons/*.svg`) with tooltips and keyboard shortcuts. Modeling itself happens directly in the 3D preview: floating
   **Sélection / Crayon / Pousser/Tirer** palette, **Annuler / Rétablir** buttons
   (Ctrl+Z / Ctrl+Shift+Z), 0.05 snap toggle, bottom status/measurement bar (signed numeric
   depth + Valider / Annuler), keyboard shortcuts (Espace = Sélection, L = Crayon, P =

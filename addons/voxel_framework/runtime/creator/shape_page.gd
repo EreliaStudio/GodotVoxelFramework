@@ -3,6 +3,7 @@ extends Control
 ## for free drawn profiles on faces or y=0 ground, plus holes/base helpers.
 
 const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
+const Icons = preload("res://addons/voxel_framework/runtime/creator/icons.gd")
 
 var pack: VoxelContentPack
 var creator = null
@@ -147,7 +148,9 @@ func _build() -> void:
 	_face_info_label = Ui.muted("")
 	_face_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_face_panel.add_child(_face_info_label)
-	var deselect_btn := Ui.button("Désélectionner  (Échap)")
+	var deselect_btn := Ui.button("")
+	deselect_btn.custom_minimum_size = Vector2(36, 30)
+	Icons.apply_icon(deselect_btn, "deselect", "Désélectionner (Échap)", 18)
 	deselect_btn.pressed.connect(_clear_face_selection)
 	_face_panel.add_child(deselect_btn)
 
@@ -194,16 +197,16 @@ func _workspace_config() -> Dictionary:
 		"selected_face_provider": Callable(self, "_workspace_selected_face"),
 		"select_face_callback": Callable(self, "_on_workspace_face_clicked"),
 		"tool_changed": Callable(self, "_on_workspace_tool_changed"),
-		"open_label": "Ouvrir une forme  ▾",
+		"open_label": "Ouvrir une forme",
 		"items_provider": Callable(self, "_header_items"),
 		"current_provider": Callable(self, "_header_current_id"),
 		"open_callback": Callable(self, "_header_open_item"),
 		"actions": [
-			{"label": "Nouvelle", "primary": true, "callback": Callable(self, "_on_new"), "tooltip": "Créer une forme"},
-			{"label": "Dupliquer", "callback": Callable(self, "_on_duplicate")},
-			{"label": "Suppr.", "danger": true, "callback": Callable(self, "_on_delete")},
-			{"label": "Vider", "callback": Callable(self, "_on_clear_shape"), "tooltip": "Effacer les faces pour repartir du sol y=0"},
-			{"label": "Éditeur Voxel", "callback": Callable(self, "_on_open_voxel"), "tooltip": "Ouvrir dans l'éditeur Voxel"},
+			{"label": "Nouvelle", "icon": "new", "primary": true, "callback": Callable(self, "_on_new"), "tooltip": "Nouvelle forme"},
+			{"label": "Dupliquer", "icon": "duplicate", "callback": Callable(self, "_on_duplicate"), "tooltip": "Dupliquer la forme"},
+			{"label": "Suppr.", "icon": "delete", "danger": true, "callback": Callable(self, "_on_delete"), "tooltip": "Supprimer la forme"},
+			{"label": "Vider", "icon": "clear", "callback": Callable(self, "_on_clear_shape"), "tooltip": "Vider la forme (repartir du sol y=0)"},
+			{"label": "Éditeur Voxel", "icon": "voxel", "callback": Callable(self, "_on_open_voxel"), "tooltip": "Ouvrir dans l'éditeur Voxel"},
 		],
 		"use_bounds": true,
 		"bounds_min": Vector3.ZERO,
