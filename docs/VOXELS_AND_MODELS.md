@@ -62,7 +62,10 @@ characters is planned for the character/entity chantier.
 
 A **render shape** (`shapes/<id>.json`, Studio **Forme**) is a set of convex polygons in the
 unit cube `[0,1]³`; each polygon has `positions`, `uvs` (normalized `[0,1]` inside the slot's
-image rectangle) and a `slot` name. It holds **all** visual geometry, including non-solid
+image rectangle) and a `slot` name. The shared SketchUp-style workspace (**Crayon** +
+**Pousser/Tirer**) draws free profiles on any visible face or on the y=0 ground plane and
+extrudes/carves them inside the unit cube (concave profiles are triangulated into convex
+polygons; new faces inherit the face slot or the chosen ground slot). It holds **all** visual geometry, including non-solid
 geometry such as crossed quads, grass or vines (no `render_parts`). Shapes stay inside the unit
 cell and are compiled into 8 oriented variants (4 horizontal turns × vertical flip; orientation
 bits `(turns & 3) | (flip ? 4 : 0)`).
@@ -148,7 +151,10 @@ game-layer `VoxelGenerator` passes ([GENERATION.md](GENERATION.md)).
 
 - Collision uses **only** `collision_shapes/<id>.json` (geometry-only convex polygons; see
   [CONTENT_PACK.md](CONTENT_PACK.md)). Render shapes, slots, UVs and materials never influence
-  physics. A voxel without `collision.shape` has no collider.
+  physics. A voxel without `collision.shape` has no collider. The Collision editor shares the
+  same SketchUp-style workspace as Forme (Crayon + Pousser/Tirer drawn profiles on faces or
+  y=0 ground, constrained to the unit cube) alongside box/prism/hole helpers and explicit
+  render-to-collision copy-import.
 - `VoxelCollisionShape` (C++ resource) provides `make_box`, `add_box`, `subtract_box`,
   `add_convex_prism(center, sides, radius, height, rotation_y)`, `face_centroid`, `face_normal`,
   `extrude_face(index, depth)`, `clear`, `is_full_cube`, `validate`, `build_preview_mesh` and

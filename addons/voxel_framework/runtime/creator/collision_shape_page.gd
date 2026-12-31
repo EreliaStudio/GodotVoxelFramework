@@ -1,6 +1,6 @@
 extends Control
-## In-game Collision Shape editor: simplified geometry-only kernel (boxes, convex prism,
-## CSG face extrusion/cut, explicit copy-import from a render shape).
+## In-game Collision Shape editor: shared SketchUp-style workspace (Crayon + Pousser/Tirer)
+## for geometry-only collision shapes, plus box/prism/hole helpers and explicit render import.
 
 const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
 
@@ -9,15 +9,13 @@ var creator = null
 
 var _built := false
 var _list_box: VBoxContainer
+var _workspace: VoxelSketchWorkspace
 var _preview: VoxelPreviewStage
 var _name_edit: LineEdit
 var _info_label: Label
 var _validation_label: Label
-var _face_label: Label
-var _depth_spin: SpinBox
-var _undo_button: Button
-var _extrude_buttons: Array[Button] = []
 var _message_label: Label
+var _undo_button: Button
 var _box_min_edits: Array[SpinBox] = []
 var _box_max_edits: Array[SpinBox] = []
 var _prism_center_edits: Array[SpinBox] = []
@@ -30,9 +28,9 @@ var _import_confirm: ConfirmationDialog
 
 var _selected_id := ""
 var _shape: VoxelCollisionShape
+var _faces: Array = []
 var _selected_face := -1
 var _undo_stack: Array = []
-var _highlight: MeshInstance3D
 var _preview_initialized := false
 var _updating := false
 
@@ -106,7 +104,7 @@ func _build() -> void:
 	left_box.add_child(import_btn)
 	left_box.add_child(Ui.wrapped_muted("Copie uniquement les positions des polygones. Aucun lien : les modifications ultérieures du rendu ne touchent pas la collision."))
 	left_box.add_child(Ui.divider())
-	var tip := Ui.wrapped_muted("Astuce : sélectionnez une face dans l'aperçu puis extrudez-la ou creusez-la, ou simplifiez avec des boîtes.")
+	var tip := Ui.wrapped_muted("Astuce : outil Crayon pour dessiner un profil sur une face ou au sol (y=0), puis Pousser/Tirer pour extruder ou creuser dans le cube unité.")
 	left_box.add_child(tip)
 
 	var center_panel := Ui.panel("InspectorPanel")
@@ -118,19 +116,11 @@ func _build() -> void:
 	preview_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	preview_wrap.clip_contents = true
 	center_panel.add_child(preview_wrap)
-	_preview = VoxelPreviewStage.new()
-	_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	preview_wrap.add_child(_preview)
-	_preview.clicked.connect(_on_preview_clicked)
-	var hint := Ui.muted("Clic gauche : sélectionner une face  ·  Clic droit glisser : orbiter  ·  Molette : zoom")
-	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	hint.position = Vector2(14, -34)
-	preview_wrap.add_child(hint)
-	var hint_top := Ui.label("APERÇU COLLISION", "SectionLabel")
-	hint_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hint_top.position = Vector2(14, 10)
-	preview_wrap.add_child(hint_top)
+	_workspace = VoxelSketchWorkspace.new()
+	_workspace.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	preview_wrap.add_child(_workspace)
+	_workspace.configure(_workspace_config())
+	_preview = _workspace.preview
 
 	var right := Ui.panel()
 	right.custom_minimum_size.x = 336
@@ -151,31 +141,6 @@ func _build() -> void:
 	_validation_label = Ui.label("", "CalloutLabel")
 	_validation_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	props.add_child(_validation_label)
-	props.add_child(Ui.divider())
-	props.add_child(Ui.section("FACE SÉLECTIONNÉE"))
-	_face_label = Ui.muted("Aucune face sélectionnée — cliquez dans l'aperçu.")
-	_face_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	props.add_child(_face_label)
-	var depth_row := Ui.hbox(6)
-	var depth_lbl := Ui.muted("Profondeur")
-	depth_lbl.custom_minimum_size.x = 76
-	depth_row.add_child(depth_lbl)
-	_depth_spin = Ui.spin(0.05, 0.6, 0.05, 0.2, 2)
-	_depth_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	depth_row.add_child(_depth_spin)
-	props.add_child(depth_row)
-	var extrude_row := Ui.hbox(6)
-	props.add_child(extrude_row)
-	var ex_btn := Ui.button("Extruder +", true)
-	ex_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ex_btn.pressed.connect(func(): _apply_extrude(1.0))
-	extrude_row.add_child(ex_btn)
-	_extrude_buttons.append(ex_btn)
-	var cut_btn := Ui.button("Creuser −", false, true)
-	cut_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cut_btn.pressed.connect(func(): _apply_extrude(-1.0))
-	extrude_row.add_child(cut_btn)
-	_extrude_buttons.append(cut_btn)
 	props.add_child(Ui.divider())
 	props.add_child(Ui.section("BOÎTE (AJOUT / SOUSTRACTION)"))
 	var min_row := Ui.vec3_row("Min", Vector3(0.25, 0.0, 0.25), 0.0, 1.0, 0.05, func(_v): pass)
@@ -229,6 +194,9 @@ func _build() -> void:
 	var reset_btn := Ui.button("Cube de base")
 	reset_btn.pressed.connect(_on_reset_cube)
 	props.add_child(reset_btn)
+	var clear_btn := Ui.button("Vider la collision")
+	clear_btn.pressed.connect(_on_clear_shape)
+	props.add_child(clear_btn)
 	_undo_button = Ui.button("Annuler la dernière opération")
 	_undo_button.pressed.connect(_on_undo)
 	props.add_child(_undo_button)
@@ -241,6 +209,74 @@ func _build() -> void:
 	_import_confirm.dialog_text = "Importer copie la géométrie de la forme de rendu et remplace la forme de collision actuelle. Continuer ?"
 	_import_confirm.confirmed.connect(_on_import_confirmed)
 	add_child(_import_confirm)
+
+
+func _workspace_config() -> Dictionary:
+	return {
+		"get_faces": Callable(self, "_workspace_faces"),
+		"get_ground_slot": Callable(self, "_workspace_ground_slot"),
+		"build_candidate": Callable(self, "_workspace_build_candidate"),
+		"commit_profile": Callable(self, "_workspace_commit_profile"),
+		"refresh": Callable(self, "_on_workspace_refresh"),
+		"use_bounds": true,
+		"bounds_min": Vector3.ZERO,
+		"bounds_max": Vector3.ONE,
+		"max_depth": 1.0,
+		"face_draw_radius": 0.0,
+		"ground_grid_center": Vector3(0.5, 0.0, 0.5),
+		"ground_grid_extent": 0.5,
+		"ground_grid_step": 0.125,
+		"ground_camera_distance": 3.6,
+	}
+
+
+func _workspace_faces() -> Array:
+	return _faces
+
+
+func _workspace_ground_slot() -> String:
+	return ""
+
+
+func _set_message(text: String, is_error: bool = false) -> void:
+	_message_label.text = text
+	_message_label.add_theme_color_override("font_color", Color("#F87171") if is_error else Color("#34D399"))
+
+
+func _workspace_build_candidate(profile: Array[Vector3], normal: Vector3, signed_depth: float, _slot: String) -> Dictionary:
+	if _shape == null:
+		return {"ok": false, "error": "Aucune collision."}
+	var temp := VoxelCollisionShape.new()
+	temp.set_collision_data(_shape.get_collision_data())
+	var err: String = temp.push_pull_profile(PackedVector3Array(profile), normal, signed_depth)
+	if err != "":
+		return {"ok": false, "error": err}
+	var mesh: ArrayMesh = temp.build_preview_mesh()
+	if mesh == null or mesh.get_surface_count() == 0:
+		return {"ok": false, "error": "L'opération ne produit aucune géométrie."}
+	return {"ok": true, "mesh": mesh, "material": _collision_material()}
+
+
+func _workspace_commit_profile(profile: Array[Vector3], normal: Vector3, signed_depth: float, _slot: String) -> String:
+	if _shape == null or _selected_id == "":
+		return "Aucune collision."
+	_push_undo()
+	var err: String = _shape.push_pull_profile(PackedVector3Array(profile), normal, signed_depth)
+	if err != "":
+		_undo_stack.pop_back()
+		_set_message(err, true)
+		return err
+	_selected_face = -1
+	pack.collision_shape_defs[_selected_id]["data"] = VoxelContentPack.collision_shape_to_dict(_shape)
+	pack.invalidate()
+	if creator != null:
+		creator.notify_changed("")
+	_set_message("Profil extrudé (%s)." % ("creuser" if signed_depth < 0.0 else "ajout"))
+	return ""
+
+
+func _on_workspace_refresh() -> void:
+	_refresh_all()
 
 
 func _collect_spinboxes(node: Node, target: Array[SpinBox]) -> void:
@@ -291,8 +327,8 @@ func _select(id: String, reset_camera: bool) -> void:
 	_undo_stack.clear()
 	_message_label.text = ""
 	_preview_initialized = false
-	if _preview != null:
-		_preview.clear_content()
+	if _workspace != null:
+		_workspace.reset()
 	_refresh_list()
 	_refresh_all()
 	if reset_camera or not _preview_initialized:
@@ -303,7 +339,7 @@ func _frame_camera() -> void:
 	_preview.target = Vector3(0.5, 0.5, 0.5)
 	_preview.distance = 3.6
 	_preview.yaw = deg_to_rad(35.0)
-	_preview.pitch = deg_to_rad(-24.0)
+	_preview.pitch = deg_to_rad(24.0)
 	_preview._update_camera()
 	_preview_initialized = true
 
@@ -317,13 +353,13 @@ func _refresh_all() -> void:
 	else:
 		_name_edit.text = ""
 	_undo_button.disabled = _undo_stack.is_empty()
-	for button in _extrude_buttons:
-		button.disabled = not has_shape or _selected_face < 0
 	_updating = false
 	_refresh_import_options()
 	_update_info()
-	_update_face_ui()
 	_refresh_preview()
+	if _workspace != null:
+		_workspace.rebuild_overlay()
+		_workspace.refresh_ui()
 
 
 func _collision_material() -> StandardMaterial3D:
@@ -337,106 +373,36 @@ func _collision_material() -> StandardMaterial3D:
 func _refresh_preview() -> void:
 	if _preview == null:
 		return
-	_highlight = null
 	_preview.clear_content()
+	_faces = []
 	if _shape == null:
+		if _workspace != null:
+			_workspace.rebuild_overlay()
 		return
+	_collect_faces()
 	var mesh: ArrayMesh = _shape.build_preview_mesh()
 	if mesh.get_surface_count() > 0:
 		mesh.surface_set_material(0, _collision_material())
 		var instance := MeshInstance3D.new()
 		instance.mesh = mesh
 		_preview.get_content_root().add_child(instance)
-	_update_highlight()
+	if _workspace != null:
+		_workspace.rebuild_overlay()
 
 
-func _update_highlight() -> void:
-	if _preview == null:
-		return
-	if _highlight != null and is_instance_valid(_highlight):
-		_highlight.queue_free()
-		_highlight = null
-	if _shape == null or _selected_face < 0 or _selected_face >= _shape.polygon_count():
-		return
-	var polygon: Dictionary = _shape.get_polygon(_selected_face)
-	var positions: PackedVector3Array = polygon.get("positions", PackedVector3Array())
-	if positions.size() < 3:
-		return
-	var normal := _shape.face_normal(_selected_face)
-	var vertices := PackedVector3Array()
-	var indices := PackedInt32Array()
-	for i in positions.size():
-		vertices.append(positions[i] + normal * 0.004)
-	for i in range(1, positions.size() - 1):
-		indices.append(0)
-		indices.append(i + 1)
-		indices.append(i)
-	var arrays: Array = []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_INDEX] = indices
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.22, 0.74, 1.0, 0.38)
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mesh.surface_set_material(0, material)
-	_highlight = MeshInstance3D.new()
-	_highlight.mesh = mesh
-	_preview.get_content_root().add_child(_highlight)
-
-
-func _point_in_polygon(point: Vector2, polygon: PackedVector2Array) -> bool:
-	var inside := false
-	var count := polygon.size()
-	var j := count - 1
-	for i in count:
-		var a := polygon[i]
-		var b := polygon[j]
-		if ((a.y > point.y) != (b.y > point.y)) and (point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x):
-			inside = not inside
-		j = i
-	return inside
-
-
-func _on_preview_clicked(screen_position: Vector2) -> void:
+func _collect_faces() -> void:
 	if _shape == null:
 		return
-	var camera_pos: Vector3 = _preview.camera.global_position
-	var best_face := -1
-	var best_depth := 1.0e20
 	for i in _shape.polygon_count():
 		var polygon: Dictionary = _shape.get_polygon(i)
 		var positions: PackedVector3Array = polygon.get("positions", PackedVector3Array())
 		if positions.size() < 3:
 			continue
-		var screen_poly := PackedVector2Array()
-		for point in positions:
-			screen_poly.append(_preview.project(point))
-		if not _point_in_polygon(screen_position, screen_poly):
-			continue
-		var centroid := _shape.face_centroid(i)
-		var depth := camera_pos.distance_to(centroid)
-		if depth < best_depth:
-			best_depth = depth
-			best_face = i
-	_selected_face = best_face
-	_update_face_ui()
-	_update_highlight()
-	for button in _extrude_buttons:
-		button.disabled = _selected_face < 0
-
-
-func _update_face_ui() -> void:
-	if _shape == null:
-		_face_label.text = "Aucune forme sélectionnée."
-	elif _selected_face < 0:
-		_face_label.text = "Aucune face sélectionnée — cliquez une face dans l'aperçu."
-	else:
-		var normal := _shape.face_normal(_selected_face)
-		_face_label.text = "Face %d · normale (%.2f, %.2f, %.2f)" % [_selected_face + 1, normal.x, normal.y, normal.z]
+		_faces.append({
+			"positions": positions,
+			"normal": _shape.face_normal(i),
+			"centroid": _shape.face_centroid(i),
+		})
 
 
 func _update_info() -> void:
@@ -492,15 +458,15 @@ func _vec_from_spins(spins: Array) -> Vector3:
 func _apply_add_box() -> void:
 	if _shape == null:
 		return
+	if _workspace != null:
+		_workspace.reset()
 	_push_undo()
 	var err: String = _shape.add_box(_vec_from_spins(_box_min_edits), _vec_from_spins(_box_max_edits))
 	if err != "":
 		_undo_stack.pop_back()
-		_message_label.text = err
-		_message_label.add_theme_color_override("font_color", Color("#F87171"))
+		_set_message(err, true)
 		return
-	_message_label.text = "Boîte ajoutée."
-	_message_label.add_theme_color_override("font_color", Color("#34D399"))
+	_set_message("Boîte ajoutée.")
 	_selected_face = -1
 	_commit_shape()
 
@@ -508,15 +474,15 @@ func _apply_add_box() -> void:
 func _apply_subtract_box() -> void:
 	if _shape == null:
 		return
+	if _workspace != null:
+		_workspace.reset()
 	_push_undo()
 	var err: String = _shape.subtract_box(_vec_from_spins(_box_min_edits), _vec_from_spins(_box_max_edits))
 	if err != "":
 		_undo_stack.pop_back()
-		_message_label.text = err
-		_message_label.add_theme_color_override("font_color", Color("#F87171"))
+		_set_message(err, true)
 		return
-	_message_label.text = "Boîte soustraite."
-	_message_label.add_theme_color_override("font_color", Color("#34D399"))
+	_set_message("Boîte soustraite.")
 	_selected_face = -1
 	_commit_shape()
 
@@ -524,32 +490,33 @@ func _apply_subtract_box() -> void:
 func _apply_add_prism() -> void:
 	if _shape == null:
 		return
+	if _workspace != null:
+		_workspace.reset()
 	_push_undo()
 	var err: String = _shape.add_convex_prism(_vec_from_spins(_prism_center_edits), int(_prism_sides_spin.value), float(_prism_radius_spin.value), float(_prism_height_spin.value), float(_prism_rotation_spin.value))
 	if err != "":
 		_undo_stack.pop_back()
-		_message_label.text = err
-		_message_label.add_theme_color_override("font_color", Color("#F87171"))
+		_set_message(err, true)
 		return
-	_message_label.text = "Prisme convexe ajouté."
-	_message_label.add_theme_color_override("font_color", Color("#34D399"))
+	_set_message("Prisme convexe ajouté.")
 	_selected_face = -1
 	_commit_shape()
 
 
+## Legacy/API face extrusion (kept for scripts); UI uses Crayon + Pousser/Tirer.
 func _apply_extrude(sign_value: float) -> void:
 	if _shape == null or _selected_face < 0:
 		return
+	var depth := _workspace.get_depth_value() if _workspace != null else 0.2
+	if depth < 0.02:
+		depth = 0.2
 	_push_undo()
-	var err: String = _shape.extrude_face(_selected_face, sign_value * _depth_spin.value)
+	var err: String = _shape.extrude_face(_selected_face, sign_value * depth)
 	if err != "":
 		_undo_stack.pop_back()
-		_message_label.text = err
-		_message_label.add_theme_color_override("font_color", Color("#F87171"))
-		_update_face_ui()
+		_set_message(err, true)
 		return
-	_message_label.text = "Face extrudée." if sign_value > 0.0 else "Poche creusée."
-	_message_label.add_theme_color_override("font_color", Color("#34D399"))
+	_set_message("Face extrudée." if sign_value > 0.0 else "Poche creusée.")
 	_selected_face = -1
 	_commit_shape()
 
@@ -557,6 +524,8 @@ func _apply_extrude(sign_value: float) -> void:
 func _apply_hole(axis: String) -> void:
 	if _shape == null:
 		return
+	if _workspace != null:
+		_workspace.reset()
 	_push_undo()
 	var minimum := Vector3.ZERO
 	var maximum := Vector3.ZERO
@@ -573,11 +542,9 @@ func _apply_hole(axis: String) -> void:
 	var err: String = _shape.subtract_box(minimum, maximum)
 	if err != "":
 		_undo_stack.pop_back()
-		_message_label.text = err
-		_message_label.add_theme_color_override("font_color", Color("#F87171"))
+		_set_message(err, true)
 		return
-	_message_label.text = "Perçage axe %s effectué." % axis
-	_message_label.add_theme_color_override("font_color", Color("#34D399"))
+	_set_message("Perçage axe %s effectué." % axis)
 	_selected_face = -1
 	_commit_shape()
 
@@ -585,17 +552,34 @@ func _apply_hole(axis: String) -> void:
 func _on_reset_cube() -> void:
 	if _shape == null:
 		return
+	if _workspace != null:
+		_workspace.reset()
 	_push_undo()
 	_shape.make_box(Vector3.ZERO, Vector3.ONE)
 	_selected_face = -1
-	_message_label.text = "Collision réinitialisée : cube 1×1×1."
-	_message_label.add_theme_color_override("font_color", Color("#34D399"))
+	_set_message("Collision réinitialisée : cube 1×1×1.")
 	_commit_shape()
+
+
+func _on_clear_shape() -> void:
+	if _shape == null:
+		return
+	if _workspace != null:
+		_workspace.reset()
+	_push_undo()
+	_shape.clear()
+	_selected_face = -1
+	_set_message("Collision vidée : dessinez un profil au sol (y=0) avec le Crayon.")
+	_commit_shape()
+	if _workspace != null and _faces.is_empty():
+		_workspace.set_tool("pencil")
 
 
 func _on_undo() -> void:
 	if _shape == null or _undo_stack.is_empty():
 		return
+	if _workspace != null:
+		_workspace.reset()
 	var data: Dictionary = _undo_stack.pop_back()
 	_shape.set_collision_data(data)
 	_selected_face = -1
@@ -621,15 +605,15 @@ func _on_import_confirmed() -> void:
 ## Explicit copy-import: copies polygon positions only (slots/UVs stripped).
 func _import_from_render(render_id: String) -> bool:
 	if _shape == null or not pack.shape_defs.has(render_id):
-		_message_label.text = "Forme de rendu introuvable."
-		_message_label.add_theme_color_override("font_color", Color("#F87171"))
+		_set_message("Forme de rendu introuvable.", true)
 		return false
+	if _workspace != null:
+		_workspace.reset()
 	_push_undo()
 	var data: Dictionary = pack.render_polygons_as_collision_data(render_id)
 	_shape.set_collision_data(data)
 	_selected_face = -1
-	_message_label.text = "Import copié depuis « %s » (géométrie seule)." % render_id
-	_message_label.add_theme_color_override("font_color", Color("#34D399"))
+	_set_message("Import copié depuis « %s » (géométrie seule)." % render_id)
 	_commit_shape()
 	return true
 
@@ -668,6 +652,8 @@ func _on_duplicate() -> void:
 func _on_delete() -> void:
 	if _selected_id == "" or not pack.collision_shape_defs.has(_selected_id):
 		return
+	if _workspace != null:
+		_workspace.reset()
 	pack.collision_shape_defs.erase(_selected_id)
 	pack.invalidate()
 	_selected_id = ""
@@ -676,7 +662,7 @@ func _on_delete() -> void:
 	_undo_stack.clear()
 	_refresh_list()
 	if not pack.collision_shape_defs.is_empty():
-		var ids := _sorted_ids()
+		var ids: Array = _sorted_ids()
 		_select(str(ids[0]), true)
 	else:
 		_refresh_all()

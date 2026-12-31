@@ -59,6 +59,7 @@ namespace vx
 		[[nodiscard]] godot::Vector3 face_normal(int index) const;
 		[[nodiscard]] godot::String extrude_face(int index, float depth);
 		[[nodiscard]] godot::String extrude_profile(int face_index, const godot::PackedVector3Array &profile, float depth);
+		[[nodiscard]] godot::String push_pull_profile(const godot::PackedVector3Array &profile, const godot::Vector3 &normal, float depth, const godot::String &slot);
 		[[nodiscard]] godot::String add_box(const godot::Vector3 &minimum, const godot::Vector3 &maximum);
 		[[nodiscard]] godot::String subtract_box(const godot::Vector3 &minimum, const godot::Vector3 &maximum);
 		[[nodiscard]] bool is_full_cube() const;

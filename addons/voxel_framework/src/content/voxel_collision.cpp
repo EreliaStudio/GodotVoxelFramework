@@ -285,6 +285,7 @@ namespace vx
 		godot::ClassDB::bind_method(godot::D_METHOD("face_centroid", "index"), &VoxelCollisionShape::face_centroid);
 		godot::ClassDB::bind_method(godot::D_METHOD("face_normal", "index"), &VoxelCollisionShape::face_normal);
 		godot::ClassDB::bind_method(godot::D_METHOD("extrude_face", "index", "depth"), &VoxelCollisionShape::extrude_face);
+		godot::ClassDB::bind_method(godot::D_METHOD("push_pull_profile", "profile", "normal", "depth"), &VoxelCollisionShape::push_pull_profile);
 		godot::ClassDB::bind_method(godot::D_METHOD("add_box", "minimum", "maximum"), &VoxelCollisionShape::add_box);
 		godot::ClassDB::bind_method(godot::D_METHOD("subtract_box", "minimum", "maximum"), &VoxelCollisionShape::subtract_box);
 		godot::ClassDB::bind_method(godot::D_METHOD("add_convex_prism", "center", "sides", "radius", "height", "rotation_y_degrees"), &VoxelCollisionShape::add_convex_prism, DEFVAL(0.0f));
@@ -587,6 +588,61 @@ namespace vx
 		if (result.empty())
 		{
 			return godot::String("L'opération supprimerait toute la matière de la forme.");
+		}
+		_set_csg_polygons(result);
+		emit_changed();
+		return {};
+	}
+
+	godot::String VoxelCollisionShape::push_pull_profile(const godot::PackedVector3Array &profile, const godot::Vector3 &normal, float depth)
+	{
+		if (profile.size() < 3)
+		{
+			return godot::String("Un polygone exige au moins 3 points.");
+		}
+		if (profile.size() > 64)
+		{
+			return godot::String("Un polygone ne peut pas dépasser 64 points.");
+		}
+		if (!std::isfinite(depth) || std::abs(depth) < 0.02f)
+		{
+			return godot::String("Profondeur trop faible (minimum 0.02).");
+		}
+		if (normal.length_squared() < 1.0e-8f || !std::isfinite(normal.x) || !std::isfinite(normal.y) || !std::isfinite(normal.z))
+		{
+			return godot::String("Normale de profil invalide.");
+		}
+		const Vector3 unit_normal = normal.normalized();
+		std::vector<Vector3> points;
+		points.reserve(static_cast<std::size_t>(profile.size()));
+		const Vector3 origin = profile[0];
+		for (int64_t i = 0; i < profile.size(); ++i)
+		{
+			const Vector3 p = profile[i];
+			if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+			{
+				return godot::String("Point non fini.");
+			}
+			if (std::abs((p - origin).dot(unit_normal)) > 2.0e-3f)
+			{
+				return godot::String("Le profil doit être coplanaire.");
+			}
+			points.push_back(p);
+		}
+		const std::vector<CsgPolygon> cutter = csg_make_profile_prism(points, unit_normal, depth, "");
+		if (cutter.empty())
+		{
+			return godot::String("Profil invalide (polygone simple non dégénéré attendu).");
+		}
+		const std::vector<CsgPolygon> current = _csg_polygons();
+		const std::vector<CsgPolygon> result = depth > 0.0f ? csg_union(current, cutter) : csg_subtract(current, cutter);
+		if (result.empty())
+		{
+			return godot::String("L'opération supprimerait toute la matière de la forme.");
+		}
+		if (!csg_polygons_in_unit_cube(result, 1.0e-3f))
+		{
+			return godot::String("La géométrie doit rester dans la cellule unité [0,1]³.");
 		}
 		_set_csg_polygons(result);
 		emit_changed();

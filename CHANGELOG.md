@@ -2,6 +2,41 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.27.0] — 2026-12-31
+
+Shared SketchUp-style modeling workspace for voxel shapes, collision shapes and model parts.
+
+### Added
+
+- **`VoxelSketchWorkspace`** (`addons/voxel_framework/runtime/creator/sketch_workspace.gd`):
+  one reusable modeling UI/UX used by **Forme**, **Collision** and **Partie** — 3D preview with
+  floating **Sélection / Crayon / Pousser/Tirer** palette, 0.05 snap toggle, bottom
+  status/measurement bar (signed numeric depth + Valider/Annuler), ground grid / face / point
+  / outline overlays, plane projection, face picking, live candidate preview and commit/cancel
+  callbacks. Bounds/depth clamping configurable (unit cube `[0,1]³` for shapes/collision, open
+  bounds for parts); `VoxelPreviewStage` gained `pointer_moved` and `screen_to_plane`.
+- **Free profile push/pull in voxel kernels**: shared C++ profile triangulation/validation
+  helper in `voxel_csg.*` (convex prism or ear-clipped triangle prisms, unit-cube validation);
+  `VoxelShape.push_pull_profile(profile, normal, depth, slot)` (slots/UVs preserved, new faces
+  inherit face slot or chosen ground slot) and `VoxelCollisionShape.push_pull_profile(profile,
+  normal, depth)` (geometry-only, bounds enforced). `VoxelModelPart` now uses the same shared
+  C++ profile helper.
+- **Forme editor**: shared workspace (Crayon on faces or y=0 ground, Pousser/Tirer live
+  add/carve inside the unit cube), ground slot picker, holes/base cube/**Vider la forme**/undo;
+  removed face/depth/extrude sidebar block.
+- **Collision editor**: shared workspace (same UX, unit cube), holes/base cube/**Vider la
+  collision**/undo, quick box/prism and explicit render→collision import kept.
+- **Partie editor**: refactored to the shared workspace (same palette/status bar/snap/overlays
+  as Forme/Collision); preview frames from above; quick primitives/forms/slots/texture kept.
+- Tests: `tests/tests.gd` +11 checks (259 contract assertions; full suite **963 assertions**)
+  covering empty-ground pencil camera, Crayon clicks on y=0, auto push/pull switch, live
+  preview/commit, face push and inward cut on both Forme and Collision; Partie tests updated
+  to the shared workspace API.
+- Docs/screenshots: README, ARCHITECTURE, STUDIO, VOXELS_AND_MODELS, VISUAL_CONTENT,
+  COMMON_FOUNDATION, MINI_MINECRAFT, PROJECT_SKELETON, MINI_MINECRAFT_SCREENS; refreshed
+  `creator-shape.png`, `creator-collision.png`, `creator-part.png`, `creator-voxel.png`,
+  `screens-overview.png`; version bumped to 0.27.0.
+
 ## [0.26.0] — 2026-12-31
 
 Free SketchUp-style part modeling: draw profiles on faces or on the y=0 ground plane, then

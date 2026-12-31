@@ -76,156 +76,6 @@ namespace vx
 			}
 		}
 
-		struct Profile2D
-		{
-			float x = 0.0f;
-			float y = 0.0f;
-		};
-
-		float cross2(const Profile2D &a, const Profile2D &b, const Profile2D &c)
-		{
-			return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-		}
-
-		float polygon_area2(const std::vector<Profile2D> &points)
-		{
-			float area = 0.0f;
-			for (std::size_t i = 0; i < points.size(); ++i)
-			{
-				const Profile2D &a = points[i];
-				const Profile2D &b = points[(i + 1) % points.size()];
-				area += a.x * b.y - b.x * a.y;
-			}
-			return area * 0.5f;
-		}
-
-		bool point_in_triangle2(const Profile2D &a, const Profile2D &b, const Profile2D &c, const Profile2D &p)
-		{
-			const float d1 = cross2(a, b, p);
-			const float d2 = cross2(b, c, p);
-			const float d3 = cross2(c, a, p);
-			const float eps = 1.0e-6f;
-			const bool has_neg = d1 < -eps || d2 < -eps || d3 < -eps;
-			const bool has_pos = d1 > eps || d2 > eps || d3 > eps;
-			return !(has_neg && has_pos);
-		}
-
-		bool segments_intersect2(const Profile2D &a, const Profile2D &b, const Profile2D &c, const Profile2D &d)
-		{
-			const float eps = 1.0e-6f;
-			const float d1 = cross2(a, b, c);
-			const float d2 = cross2(a, b, d);
-			const float d3 = cross2(c, d, a);
-			const float d4 = cross2(c, d, b);
-			if (((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) && ((d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps)))
-			{
-				return true;
-			}
-			const auto on_segment = [&](const Profile2D &p, const Profile2D &q, const Profile2D &r) {
-				return std::abs(cross2(p, q, r)) <= eps &&
-					   r.x >= std::min(p.x, q.x) - eps && r.x <= std::max(p.x, q.x) + eps &&
-					   r.y >= std::min(p.y, q.y) - eps && r.y <= std::max(p.y, q.y) + eps;
-			};
-			return on_segment(a, b, c) || on_segment(a, b, d) || on_segment(c, d, a) || on_segment(c, d, b);
-		}
-
-		bool profile_is_simple2(const std::vector<Profile2D> &points)
-		{
-			const std::size_t count = points.size();
-			if (count < 3)
-			{
-				return false;
-			}
-			for (std::size_t i = 0; i < count; ++i)
-			{
-				const Profile2D &a = points[i];
-				const Profile2D &b = points[(i + 1) % count];
-				for (std::size_t j = i + 1; j < count; ++j)
-				{
-					const std::size_t j_next = (j + 1) % count;
-					if (j == i || j_next == i || j == (i + 1) % count)
-					{
-						continue;
-					}
-					if (segments_intersect2(a, b, points[j], points[j_next]))
-					{
-						return false;
-					}
-				}
-			}
-			return true;
-		}
-
-		bool ear_clip(const std::vector<Profile2D> &points, std::vector<std::array<int, 3>> &triangles)
-		{
-			triangles.clear();
-			const int count = static_cast<int>(points.size());
-			if (count < 3)
-			{
-				return false;
-			}
-			std::vector<int> remaining;
-			remaining.reserve(static_cast<std::size_t>(count));
-			for (int i = 0; i < count; ++i)
-			{
-				remaining.push_back(i);
-			}
-			int guard = 0;
-			while (remaining.size() > 3 && guard < count * count)
-			{
-				++guard;
-				bool clipped = false;
-				const int n = static_cast<int>(remaining.size());
-				for (int i = 0; i < n; ++i)
-				{
-					const int prev = remaining[(i + n - 1) % n];
-					const int curr = remaining[i];
-					const int next = remaining[(i + 1) % n];
-					if (cross2(points[prev], points[curr], points[next]) <= 1.0e-6f)
-					{
-						continue;
-					}
-					bool contains_other = false;
-					for (int j = 0; j < n; ++j)
-					{
-						const int other = remaining[j];
-						if (other == prev || other == curr || other == next)
-						{
-							continue;
-						}
-						if (point_in_triangle2(points[prev], points[curr], points[next], points[other]))
-						{
-							contains_other = true;
-							break;
-						}
-					}
-					if (contains_other)
-					{
-						continue;
-					}
-					triangles.push_back({prev, curr, next});
-					remaining.erase(remaining.begin() + i);
-					clipped = true;
-					break;
-				}
-				if (!clipped)
-				{
-					return false;
-				}
-			}
-			if (remaining.size() == 3)
-			{
-				const Profile2D &a = points[remaining[0]];
-				const Profile2D &b = points[remaining[1]];
-				const Profile2D &c = points[remaining[2]];
-				if (std::abs(cross2(a, b, c)) > 1.0e-7f)
-				{
-					triangles.push_back({remaining[0], remaining[1], remaining[2]});
-				}
-			}
-			return !triangles.empty();
-		}
-
 		bool read_profile_points(const godot::Dictionary &form, std::vector<Vector3> &out)
 		{
 			out.clear();
@@ -267,155 +117,6 @@ namespace vx
 			return false;
 		}
 
-		/// Projects a drawn 3D profile onto its support plane, removes duplicate/collinear
-		/// vertices and checks that it is a simple (possibly concave) polygon.
-		bool prepare_profile(
-			const std::vector<Vector3> &raw,
-			const Vector3 &normal,
-			std::vector<Vector3> &clean3d,
-			std::vector<Profile2D> &clean2d,
-			Vector3 &origin_out,
-			Vector3 &u_out,
-			Vector3 &v_out)
-		{
-			clean3d.clear();
-			clean2d.clear();
-			if (raw.size() < 3 || raw.size() > 64 || normal.length_squared() < 1.0e-8f)
-			{
-				return false;
-			}
-			const Vector3 n = normal.normalized();
-			const Vector3 origin = raw[0];
-			std::vector<Vector3> projected;
-			projected.reserve(raw.size());
-			for (const Vector3 &p : raw)
-			{
-				if (!finite_vec(p))
-				{
-					return false;
-				}
-				const Vector3 on_plane = p - n * (p - origin).dot(n);
-				if (!projected.empty() && (on_plane - projected.back()).length() < 1.0e-4f)
-				{
-					continue;
-				}
-				projected.push_back(on_plane);
-			}
-			if (projected.size() > 1 && (projected.front() - projected.back()).length() < 1.0e-4f)
-			{
-				projected.pop_back();
-			}
-			if (projected.size() < 3)
-			{
-				return false;
-			}
-			// Right-handed 2D basis (u x v = n).
-			const Vector3 helper = std::abs(n.y) < 0.9f ? Vector3(0, 1, 0) : Vector3(1, 0, 0);
-			const Vector3 u = helper.cross(n).normalized();
-			const Vector3 v = n.cross(u);
-			std::vector<Profile2D> flat;
-			flat.reserve(projected.size());
-			for (const Vector3 &p : projected)
-			{
-				flat.push_back({(p - origin).dot(u), (p - origin).dot(v)});
-			}
-			if (polygon_area2(flat) < 0.0f)
-			{
-				std::reverse(projected.begin(), projected.end());
-				std::reverse(flat.begin(), flat.end());
-			}
-			// Remove collinear middle vertices so convexity/ear-clipping stay robust.
-			bool removed = true;
-			while (removed && flat.size() > 3)
-			{
-				removed = false;
-				for (std::size_t i = 0; i < flat.size(); ++i)
-				{
-					const std::size_t prev = (i + flat.size() - 1) % flat.size();
-					const std::size_t next = (i + 1) % flat.size();
-					if (std::abs(cross2(flat[prev], flat[i], flat[next])) <= 1.0e-6f)
-					{
-						flat.erase(flat.begin() + static_cast<std::ptrdiff_t>(i));
-						projected.erase(projected.begin() + static_cast<std::ptrdiff_t>(i));
-						removed = true;
-						break;
-					}
-				}
-			}
-			if (flat.size() < 3 || std::abs(polygon_area2(flat)) < 1.0e-7f || !profile_is_simple2(flat))
-			{
-				return false;
-			}
-			clean3d = projected;
-			clean2d = flat;
-			origin_out = origin;
-			u_out = u;
-			v_out = v;
-			return true;
-		}
-
-		bool profile_is_convex2(const std::vector<Profile2D> &points)
-		{
-			for (std::size_t i = 0; i < points.size(); ++i)
-			{
-				const Profile2D &a = points[i];
-				const Profile2D &b = points[(i + 1) % points.size()];
-				const Profile2D &c = points[(i + 2) % points.size()];
-				if (cross2(a, b, c) <= 1.0e-6f)
-				{
-					return false;
-				}
-			}
-			return true;
-		}
-
-		std::vector<CsgPolygon> profile_polygons(const godot::Dictionary &form, const Vector3 &normal_in, float depth)
-		{
-			std::vector<Vector3> raw;
-			if (!read_profile_points(form, raw))
-			{
-				return {};
-			}
-			Vector3 normal = normal_in;
-			if (normal.length_squared() < 1.0e-8f)
-			{
-				return {};
-			}
-			normal = normal.normalized();
-			std::vector<Vector3> clean3d;
-			std::vector<Profile2D> clean2d;
-			Vector3 origin;
-			Vector3 u;
-			Vector3 v;
-			if (!prepare_profile(raw, normal, clean3d, clean2d, origin, u, v))
-			{
-				return {};
-			}
-			const std::string op = read_string(form, "op", "add");
-			const float signed_depth = op == "subtract" ? -std::abs(depth) : std::abs(depth);
-			if (std::abs(signed_depth) < 1.0e-4f)
-			{
-				return {};
-			}
-			if (profile_is_convex2(clean2d))
-			{
-				return csg_make_prism(clean3d, normal, signed_depth, "surface");
-			}
-			std::vector<std::array<int, 3>> triangles;
-			if (!ear_clip(clean2d, triangles))
-			{
-				return {};
-			}
-			std::vector<CsgPolygon> result;
-			for (const std::array<int, 3> &tri : triangles)
-			{
-				const std::vector<Vector3> tri_points = {clean3d[static_cast<std::size_t>(tri[0])], clean3d[static_cast<std::size_t>(tri[1])], clean3d[static_cast<std::size_t>(tri[2])]};
-				std::vector<CsgPolygon> prism = csg_make_prism(tri_points, normal, signed_depth, "surface");
-				result = result.empty() ? std::move(prism) : csg_cleanup(csg_union(result, prism));
-			}
-			return result;
-		}
-
 		std::vector<CsgPolygon> form_polygons(const godot::Dictionary &form)
 		{
 			const std::string kind = read_string(form, "kind", "box");
@@ -424,7 +125,13 @@ namespace vx
 			{
 				const Vector3 normal = read_vec(form, "normal", Vector3(0, 1, 0));
 				const float depth = read_float(form, "depth", 0.4f);
-				polygons = profile_polygons(form, normal, depth);
+				std::vector<Vector3> raw;
+				if (read_profile_points(form, raw) && normal.length_squared() >= 1.0e-8f)
+				{
+					const std::string op = read_string(form, "op", "add");
+					const float signed_depth = op == "subtract" ? -std::abs(depth) : std::abs(depth);
+					polygons = csg_make_profile_prism(raw, normal.normalized(), signed_depth, "surface");
+				}
 			}
 			else if (kind == "prism")
 			{
@@ -654,17 +361,9 @@ namespace vx
 					{
 						errors.push_back("Forme " + godot::String::num_int64(i + 1) + " : le profil doit être coplanaire.");
 					}
-					else
+					else if (!csg_profile_is_valid(raw, unit_normal))
 					{
-						std::vector<Vector3> clean3d;
-						std::vector<Profile2D> clean2d;
-						Vector3 prepared_origin;
-						Vector3 u;
-						Vector3 v;
-						if (!prepare_profile(raw, unit_normal, clean3d, clean2d, prepared_origin, u, v))
-						{
-							errors.push_back("Forme " + godot::String::num_int64(i + 1) + " : profil invalide (polygone simple non dégénéré attendu).");
-						}
+						errors.push_back("Forme " + godot::String::num_int64(i + 1) + " : profil invalide (polygone simple non dégénéré attendu).");
 					}
 				}
 			}

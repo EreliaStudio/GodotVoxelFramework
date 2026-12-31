@@ -355,6 +355,45 @@ func _run() -> void:
 		if (polygon_variant as Dictionary).has("slot") or (polygon_variant as Dictionary).has("uvs"):
 			imported_clean = false
 	_check(imported_clean, "import-copied collision polygons strip slots and UVs")
+	# Shared SketchUp workspace on Collision: empty ground drawing + push/pull.
+	var collision_ws: VoxelSketchWorkspace = collision_page._workspace
+	collision_page._on_clear_shape()
+	await process_frame
+	_check(collision_page._faces.is_empty() and collision_ws.get_tool() == "pencil" and collision_page._preview.camera.global_position.y > 0.0, "collision clear leaves an empty shape and the pencil tool frames y=0 from above")
+	var collision_ground := [Vector3(0.25, 0, 0.25), Vector3(0.75, 0, 0.25), Vector3(0.5, 0, 0.75)]
+	for pt in collision_ground:
+		var c_screen: Vector2 = collision_page._preview.project(pt)
+		collision_ws.simulate_pointer_moved(c_screen)
+		collision_ws.simulate_click(c_screen)
+		await process_frame
+	_check(collision_ws.pencil_point_count() == 3 and collision_ws.get_tool() == "pencil", "collision pencil clicks draw a profile on the y=0 ground plane")
+	var c_first: Vector2 = collision_page._preview.project(collision_ground[0])
+	collision_ws.simulate_pointer_moved(c_first)
+	collision_ws.simulate_click(c_first)
+	await process_frame
+	_check(collision_ws.get_tool() == "pushpull" and collision_ws.is_push_active() and collision_ws.is_push_pending(), "closing a collision pencil profile switches to push/pull")
+	collision_ws.set_push_depth(0.4, true)
+	_check(collision_ws.is_push_valid() and collision_ws.is_push_preview_shown(), "collision push/pull updates a live preview and numeric depth")
+	collision_ws.commit_push()
+	await process_frame
+	_check(collision_page._shape.polygon_count() == 5 and collision_page._shape.validate().is_empty(), "collision push/pull commits a valid drawn profile in the unit cube")
+	collision_ws.set_tool("pushpull")
+	await process_frame
+	var collision_top := -1
+	for i in collision_page._faces.size():
+		var cn: Vector3 = collision_page._faces[i].get("normal", Vector3.UP)
+		if cn.y > 0.9:
+			collision_top = i
+			break
+	_check(collision_top >= 0, "collision baked faces are available for push/pull picking")
+	if collision_top >= 0:
+		var cut_before: int = collision_page._undo_stack.size()
+		collision_ws.simulate_click(collision_page._preview.project(collision_page._faces[collision_top].get("centroid", Vector3.ZERO)))
+		await process_frame
+		collision_ws.set_push_depth(-0.15, true)
+		collision_ws.commit_push()
+		await process_frame
+		_check(collision_page._shape.validate().is_empty() and collision_page._undo_stack.size() == cut_before + 1, "pulling a collision face inward carves a valid pocket")
 	collision_page._on_delete()
 	_check(_pack.collision_shape_defs.size() == collision_count, "collision page deletes collision shape")
 
@@ -372,6 +411,41 @@ func _run() -> void:
 	_check(shape_page._shape.validate().is_empty(), "extruded shape stays valid: %s" % str(shape_page._shape.validate()))
 	shape_page._on_undo()
 	_check(shape_page._shape.polygon_count() == polys_before, "shape page undo restores polygon count")
+	# Shared SketchUp workspace on Forme: empty ground drawing + push/pull face.
+	var shape_ws: VoxelSketchWorkspace = shape_page._workspace
+	shape_page._on_clear_shape()
+	await process_frame
+	_check(shape_page._faces.is_empty() and shape_ws.get_tool() == "pencil" and shape_page._preview.camera.global_position.y > 0.0, "cleared shape lets the pencil tool frame the y=0 ground plane")
+	var shape_ground := [Vector3(0.25, 0, 0.25), Vector3(0.75, 0, 0.25), Vector3(0.5, 0, 0.75)]
+	for pt in shape_ground:
+		var s_screen: Vector2 = shape_page._preview.project(pt)
+		shape_ws.simulate_pointer_moved(s_screen)
+		shape_ws.simulate_click(s_screen)
+		await process_frame
+	var s_first: Vector2 = shape_page._preview.project(shape_ground[0])
+	shape_ws.simulate_pointer_moved(s_first)
+	shape_ws.simulate_click(s_first)
+	await process_frame
+	shape_ws.set_push_depth(0.5, true)
+	_check(shape_ws.is_push_active() and shape_ws.is_push_valid() and shape_ws.is_push_preview_shown(), "shape pencil profile closes and previews live push/pull")
+	shape_ws.commit_push()
+	await process_frame
+	_check(shape_page._shape.polygon_count() == 5 and shape_page._shape.validate().is_empty(), "shape push/pull commits a valid drawn profile in the unit cube")
+	shape_ws.set_tool("pushpull")
+	await process_frame
+	var shape_top := -1
+	for i in shape_page._faces.size():
+		var sn: Vector3 = shape_page._faces[i].get("normal", Vector3.UP)
+		if sn.y > 0.9:
+			shape_top = i
+			break
+	if shape_top >= 0:
+		shape_ws.simulate_click(shape_page._preview.project(shape_page._faces[shape_top].get("centroid", Vector3.ZERO)))
+		await process_frame
+		shape_ws.set_push_depth(0.2, true)
+		shape_ws.commit_push()
+		await process_frame
+		_check(shape_page._shape.polygon_count() > 5 and shape_page._shape.validate().is_empty(), "pushing a shape face outward adds a valid extruded prism")
 	shape_page._on_delete()
 	_check(_pack.shape_defs.size() == shape_count, "shape page deletes shape")
 
@@ -436,30 +510,31 @@ func _run() -> void:
 	_check(part_page.reload_texture() or FileAccess.file_exists(_pack.part_texture_path(new_part_id)), "part texture can be reloaded")
 
 	# SketchUp-style tools: pencil draws on y=0 when empty, push/pull previews + commits.
+	var sketch_ws: VoxelSketchWorkspace = part_page._workspace
 	while (part_page._forms() as Array).size() > 0:
 		part_page._selected_form = 0
 		part_page._on_delete_form()
 	_check((part_page._forms() as Array).is_empty() and part_page._baked_faces.is_empty(), "deleting every form leaves an empty part ready for y=0 ground drawing")
-	part_page._set_tool("pencil")
-	_check(part_page._tool == "pencil" and part_page._preview.camera.global_position.y > 0.0, "pencil tool on an empty part frames the y=0 ground plane from above")
+	sketch_ws.set_tool("pencil")
+	_check(sketch_ws.get_tool() == "pencil" and part_page._preview.camera.global_position.y > 0.0, "pencil tool on an empty part frames the y=0 ground plane from above")
 	var ground_pts := [Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(0, 0, 1)]
 	for pt in ground_pts:
 		var click_screen: Vector2 = part_page._preview.project(pt)
-		part_page._on_preview_pointer_moved(click_screen)
-		part_page._on_preview_clicked(click_screen)
+		sketch_ws.simulate_pointer_moved(click_screen)
+		sketch_ws.simulate_click(click_screen)
 		await process_frame
-	_check(part_page._pencil_points.size() == 3 and part_page._tool == "pencil", "pencil clicks draw a profile on the y=0 ground plane")
+	_check(sketch_ws.pencil_point_count() == 3 and sketch_ws.get_tool() == "pencil", "pencil clicks draw a profile on the y=0 ground plane")
 	var first_ground_screen: Vector2 = part_page._preview.project(ground_pts[0])
-	part_page._on_preview_pointer_moved(first_ground_screen)
-	part_page._on_preview_clicked(first_ground_screen)
+	sketch_ws.simulate_pointer_moved(first_ground_screen)
+	sketch_ws.simulate_click(first_ground_screen)
 	await process_frame
-	_check(part_page._tool == "pushpull" and part_page._push_active and part_page._push_is_pending, "closing the pencil profile switches to push/pull with the pending face")
-	part_page._set_push_depth(0.5, true)
-	_check(part_page._push_valid and part_page._push_preview_shown, "push/pull updates a live preview and numeric depth")
-	part_page._commit_push()
+	_check(sketch_ws.get_tool() == "pushpull" and sketch_ws.is_push_active() and sketch_ws.is_push_pending(), "closing the pencil profile switches to push/pull with the pending face")
+	sketch_ws.set_push_depth(0.5, true)
+	_check(sketch_ws.is_push_valid() and sketch_ws.is_push_preview_shown(), "push/pull updates a live preview and numeric depth")
+	sketch_ws.commit_push()
 	await process_frame
 	_check((part_page._forms() as Array).size() == 1 and str(part_page._forms()[0].get("kind", "")) == "profile" and _pack.build_part(new_part_id).validate().is_empty(), "push/pull commits the drawn profile as a valid part form")
-	part_page._set_tool("pushpull")
+	sketch_ws.set_tool("pushpull")
 	await process_frame
 	var sketch_top := -1
 	for i in part_page._baked_faces.size():
@@ -470,13 +545,13 @@ func _run() -> void:
 	_check(sketch_top >= 0, "baked faces are available for face picking")
 	if sketch_top >= 0:
 		var face_center: Vector3 = part_page._baked_faces[sketch_top].get("centroid", Vector3.ZERO)
-		part_page._on_preview_clicked(part_page._preview.project(face_center))
+		sketch_ws.simulate_click(part_page._preview.project(face_center))
 		await process_frame
-		part_page._set_push_depth(0.25, true)
-		part_page._commit_push()
+		sketch_ws.set_push_depth(0.25, true)
+		sketch_ws.commit_push()
 		await process_frame
 		_check((part_page._forms() as Array).size() == 2 and str(part_page._forms()[1].get("op", "")) == "add", "push/pull face outward adds an extruded form")
-		part_page._set_tool("pushpull")
+		sketch_ws.set_tool("pushpull")
 		await process_frame
 		sketch_top = -1
 		for i in part_page._baked_faces.size():
@@ -486,13 +561,13 @@ func _run() -> void:
 				break
 		if sketch_top >= 0:
 			var face_center2: Vector3 = part_page._baked_faces[sketch_top].get("centroid", Vector3.ZERO)
-			part_page._on_preview_clicked(part_page._preview.project(face_center2))
+			sketch_ws.simulate_click(part_page._preview.project(face_center2))
 			await process_frame
-			part_page._set_push_depth(-0.15, true)
-			part_page._commit_push()
+			sketch_ws.set_push_depth(-0.15, true)
+			sketch_ws.commit_push()
 			await process_frame
 			_check((part_page._forms() as Array).size() == 3 and str(part_page._forms()[2].get("op", "")) == "subtract" and _pack.build_part(new_part_id).validate().is_empty(), "pulling a face inward subtracts a pocket")
-	part_page._set_tool("pushpull")
+	sketch_ws.set_tool("pushpull")
 	await process_frame
 	var before_cancel: int = (part_page._forms() as Array).size()
 	sketch_top = -1
@@ -503,12 +578,12 @@ func _run() -> void:
 			break
 	if sketch_top >= 0:
 		var cancel_center: Vector3 = part_page._baked_faces[sketch_top].get("centroid", Vector3.ZERO)
-		part_page._on_preview_clicked(part_page._preview.project(cancel_center))
+		sketch_ws.simulate_click(part_page._preview.project(cancel_center))
 		await process_frame
-		part_page._set_push_depth(0.2, true)
-		part_page._cancel_active_operation()
+		sketch_ws.set_push_depth(0.2, true)
+		sketch_ws.cancel_active_operation()
 		await process_frame
-		_check(not part_page._push_active and (part_page._forms() as Array).size() == before_cancel and not part_page._push_preview_shown, "cancelling push/pull restores the model without adding a form")
+		_check(not sketch_ws.is_push_active() and (part_page._forms() as Array).size() == before_cancel and not sketch_ws.is_push_preview_shown(), "cancelling push/pull restores the model without adding a form")
 	part_page._on_delete()
 	_check(_pack.part_defs.size() == part_count, "part page deletes part")
 

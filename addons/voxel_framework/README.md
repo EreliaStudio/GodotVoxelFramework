@@ -47,8 +47,9 @@ Design analyses for upcoming generic capabilities (entities/extension points, an
 cues and rigs, visual effects/particles, fluids/water) live in
 [`docs/analysis/`](docs/analysis/README.md). The voxel vertical slice is implemented in
 0.25.0 and its example demo became a campfire in 0.25.1; free SketchUp-style part modeling
-(Crayon + Pousser/Tirer drawn profiles) landed in 0.26.0 (see `docs/VOXEL_VERTICAL_SLICE.md`
-in the repository root); the remaining analyses are proposals, not implemented features.
+(Crayon + Pousser/Tirer drawn profiles) landed in 0.26.0 and the shared modeling workspace
+(Forme + Collision + Partie) landed in 0.27.0 (see `docs/VOXEL_VERTICAL_SLICE.md` in the
+repository root); the remaining analyses are proposals, not implemented features.
 
 To use it in a game: copy this directory into your Godot project's `addons/` folder (keep the
 compiled binaries in `bin/`), then follow `docs/PROJECT_SKELETON.md` and

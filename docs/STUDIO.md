@@ -86,23 +86,29 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
 - **Matériaux**: material CRUD, atlas PNG import, tile grid columns/rows with overlay, tint,
   roughness, metallic, alpha_mode/cull_mode, emission color/energy and a live 3D preview with
   the fixed base voxel shader + editor-only environment toggle (day/neutral/dark with glow).
-- **Forme**: render shape editor (convex polygons with slots/UVs, CSG face picking,
-  extrusion/cut, holes).
-- **Collision**: separate simplified editor for geometry-only `collision_shapes/` (base cube,
-  add/subtract box, convex prism, face picking + extrude/cut, undo/reset/delete, validation,
-  3D preview, explicit **Importer depuis la forme de rendu** copy with confirmation; no link).
+- **Forme / Collision / Partie** share the same **SketchUp-style modeling workspace**
+  (`VoxelSketchWorkspace`) around the 3D preview: floating **Sélection / Crayon /
+  Pousser/Tirer** tool palette, 0.05 snap toggle, bottom status/measurement bar (signed numeric
+  depth + Valider / Annuler), ground grid / face / point / outline overlays and live candidate
+  preview. **Crayon** draws a profile on a visible face or on the y=0 ground plane (empty
+  geometry), closes on the first point / double-click and switches to **Pousser/Tirer** (click
+  or Valider commits; positive adds, negative carves); **Pousser/Tirer** also works on any
+  existing face.
+- **Forme**: render shape editor (convex polygons with slots/UVs, shared sketch workspace
+  constrained to the unit cube, slot picker for y=0 profiles, holes, base cube, clear, undo).
+- **Collision**: geometry-only editor (shared sketch workspace constrained to the unit cube,
+  base cube, box add/subtract, convex prism, holes, clear, undo/reset/delete, validation, 3D
+  preview, explicit **Importer depuis la forme de rendu** copy with confirmation; no link).
 - **Voxel**: single material picker, render shape, optional collision shape ("none —
   traversable"), per-slot tile picker + tile span + flipbook fields (start tile, frame count,
   duration ms, frame stride) with animated preview, free tag chips, optional light profile
   fields (omni/spot, color/energy/range/attenuation/offset/shadow/priority/flicker/spot
   direction/angle), orientation preview.
-- **Partie** uses a SketchUp-style tool palette inside the 3D preview (**Sélection**,
-  **Crayon**, **Pousser/Tirer**), a bottom status/measurement bar (numeric signed depth + Valider
-  / Annuler) and a 0.05 grid-snap toggle: **Crayon** draws a profile on any visible face or on
-  the y=0 ground plane when no face exists (click first point / double-click to close, auto
-  switch to **Pousser/Tirer** with live preview, click or Valider to commit); **Pousser/Tirer**
-  also pushes/pulls any existing face outward (add) or inward (carve). Quick CSG boxes/prisms,
-  form list/properties, slots, texture regeneration/export/reload remain on the right.
+- **Partie** reuses the same **VoxelSketchWorkspace** modeling UI/UX (floating Sélection /
+  Crayon / Pousser/Tirer palette, bottom status/measurement bar, snap, overlays, live preview)
+  with open part bounds instead of the unit cube. Quick CSG boxes/prisms, form list/properties,
+  slots, texture regeneration/export/reload remain on the right. (A future part collision mode
+  will reuse the same workspace.)
 - **Modèle / Animation** retain their articulation-slot assembly and timeline preview pages.
 Each game can add its own content types and pages (declarative `VoxelCreatorSchemaPage` or
 bespoke `VoxelCreatorPage`) without modifying the addon — see

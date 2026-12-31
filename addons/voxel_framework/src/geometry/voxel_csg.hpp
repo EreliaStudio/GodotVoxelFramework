@@ -56,6 +56,21 @@ namespace vx
 		const Vector3 &plane_normal,
 		float depth,
 		const std::string &slot);
+	// Free drawn profile (simple polygon, convex or concave) on a support plane.
+	// Invalid/non-coplanar/self-intersecting profiles return false / empty output.
+	[[nodiscard]] bool csg_profile_is_valid(
+		const std::vector<Vector3> &profile,
+		const Vector3 &plane_normal);
+	// Convex profiles build one prism; concave profiles are ear-clipped into
+	// convex triangle prisms and unioned. depth follows csg_make_prism sign rules.
+	[[nodiscard]] std::vector<CsgPolygon> csg_make_profile_prism(
+		const std::vector<Vector3> &profile,
+		const Vector3 &plane_normal,
+		float depth,
+		const std::string &slot);
+	[[nodiscard]] bool csg_polygons_in_unit_cube(
+		const std::vector<CsgPolygon> &polygons,
+		float tolerance = 1.0e-3f);
 	[[nodiscard]] std::vector<CsgPolygon> csg_union(
 		const std::vector<CsgPolygon> &a,
 		const std::vector<CsgPolygon> &b);
