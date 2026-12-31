@@ -29,16 +29,21 @@ fixes and refreshed editor/game screenshots.
   first voxel using the selected material (campfire instead of an empty tile-0 cube) with a
   compact layout and editor-only environment selector (day / neutral / dark); layout fixes so
   the page fits 1280×800.
-- **Docs/screenshots**: refreshed `creator-material.png`, `creator-collision.png`,
-  `creator-shape.png`, `creator-voxel.png`, `studio-content.png`; new `game-campfire.png` and
-  `game-campfire-night.png` (dimmed light showing the pooled omni light); README, MINI_MINECRAFT,
+- **Docs/screenshots**: refreshed all 20 validated Mini Minecraft screens (menus, HUD, campfire
+  day/night, room overview, physics course, TPS, pause menu, prefab editor/inventory/markers,
+  content pages Matériaux/Forme/Collision/Voxel/Partie/Modèle/Animation/Biomes/Entités;
+  `studio-content.png` alias), added the labelled contact sheet
+  `docs/screenshots/screens-overview.png` and the new
+  **[docs/MINI_MINECRAFT_SCREENS.md](docs/MINI_MINECRAFT_SCREENS.md)** guide with per-screen
+  generic-framework vs custom-example ownership tables; README, MINI_MINECRAFT,
   VOXEL_VERTICAL_SLICE, CONTENT_PACK, VOXELS_AND_MODELS and analysis docs updated from torch to
   campfire; version bumped to 0.25.1.
 - **Tests/tools**: `tests/voxel_slice_test.gd` updated for the campfire (85 checks);
   `tests/generator_test.gd` installs content on a `user://` pack copy instead of writing into
   `res://starter_pack`, and `MiniVoxelWorldGenerator`'s default pack uses
-  `load_or_create()`; capture helper gained `--preview-env`, `--look`, `--no-hud` and
-  `--dim-light`.
+  `load_or_create()`; capture helper gained `--preview-env`, `--look`, `--no-hud`,
+  `--dim-light`, `--player`, `--tps`, `--pause`, `--no-toast` and schema-page
+  `select_entry` item selection.
 
 ## [0.25.0] — 2026-12-31
 

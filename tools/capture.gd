@@ -4,6 +4,7 @@ extends SceneTree
 ##   [--page material|shape|collision_shape|voxel|part|model|animation] [--item <id>]
 ##   [--preview-env day|neutral|dark] [--frames 90]
 ##   [--camera "x,y,z" --yaw deg --pitch deg | --look "x,y,z"] [--no-hud] [--dim-light]  (in-game view)
+##   [--player "x,y,z" --yaw deg --pitch deg [--tps]] [--pause] [--no-toast]  (player HUD view / pause menu)
 ##   [--prefab [--prefab-demo] [--inventory] [--marker-dialog] --camera "x,y,z" --yaw deg --pitch deg]
 
 var _out := ""
@@ -23,6 +24,9 @@ var _preview_env := ""
 var _dim_light := false
 var _look := ""
 var _no_hud := false
+var _player := ""
+var _pause := false
+var _no_toast := false
 
 
 func _initialize() -> void:
@@ -73,6 +77,13 @@ func _initialize() -> void:
 				_look = args[i] if i < args.size() else ""
 			"--no-hud":
 				_no_hud = true
+			"--player":
+				i += 1
+				_player = args[i] if i < args.size() else ""
+			"--pause":
+				_pause = true
+			"--no-toast":
+				_no_toast = true
 		i += 1
 	call_deferred("_run")
 
@@ -107,10 +118,15 @@ func _run() -> void:
 		for _i in 8:
 			await process_frame
 		var page = creator.get_page(_page)
-		if page != null and _item != "" and page.has_method("_select"):
-			page._select(_item, true)
-			for _i in 8:
-				await process_frame
+		if page != null and _item != "":
+			if page.has_method("_select"):
+				page._select(_item, true)
+				for _i in 8:
+					await process_frame
+			elif page.has_method("select_entry"):
+				page.select_entry(_item)
+				for _i in 8:
+					await process_frame
 		if _page == "animation" and page != null and page.has_method("_on_timeline_changed"):
 			page._on_timeline_changed(0.5)
 			for _i in 4:
@@ -134,6 +150,32 @@ func _run() -> void:
 				await process_frame
 		if _prefab:
 			await _capture_prefab(main)
+		elif _tps and _player == "" and _camera == "":
+			var tps_player = main.get("player")
+			if tps_player != null:
+				tps_player.call("set_third_person", true)
+				for _i in 12:
+					await process_frame
+		elif _player != "":
+			var player_parts := _player.split(",")
+			if player_parts.size() >= 3:
+				var player = main.get("player")
+				if player != null:
+					# Freeze authoritative reconciliation so the placed player stays put.
+					var client = main.get("_net_client")
+					var state_handler := Callable(main, "_on_local_player_state_updated")
+					if client != null and client.has_signal("local_player_state_updated") and client.is_connected("local_player_state_updated", state_handler):
+						client.disconnect("local_player_state_updated", state_handler)
+					var pos := Vector3(float(player_parts[0]), float(player_parts[1]), float(player_parts[2]))
+					player.call("set_playing", false)
+					player.global_position = pos
+					player.set("yaw", deg_to_rad(_yaw))
+					player.set("pitch", deg_to_rad(_pitch))
+					player.call("apply_look")
+					if _tps:
+						player.call("set_third_person", true)
+					for _i in 12:
+						await process_frame
 		elif _camera != "":
 			var parts := _camera.split(",")
 			if parts.size() >= 3:
@@ -158,6 +200,17 @@ func _run() -> void:
 					light_manager.set("camera", capture_camera)
 				for _i in 12:
 					await process_frame
+		if _no_toast:
+			var toast = main.get("_toast_label")
+			if toast is CanvasItem:
+				(toast as CanvasItem).modulate.a = 0.0
+			main.set("_toast_time", 0.0)
+			for _i in 3:
+				await process_frame
+		if _pause and main.has_method("_open_pause"):
+			main.call("_open_pause")
+			for _i in 8:
+				await process_frame
 		if _no_hud:
 			var hud = main.get("_hud")
 			if hud != null:

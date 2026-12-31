@@ -132,9 +132,10 @@ embers) and seeds:
 `spawn_room.json` places four campfires; the example environment enables glow and the
 `VoxelLightManager` follows the player camera.
 
-Screenshots: `docs/screenshots/creator-material.png`, `creator-voxel.png`,
-`creator-shape.png`, `creator-collision.png`, `game-campfire.png` (day) and
-`game-campfire-night.png` (dimmed light showing the pooled omni light).
+Screenshots: all 20 validated screens (menus, HUD, campfire day/night, room, physics course,
+TPS, pause, prefab editor/inventory/markers, content pages), the contact-sheet overview
+`docs/screenshots/screens-overview.png`, and the per-screen generic-vs-custom ownership table
+are in **[MINI_MINECRAFT_SCREENS.md](MINI_MINECRAFT_SCREENS.md)**.
 
 ## Base pipeline used by the mini game
 

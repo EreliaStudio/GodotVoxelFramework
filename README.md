@@ -27,9 +27,15 @@ flipbooks, shaders) is documented in **[docs/VISUAL_CONTENT.md](docs/VISUAL_CONT
 when we revisit them. The same guide covers adding shapes, arms, enemies and animations, and
 where Erelia/Vaylora gameplay plugs in.
 
-**Project-skeleton main menu** — Solo (hidden local dedicated server + ENet client), player-hosted / join multiplayer, and data-only save slots:
+**Project-skeleton main menu** — Solo (hidden local dedicated server + ENet client), player-hosted / join multiplayer, and data-only save slots. All 20 validated screens plus the generic-framework vs custom-example ownership table are in **[docs/MINI_MINECRAFT_SCREENS.md](docs/MINI_MINECRAFT_SCREENS.md)**:
 
 ![Project-skeleton main menu](docs/screenshots/main-menu.png)
+
+![All validated Mini Minecraft screens](docs/screenshots/screens-overview.png)
+
+**Pause menu** — Studio, host/join, authoritative save/load, main menu:
+
+![Pause menu](docs/screenshots/pause-menu.png)
 
 **Generic visual entity catalogue in Voxel Studio** — data-only pure visual entities (shared model + scale + animation roles), with a live 3D preview:
 
@@ -548,7 +554,7 @@ mods/mini_minecraft/              server-only mods data: prefabs/ (spawn_room wi
 starter_pack/                     bundled data-only content pack (format 2, v2.0.0)
 tools/                            starter pack generator, Sparkle shape fixtures, validate, capture
 tests/                            tests.gd, voxel_slice_test.gd, occlusion_test.gd, world_streaming_test.gd, extensibility_test.gd, shared_foundation_test.gd, visual_test.gd, generator_test.gd, multiplayer_test.gd, save_load_test.gd, walk_test.gd, studio_test.gd, fixtures/
-docs/                             ARCHITECTURE.md, VOXELS_AND_MODELS.md, VOXEL_VERTICAL_SLICE.md, MINI_MINECRAFT.md, COMMON_FOUNDATION.md, CONTENT_PACK.md, STUDIO.md, MULTIPLAYER.md, GENERATION.md, SCRIPTS.md, PROJECT_SKELETON.md, VISUAL_CONTENT.md, EXTENDING_CONTENT.md, screenshots
+docs/                             ARCHITECTURE.md, VOXELS_AND_MODELS.md, VOXEL_VERTICAL_SLICE.md, MINI_MINECRAFT.md, MINI_MINECRAFT_SCREENS.md, COMMON_FOUNDATION.md, CONTENT_PACK.md, STUDIO.md, MULTIPLAYER.md, GENERATION.md, SCRIPTS.md, PROJECT_SKELETON.md, VISUAL_CONTENT.md, EXTENDING_CONTENT.md, screenshots
 ```
 
 Start with **[docs/VOXELS_AND_MODELS.md](docs/VOXELS_AND_MODELS.md)** (base voxel/model
