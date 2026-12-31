@@ -21,7 +21,8 @@ in 0.12.0; this document proposes a complete replacement.
   visual: no collision, no hitbox, no damage.**
 - **Q2/Q40/Q40b**: **no shader presets in the addon** (the built-in preset list in §6.2 is
   superseded); effect shaders are registered by id from game code; voxels and characters use
-  the single fixed, non-modifiable base render shader shipped in the addon.
+  the two fixed, non-modifiable base render shaders shipped in the addon (one for voxels,
+  one for characters; Q40b amended during the voxel spec).
 - **Q41/Q41b**: **fire-and-forget broadcast with no server state** (no replay for late
   joiners, no tracked stop); **unreliable by default**, caller may opt into reliable. §6.3 is
   superseded.
@@ -304,8 +305,9 @@ A child rule can live on the definition or layer:
     hex dome, fresnel, slash, dissolve...) are registered by id from game code
     (`VoxelEffectKit.register_shader_preset(id, builder)`), params in packs, no shader source
     in packs;
-  - voxels and characters use only the single fixed, non-modifiable base render shader in
-    the addon;
+  - voxels and characters each use their own fixed, non-modifiable base render shader in
+    the addon (voxel shader shipped in the voxel chantier, character shader in the
+    character/entity chantier);
   - effects may later be homogenized onto the flipbook approach if possible.
 - `VoxelModelInstance` reuse for model layers/textures; shared mesh/material caches.
 

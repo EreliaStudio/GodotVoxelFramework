@@ -185,7 +185,7 @@ stay identical on both sides.
 
 - **Generic addon**: packs/hash, pass/column-pass interfaces + generic pipeline engine (column
   cache, `VoxelPrefabBuffer`, generated markers, threaded execution; no concrete generation
-  pass or Perlin/profile/rules), header-only native C++ pass interface, translucent voxels,
+  pass or Perlin/profile/rules), header-only native C++ pass interface, per-voxel materials/flipbook/tags/lights, alpha_blend materials,
   negative-Y chunks, streaming per observer, authoritative server/client transport, edit
   journal, save store, prefab runtime/editor,
   generic visual entity catalogue (`VoxelVisualKit`, `VoxelVisualEntity`, `VoxelVisualPreview`),

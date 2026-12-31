@@ -131,7 +131,7 @@ creator.get_page_specs()           # public descriptor metadata (id, title, orde
 
 - `VoxelCreator.register_page(spec)` works before or after `setup(pack)`, and before or after
   `_ready()`. Invalid/duplicate descriptors return `false`; `pages_changed` is emitted.
-- The default creator remains the five built-in pages; custom pages appear as extra tabs in
+- The default creator remains the seven built-in pages (Matériaux, Forme, Collision, Voxel, Partie, Modèle, Animation); custom pages appear as extra tabs in
   the creator header (`Forme | Voxel | Partie | Modèle | Animation | …custom`).
 - In a studio-enabled game, register pages once at startup on the studio instead:
 

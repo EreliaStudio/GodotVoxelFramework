@@ -30,13 +30,15 @@ VoxelStudio (runtime/studio) ──► VoxelCreator (content document)
 
 | Class | Role |
 | --- | --- |
-| `VoxelShape` | Convex polygon CSG shape in the unit cube: box builder, face extrusion/pockets, profile extrusion, box add/subtract, validation, shell analysis, preview mesh. Ported from the validated CSG spike. |
-| `VoxelDefinition` | Registry ID, display name, `VoxelShape`, per-slot atlas sprite index, fallback colour. |
-| `VoxelRegistry` | List of definitions + atlas texture/grid. `make_mesh_spec()` bakes each definition into eight oriented shapes (`orientation = turns | vertical_flip << 2`) with atlas UVs/colours pre-applied, splitting polygons into boundary faces and inner shells; `VoxelDefinition.translucent` splits faces into opaque/translucent surfaces (`make_material(bool translucent)`); `build_definition_mesh(definition, orientation)` produces a textured single-voxel preview; `debug_mesh_volume(volume, neighbours)` meshes a small volume + neighbours for tests/tools. |
+| `VoxelShape` | Render shape: convex polygon CSG in the unit cube with slots/UVs: box builder, face extrusion/pockets, profile extrusion, box add/subtract, validation, shell analysis, preview mesh. |
+| `VoxelMaterial` | Material asset: atlas texture + columns/rows grid + tint/roughness/metallic/alpha_mode/cull_mode/emission; `render_group_key()` groups surfaces by material render parameters. |
+| `VoxelCollisionShape` | Geometry-only collision resource (no slots/UVs): make_box, add/subtract_box, add_convex_prism, extrude_face (CSG), validation, preview mesh, geometry-only data. |
+| `VoxelDefinition` | Registry ID, display name, render `VoxelShape`, optional collision `VoxelCollisionShape`, single material id, slot configs (tile/span/flipbook), free tags, optional light profile. |
+| `VoxelRegistry` | Definitions + materials. `make_mesh_spec()` bakes each definition into eight oriented shapes (`orientation = turns | vertical_flip << 2`) with baked tile UVs and per-vertex flipbook data (`start_tile, frame_count, frame_stride, duration_seconds` in `ARRAY_CUSTOM0`), splitting polygons into boundary faces and inner shells; surfaces are grouped by material render parameters (equal params merge, different params split); `make_material_for_group(group)` / `make_fallback_material()` build `ShaderMaterial` instances from the fixed addon shader (`shaders/voxel_base.gdshader`, internal alpha-blend variant); `make_collision_spec()` compiles geometry-only collision faces; `build_definition_mesh(definition, orientation)` builds a preview; `debug_mesh_volume(volume, neighbours)` returns per-surface triangle/flipbook data + stats. |
 | `VoxelModelPart` | Free geometric forms (`box` / `prism`, add/subtract, position/rotation/size) baked through CSG, articulation slots, deterministic UV-atlas unwrap, `build_mesh()`, `generate_texture(size)`. |
 | `VoxelModel` | Editable model description: array of node dictionaries `{name, part_id, parent, slot, position, rotation, scale}` with validation. |
 | `VoxelAnimation` | Reusable clip: duration, loop, tracks `{target: rotation|translation|scale, node, slot, keys}` with keyframe validation. |
-| `VoxelWorld` | 3D chunk grid (`16³` default, 8–32, negative-Y chunks supported), pure streaming/meshing/edits container with **no built-in chunk generation**; worker pool (`worker_threads`, 1–4) only for occlusion meshing/remeshing from immutable snapshots, multi-observer streaming (local target — can be disabled with `local_observer_enabled` for dedicated servers — + extra networked-player observers with radii/priority/hysteresis), external chunk source (`chunk_requested` / `export_chunk_volume` / `supply_chunk_volume`), `MeshInstance3D` + `StaticBody3D` per chunk, DDA voxel raycast, `set_voxel` / `set_voxel_oriented` / `apply_voxel_edits` with neighbour-aware synchronous remesh plus normalised `edits_applied(edits)` signal, stats and `get_chunk_info`. |
+| `VoxelWorld` | 3D chunk grid (`16³` default, 8–32, negative-Y chunks supported), pure streaming/meshing/edits container with **no built-in chunk generation**; worker pool (`worker_threads`, 1–4) only for occlusion meshing/remeshing from immutable snapshots, multi-observer streaming (local target — can be disabled with `local_observer_enabled` for dedicated servers — + extra networked-player observers with radii/priority/hysteresis), external chunk source (`chunk_requested` / `export_chunk_volume` / `supply_chunk_volume`), one multi-surface `MeshInstance3D` per chunk (one surface per non-empty material render group) + greedy `StaticBody3D` collision (`BoxShape3D` merged boxes + `ConcavePolygonShape3D` partial faces, per-chunk signature cache), DDA voxel raycast with optional callable filter + tags helpers, `set_voxel` / `set_voxel_oriented` / `apply_voxel_edits` with neighbour-aware synchronous remesh plus normalised `edits_applied(edits)` signal, stats and `get_chunk_info`. |
 | Native pass interface (`src/world/voxel_generation_pass.hpp`) | Header-only generic C++ contract: `vx::NativeGenerationPass` (chunk `apply`, optional `provides_columns`/`populate_column`), `vx::NativeGenerationColumn`, `vx::NativeGenerationContext`; no concrete implementation in the addon (games implement native passes in their own C++ modules). |
 | `VoxelGenerator` + pass interfaces (`runtime/generator/`) | Generic engine + interfaces only (no built-in generation algorithms; concrete passes live in games): ordered pass pipeline on a shared `VoxelGenerationContext` (ids/orientations, deterministic hash/noise, box/world helpers, `column()`, `height_at`, `place_prefab`, per-pass timings): bounded per-column cache (`VoxelGenerationColumn`: height, fields, biome/rule/layer ids, pass decisions computed once per (x,z)), column-pass interface (`provides_columns`/`populate_column`), callable/custom passes, `VoxelPrefabBuffer` (prefabs larger than a chunk split into per-chunk buckets; spilled/lazy buckets + bounded caches) and generated marker registry (`get_generated_markers`, `prefab_markers_generated`). `attach(world)` answers the world's external `chunk_requested` stream synchronously (or asynchronously through Godot's native `WorkerThreadPool` when `worker_threads > 1`, with mutex-protected columns/prefab buffer/markers and main-thread delivery); clients never run it. Server-only `mods/` hold prefabs/generation profiles. Demo pipeline in `examples/mini_minecraft/mini_world_generator.gd`. See [GENERATION.md](GENERATION.md). |
 | Multiplayer transport (`runtime/net/`) | **Transport only, no session modes**: `VoxelNetworkChannel` at `/root/VoxelNetworkChannel` (reliable + unreliable-ordered RPC relays), `VoxelServer` (multi-world registry by `world_id` with per-world journals/revisions/game-ready/observers, pack hash handshake, peer table, optional co-located local player, throttled chunk requests, edit intent validation + world-scoped broadcasts, player states/world, optional server-authoritative player states via `server_authoritative_players` + `set_player_state`, world switching, events, save journal export/import), `VoxelClient` (external-chunk client world, chunk requests/supply with world id, buffered edit replay, journal import on `world_changed`, active-world remote observers, own authoritative state via `local_player_state_updated`). Solo/host/join/dedicated modes, menu and process launching are example game-layer orchestration (`MiniServerLauncher`, `MiniRemotePlayerProxy`, `main.gd`). See [MULTIPLAYER.md](MULTIPLAYER.md). |
@@ -46,7 +48,10 @@ VoxelStudio (runtime/studio) ──► VoxelCreator (content document)
 
 `src/content/voxel_mesh.*` holds `Volume` (voxel IDs + per-cell orientation byte), the baked
 shape specification (`MeshSpec`: per-definition 8 `OrientedShape`s with `outer[6]` boundary
-groups and `inner` shells), sequential `MeshVertex`/`MeshArrays` buffers and hashing.
+groups and `inner` shells, render group id and alpha_blend flag, `render_group_count`),
+sequential `MeshVertex` (position/normal/uv + flipbook data) / `SurfaceArrays` /
+`MeshArrays` buffers and hashing. `src/content/voxel_collision.*` holds
+`VoxelCollisionShape` and the greedy chunk collision builder/signature.
 `src/content/voxel_occlusion.*` implements Sparkle's occlusion algorithm: exact 2D polygon
 subtraction with orientations between source boundary polygons and opposite-facing blocker
 boundary polygons, a full-face coverage test and a thread-safe world-lifetime `OcclusionCache`.
@@ -58,7 +63,11 @@ lie on one of the six unit-cube planes; every other polygon is inner-shell. Boun
 culled or clipped against the adjacent cell's opposite boundary polygons in both orientations;
 inner shells are skipped only when all six neighbours fully occlude the cell; full cubes and
 full-face blockers short-circuit without clipping. Faces are emitted as non-indexed clockwise
-Godot triangles with baked UVs/colours.
+Godot triangles per material render group with baked UVs and flipbook data (no vertex colour;
+tint/emission come from the material); `alpha_blend` groups do not occlude neighbours.
+`VoxelLightManager` (`runtime/lights/voxel_light_manager.gd`) pools `OmniLight3D`/
+`SpotLight3D` from loaded chunks with budgets (defaults 32 lights / 4 shadows / 64 m culling)
+and deterministic per-cell flicker.
 
 Pass-based world generation is documented in [GENERATION.md](GENERATION.md); per-player
 streaming, the authoritative ENet transport classes, handshake, chunk/edit/player/event
@@ -90,7 +99,7 @@ Sparkle shapes.
 - **`VoxelContentPack`** (`content_pack.gd`) — owner of the data pack: reads/writes JSON + PNG,
   validates, computes canonical SHA-256 content hash, exports zip, builds C++ resource snapshots
   (`registry`, `parts`, `models`, `animations`, `custom`). Part textures are cached per ID and
-  stored in `textures/parts/<id>.png`. Built-in content types (`shape`, `voxel`, `part`, `model`,
+  stored in `textures/parts/<id>.png`. Built-in content types (`material`, `shape`, `collision_shape`, `voxel`, `part`, `model`,
   `animation`) and **game-defined custom content types** share a generic API
   (`register_content_type`, `get_content_defs`, `create_content`, `duplicate_content`,
   `delete_content`, `validate_content_type`/`validate_content_entry`, `build_content`, generic
@@ -110,7 +119,7 @@ Sparkle shapes.
 - **`VoxelPreviewStage`** (`preview_stage.gd`) — SubViewport with its own `World3D`,
   environment, sun/fill lights, orbit camera (right/middle drag, wheel zoom), click picking
   signal, AABB framing and slot marker helpers.
-- **`VoxelCreator`** + `creator/*_page.gd` — runtime UI (Slate & Cyan theme) with five built-in
+- **`VoxelCreator`** + `creator/*_page.gd` — runtime UI (Slate & Cyan theme) with seven built-in
   pages and an extensible **page registry**: games register custom pages
   (`register_page(spec)` / `unregister_page(id)`, before or after `setup`) with a script or
   factory, optional config, order and tooltip; pages appear as extra tabs next to the

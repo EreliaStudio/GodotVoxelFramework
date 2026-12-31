@@ -1,6 +1,7 @@
 # Framework analysis — representing EreliaStudio worlds
 
-These documents are **design analyses and proposals**, not implemented features. They cover
+These documents are **design analyses and proposals** (the voxel vertical slice was
+implemented in 0.25.0; the other capabilities described here are not implemented yet). They cover
 the generic capabilities the framework should eventually provide so EreliaStudio can build
 arbitrary worlds (any art direction, atmosphere, entities, effects, audio and fluids) while
 games keep their own rules, content and gameplay modules.
@@ -25,7 +26,7 @@ game layer (`examples/`, Erelia, Vaylora, future projects).
    models, ambience zones in V1.
 4. [Visual effects & particles](visual-effects.md) — data-only VFX system, layer types derived
    from four concrete reference cases, native Godot nodes, shader registration by id (no
-   shaders in addon except the fixed base render shader), simple play-at-location API,
+   shaders in addon except the fixed base render shaders), simple play-at-location API,
    studio preview, research spikes, fire-and-forget unreliable network trigger; effects are
    purely visual (no collision).
 5. [Projectiles & effect triggering](projectiles-and-effect-triggering.md) — why the four
@@ -45,9 +46,10 @@ Summary of decisions that shape the design:
 - **Q1 Scope now = voxels only first.** Only the voxel vertical slice (materials/atlas,
   flipbook tiles, two shapes, greedy collision, tags/targeting, realistic lights) is approved
   for implementation now; entities, VFX and fluids come later with their own validated specs.
-- **Q2/Q40/Q40b Shaders**: no shader presets in the addon; the addon ships exactly one fixed,
-  non-modifiable base render shader for voxels and characters. Custom effect shaders are
-  registered by id from game code; packs store no shader code.
+- **Q2/Q40/Q40b Shaders**: no shader presets in the addon; the addon ships exactly two fixed,
+  non-modifiable base render shaders — one for voxels, one for characters (Q40b amended
+  during the voxel spec; the character shader is built with the character/entity chantier).
+  Custom effect shaders are registered by id from game code; packs store no shader code.
 - **Q8/Q9/Q9b/Q11/Q11b/Q12 Voxel rendering**: per-voxel atlas, shared when wanted; mesher
   emits one mesh per atlas; one material per voxel; slots/tiles inside the atlas; flipbook
   only (no uv_scroll, no phase) declared on the voxel slot (start tile, frame count,
@@ -158,7 +160,7 @@ Summary of decisions that shape the design:
 
 Per Q1 and Q49, **one approved chantier at a time**:
 
-1. **Voxel chantier (approved scope now, awaiting validated short spec)**: per-voxel
+1. **Voxel chantier — implemented in 0.25.0** (spec: `docs/VOXEL_VERTICAL_SLICE.md`): per-voxel
    atlases/material, slots + flipbook tiles, one mesh per atlas, fixed base render shader,
    two separate shape editors (render + geometry-only collision), copy import render→
    collision, greedy collision meshing, emission + pooled realistic lights, tags + callable
@@ -176,14 +178,29 @@ Per Q1 and Q49, **one approved chantier at a time**:
 7. **Later docs-only**: world/environment descriptors, layered packs HTTP distribution, server
    mods, gameplay data layer.
 
-## Remaining open spec points (within decided directions)
+## Resolved voxel spec points (implemented in 0.25.0)
 
-- Shared atlas with different render params: define whether materials sharing an atlas must
-  share shading params or how render groups are keyed.
-- Flipbook vertex data layout (frame count/stride/timing) and template cache in C++.
-- Light budget priority/shadow update policy details.
-- Exact greedy collision representation per collider type after benchmarks.
-- Collision shape editor kernel subset (CSG + box/convex helpers) V1.
-- Studio UX details (collision import copy, tile/animation picker).
+- Shared atlas: surfaces are keyed by material render parameters (atlas + grid + params);
+  equal params merge, different params split while the texture is shared.
+- Flipbook layout: per-vertex `ARRAY_CUSTOM0 = (start_tile, frame_count, frame_stride,
+  duration_seconds)`; fixed shader UV substitution; `tile_span` maps multi-tile slots; templates
+  keyed per voxel shape/orientation/material group/slot config.
+- Lights: `VoxelLightManager` defaults 32 active / 4 shadowed / 64 m culling, priority sort,
+  deterministic cell-hash flicker.
+- Greedy collision: `BoxShape3D` for merged full cubes by `(geometry hash, orientation)` +
+  `ConcavePolygonShape3D` with skipped internal full faces and coplanar unit faces greedily
+  merged; per-chunk geometry signature cache.
+- Collision editor V1: base cube, add/subtract box, convex prism, face extrude/cut, explicit
+  copy-import from render shape, undo/reset/delete, 3D preview, validation.
+- Studio: Matériaux page, separate Collision page, Voxel page with material/slots/flipbook/
+  tags/light, prefab icons from material atlas.
+- Torch example seeded by `examples/mini_minecraft/` (`MiniVoxelTorch`), four torches in
+  `spawn_room`, glow environment + `VoxelLightManager`.
+- Raycast filter callable: `filter.call(cell, voxel_id, tags) -> bool`.
+
+## Remaining open spec points (future chantiers)
+
 - Pack sync on connection details (delta/full, hashing, progress UI) when its spec is written.
-- VFX layer list derived from the 4 reference cases during spikes.
+- Character base shader and model material migration (second fixed base shader, Q40b amended).
+- Entities, animation/audio, VFX layer list derived from the 4 reference cases during spikes.
+- Fluids profiles/simulation when their chantier is approved.

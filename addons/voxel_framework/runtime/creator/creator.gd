@@ -1,7 +1,7 @@
 class_name VoxelCreator
 extends Control
-## Full-screen in-game content creator. Ships five built-in pages (Shape, Voxel, Part,
-## Model, Animation) and lets each game register its own content pages (see
+## Full-screen in-game content creator. Ships seven built-in pages (Material, Shape,
+## Collision, Voxel, Part, Model, Animation) and lets each game register its own content pages (see
 ## `register_page()` and `VoxelCreatorPage`). Edits a VoxelContentPack (data only), saves
 ## it and asks the game to reload the world.
 
@@ -14,13 +14,15 @@ const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
 const ThemeBuilder = preload("res://addons/voxel_framework/runtime/theme.gd")
 const CreatorPage = preload("res://addons/voxel_framework/runtime/creator/creator_page.gd")
 const PAGE_SCRIPTS := [
-	{"id": "shape", "title": "Forme", "script": preload("res://addons/voxel_framework/runtime/creator/shape_page.gd"), "order": 0},
-	{"id": "voxel", "title": "Voxel", "script": preload("res://addons/voxel_framework/runtime/creator/voxel_page.gd"), "order": 1},
-	{"id": "part", "title": "Partie", "script": preload("res://addons/voxel_framework/runtime/creator/part_page.gd"), "order": 2},
-	{"id": "model", "title": "Modèle", "script": preload("res://addons/voxel_framework/runtime/creator/model_page.gd"), "order": 3},
-	{"id": "animation", "title": "Animation", "script": preload("res://addons/voxel_framework/runtime/creator/animation_page.gd"), "order": 4},
+	{"id": "material", "title": "Matériaux", "script": preload("res://addons/voxel_framework/runtime/creator/material_page.gd"), "order": 0},
+	{"id": "shape", "title": "Forme", "script": preload("res://addons/voxel_framework/runtime/creator/shape_page.gd"), "order": 1},
+	{"id": "collision_shape", "title": "Collision", "script": preload("res://addons/voxel_framework/runtime/creator/collision_shape_page.gd"), "order": 2},
+	{"id": "voxel", "title": "Voxel", "script": preload("res://addons/voxel_framework/runtime/creator/voxel_page.gd"), "order": 3},
+	{"id": "part", "title": "Partie", "script": preload("res://addons/voxel_framework/runtime/creator/part_page.gd"), "order": 4},
+	{"id": "model", "title": "Modèle", "script": preload("res://addons/voxel_framework/runtime/creator/model_page.gd"), "order": 5},
+	{"id": "animation", "title": "Animation", "script": preload("res://addons/voxel_framework/runtime/creator/animation_page.gd"), "order": 6},
 ]
-const BUILTIN_PAGE_IDS := ["shape", "voxel", "part", "model", "animation"]
+const BUILTIN_PAGE_IDS := ["material", "shape", "collision_shape", "voxel", "part", "model", "animation"]
 
 var pack: VoxelContentPack
 var current_page_id := ""

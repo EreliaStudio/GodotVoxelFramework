@@ -1,18 +1,24 @@
 {
-  "fallback_color": [
-    0.569999992847443,
-    0.600000023841858,
-    0.649999976158142,
-    1.0
-  ],
+  "collision": {
+    "shape": "cube_collision"
+  },
   "id": "ore",
+  "material": "starter",
   "name": "Minerai",
   "registry_id": 10.0,
-  "shape": "cube",
-  "slot_sprites": {
-    "bottom": 11.0,
-    "cut": 11.0,
-    "side": 11.0,
-    "top": 11.0
-  }
+  "render": {
+    "shape": "cube"
+  },
+  "slots": {
+    "bottom": {
+      "tile": 11.0
+    },
+    "side": {
+      "tile": 11.0
+    },
+    "top": {
+      "tile": 11.0
+    }
+  },
+  "tags": []
 }

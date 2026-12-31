@@ -53,10 +53,7 @@ namespace vx
 			{
 				vertex.normal = normal.normalized();
 			}
-			vertex.color.r = a.color.r + (b.color.r - a.color.r) * t;
-			vertex.color.g = a.color.g + (b.color.g - a.color.g) * t;
-			vertex.color.b = a.color.b + (b.color.b - a.color.b) * t;
-			vertex.color.a = a.color.a + (b.color.a - a.color.a) * t;
+			vertex.flipbook = a.flipbook;
 			return vertex;
 		}
 

@@ -1,11 +1,12 @@
 # Voxel visuals — materials, glow, torches, animated frames and render groups
 
-Status: **analysis updated with the scope questionnaire decisions — not implemented**.
-This is a clean design: **no backward compatibility is required**; existing packs, scenes and
-tests can be broken and rewritten. Scope decisions come from
-[`questions/`](questions/README.md) (Q1–Q20, Q40b).
+Status: **voxel vertical slice implemented in 0.25.0** (this document remains the design
+analysis/record; implementation spec: `docs/VOXEL_VERTICAL_SLICE.md`). This is a clean design: **no backward compatibility is required**;
+existing packs, scenes and tests can be broken and rewritten. Scope decisions come from
+[`questions/`](questions/README.md) (Q1–Q20, Q40b amended); the implementation spec is
+`docs/VOXEL_VERTICAL_SLICE.md`.
 
-## 1. Current state
+## 1. State before the 0.25.0 voxel vertical slice (historical)
 
 - `VoxelDefinition` carries: registry id, display name, `VoxelShape`, `slot_sprites`
   (`slot -> index in the pack atlas`), `fallback_color`, and a single `translucent` boolean.
@@ -46,10 +47,11 @@ animated tiles, realistic emitters or independent collision shapes.
   optional (absent = no collision mesh = traversable, no flag). Separate render shape editor
   and collision shape editor (simplified kernel, dedicated geometry-only file format, box and
   convex helpers). Import render → collision is an explicit copy, simplified manually.
-- **No shader in the addon except one fixed base render shader** (Q2/Q40/Q40b): voxels and
-  characters use a single fixed, non-modifiable render shader shipped in the addon. Effect
-  shaders are registered by id by games; no shader presets in the addon, no shader code in
-  packs.
+- **No shader in the addon except fixed base render shaders** (Q2/Q40/Q40b amended): the
+  addon ships two fixed, non-modifiable base render shaders — one for voxels, one for
+  characters. The voxel chantier ships only the voxel shader; the character shader comes
+  with the character/entity chantier. Effect shaders are registered by id by games; no
+  shader presets in the addon, no shader code in packs.
 - **Emission and dynamic light are separate** (Q13), pooled with budget/shadows (Q14).
 - **Tags are free-form** (Q18), **raycast filtering uses a callable** (Q19/Q19b).
 - **Greedy collision merging** with mixed final physics representation is accepted (Q15),
@@ -65,15 +67,17 @@ reference the same material, and several materials may share the same atlas asse
 
 A material owns:
 
-- an **atlas** (texture PNG + tile grid definition: tile size, columns/rows, optional
-  per-tile metadata) and its filter/wrap settings;
-- shading parameters: tint, roughness, metalicity, alpha mode, cull mode, shading mode,
-  **emission** (visible glow/bloom);
-- **static tiles** and **animated tile groups** (flipbook definitions) — see §3.2;
-- surface/translucency flags used by render groups.
+- an **atlas** (texture PNG + columns/rows tile grid; tiles are the grid cells, equally
+  sized) and its filter/wrap settings;
+- shading parameters: tint, roughness, metallic, alpha mode, cull mode, **emission**
+  (visible glow/bloom);
+- surface/translucency flags used by render groups (`alpha_mode`: opaque / alpha_scissor /
+  alpha_blend).
 
-No global pack atlas special case. No shader id or params on the material: the base render
-shader is fixed in the addon (Q40b).
+Per Q11/Q12, tiles and flipbook animation are **not declared on the material**: the voxel
+slot chooses its start tile, tile span and flipbook parameters (§3.2). No global pack atlas
+special case. No shader id or params on the material: the voxel base render shader is fixed
+in the addon (Q40b).
 
 Sketch:
 
@@ -302,12 +306,12 @@ translucent buckets):
 
 ### 6.2 Multiple materials sharing an atlas
 
-Because the mesher groups by atlas, materials that reference the same atlas share the same
-atlas group/surface. Whether two materials with different shading parameters can share an
-atlas is constrained by that: either they are the same material/atlas, or the implementation
-spec resolves per-material parameter conflicts (e.g. require identical render parameters for
-a shared atlas, or key groups by (atlas, render-parameter set)). This is an implementation
-spec detail; the default authoring path is one material per atlas, shared by many voxels.
+**Resolved in the implementation spec**: render surfaces are keyed by material render
+parameters (atlas + columns/rows + tint + roughness + metallic + alpha_mode + cull_mode +
+emission). Materials sharing the same atlas **and identical parameters** merge into one
+surface; materials with different parameters produce separate surfaces while the PNG texture
+is still shared/loaded once. Each voxel still references exactly one material; the default
+authoring path remains one material per atlas shared by many voxels.
 
 ### 6.3 Performance considerations
 
@@ -401,3 +405,34 @@ questionnaire answers but are **not** part of the current implementation scope.
 - **Studio ergonomics**: collision import copy workflow, tile/animation picker UX.
 - **Packs sync at connection** was approved in Q47 but concerns multiplayer/pack
   distribution, not the voxel renderer; its own spec is needed later.
+
+
+## 10. Spec-locked refinements (draft `docs/VOXEL_VERTICAL_SLICE.md`)
+
+These points were locked while drafting the short implementation spec (awaiting user
+validation):
+
+- **Render grouping by material** (§6.2 resolved above).
+- **Two fixed base shaders** (Q40b amended): one voxel shader shipped and used in this
+  chantier, one character shader deferred to the character/entity chantier.
+- **Material vs slot**: material = atlas grid + render params; voxel slot = tile(s) +
+  flipbook parameters.
+- **Flipbook data**: `frame_count` is total frames including the start tile; duration
+  accepted as `duration_ms` or seconds `duration`; optional `tile_span [w,h]`; default
+  `frame_stride = tile_span.x`; frames validated inside the grid and non-overlapping; one
+  per-vertex `ARRAY_CUSTOM0` RGBA float `(start_tile, frame_count, frame_stride,
+  duration_seconds)` read by the fixed shader.
+- **Light defaults**: `max_lights = 32`, `max_shadow_lights = 4`, `max_distance = 64.0`
+  (configurable on `VoxelLightManager`).
+- **Collision editor V1**: base cube, add/subtract box, convex prism, face extrude/cut,
+  explicit import-copy from render shape, undo/reset/delete, 3D preview, validation;
+  geometry-only collision files store final convex polygons.
+- **Collision runtime V1**: greedy `BoxShape3D` for merged full-cube cells by
+  `(collision shape id, orientation)` + greedy coplanar faces in `ConcavePolygonShape3D`
+  for partial shapes; per-chunk signature cache; `ConvexPolygonShape3D` possible later only
+  if benchmarks justify it.
+- **Raycast callable**: `raycast_voxel(from, direction, max_distance, filter = Callable())`;
+  filter called as `filter.call(cell, voxel_id, tags)` returning true to accept; false/non-
+  true skips and continues.
+- **Torch demo**: seeded by the example layer (`examples/mini_minecraft/`), not the addon;
+  material emission applies to all slots (handle included) per Q9b/Q13.

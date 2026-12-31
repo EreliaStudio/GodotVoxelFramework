@@ -1,18 +1,24 @@
 {
-  "fallback_color": [
-    0.620000004768372,
-    0.449999988079071,
-    0.270000010728836,
-    1.0
-  ],
+  "collision": {
+    "shape": "cube_collision"
+  },
   "id": "planks",
+  "material": "starter",
   "name": "Planches",
   "registry_id": 7.0,
-  "shape": "cube",
-  "slot_sprites": {
-    "bottom": 8.0,
-    "cut": 8.0,
-    "side": 8.0,
-    "top": 8.0
-  }
+  "render": {
+    "shape": "cube"
+  },
+  "slots": {
+    "bottom": {
+      "tile": 8.0
+    },
+    "side": {
+      "tile": 8.0
+    },
+    "top": {
+      "tile": 8.0
+    }
+  },
+  "tags": []
 }

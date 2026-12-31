@@ -66,7 +66,8 @@ player-hosted session; remote clients must reload the same pack.
 ## Open-files bar (top HUD)
 
 - **Content tab** — `Contenu · <pack name>` (with `●` when the pack has unsaved edits). It hosts
-  the five Voxel Creator pages: **Forme**, **Voxel**, **Partie**, **Modèle**, **Animation**, plus
+  the seven Voxel Creator pages: **Matériaux**, **Forme** (render shape), **Collision**
+  (geometry-only collision editor), **Voxel**, **Partie**, **Modèle**, **Animation**, plus
   any **custom game pages** registered with `register_content_page()`, with validation status
   and **Enregistrer**.
 - **Prefab tabs** — `Prefab · <name>` (with `●` when dirty), each with a `×` close button. Any
@@ -81,9 +82,22 @@ player-hosted session; remote clients must reload the same pack.
 
 ## Content document (pack editor)
 
-The embedded `VoxelCreator` keeps all existing pages (shapes with CSG face picking, voxels with
-atlas slots and orientation preview, free-form parts with CSG bake and generated textures,
-models assembled through articulation slots, animations with tracks and timeline preview).
+The embedded `VoxelCreator` hosts the voxel chantier pages:
+- **Matériaux**: material CRUD, atlas PNG import, tile grid columns/rows with overlay, tint,
+  roughness, metallic, alpha_mode/cull_mode, emission color/energy and a live 3D preview with
+  the fixed base voxel shader + editor-only environment toggle (day/neutral/dark with glow).
+- **Forme**: render shape editor (convex polygons with slots/UVs, CSG face picking,
+  extrusion/cut, holes).
+- **Collision**: separate simplified editor for geometry-only `collision_shapes/` (base cube,
+  add/subtract box, convex prism, face picking + extrude/cut, undo/reset/delete, validation,
+  3D preview, explicit **Importer depuis la forme de rendu** copy with confirmation; no link).
+- **Voxel**: single material picker, render shape, optional collision shape ("none —
+  traversable"), per-slot tile picker + tile span + flipbook fields (start tile, frame count,
+  duration ms, frame stride) with animated preview, free tag chips, optional light profile
+  fields (omni/spot, color/energy/range/attenuation/offset/shadow/priority/flicker/spot
+  direction/angle), orientation preview.
+- **Partie / Modèle / Animation** retain their CSG forms/textures, articulation-slot assembly
+  and timeline preview pages.
 Each game can add its own content types and pages (declarative `VoxelCreatorSchemaPage` or
 bespoke `VoxelCreatorPage`) without modifying the addon — see
 [EXTENDING_CONTENT.md](EXTENDING_CONTENT.md) and the demo `examples/mini_minecraft/mini_game_content.gd`.
@@ -102,9 +116,11 @@ own `PrefabStage` and `PrefabFlyCamera` under the studio's isolated world root:
   (22 m/s), `Alt` slow (3 m/s), mouse look; `Tab` toggles a UI cursor for panels/buttons.
 - **Blocks** — right click places, left click breaks; `R` rotates 0/90/180/270°, `T` flips
   vertically; a translucent ghost previews the oriented shape at the aimed cell; invalid
-  placement cells show a red highlight.
+  placement cells show a red highlight (voxel meshes use their material's fixed-shader
+  material).
 - **Creative inventory + shortcut bar** — `E` opens the inventory listing every pack voxel with
-  its atlas icon, name, shape and ID; the 9-slot shortcut bar (`1`–`9`, mouse wheel) receives
+  its material atlas icon (preferring slot `top`, then `side`, else the first slot), name,
+  render shape, material and ID; the 9-slot shortcut bar (`1`–`9`, mouse wheel) receives
   items by clicking them in the inventory; **Vider l'emplacement** clears a slot.
 - **Tagged ghost markers** — `M` toggles markers mode: right click creates a ghost marker on the
   aimed grid cell or block face (top face = standing surface); left click near a marker or a

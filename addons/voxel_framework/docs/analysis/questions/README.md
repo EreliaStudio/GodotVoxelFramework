@@ -3,7 +3,7 @@
 This folder contains the complete questionnaire needed to decide **what generic
 functionality to develop, in which order, and what must stay out of the framework**. The
 companion documents in [`../`](../README.md) explain the technical analyses; these files are
-the **decision record** to fill in a second step.
+the **decision record**, filled from the guided interview.
 
 ## Rules
 
@@ -49,4 +49,7 @@ Update this table as answers are recorded (or just fill the `Answer:` lines in t
 
 All 49 questions plus follow-ups are answered. Decisions are summarised in
 [`../README.md`](../README.md) and applied to the analysis documents. Only the voxel
-chantier (Q1) is approved for implementation now, pending a validated short spec (Q49).
+chantier (Q1) was specified in `docs/VOXEL_VERTICAL_SLICE.md` (Q49), validated and implemented
+in 0.25.0. Q40b was amended during spec drafting: two fixed base render shaders (voxels +
+characters); the character shader comes later. Further chantiers require their own validated
+spec.

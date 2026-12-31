@@ -130,6 +130,8 @@ namespace vx
 		result["occlusion_local_hits"] = static_cast<int64_t>(stats.occlusion_local_hits);
 		result["template_builds"] = static_cast<int64_t>(stats.template_builds);
 		result["triangles"] = static_cast<int64_t>(stats.triangles);
+		result["surfaces"] = static_cast<int64_t>(stats.surfaces);
+		result["alpha_blend_triangles"] = static_cast<int64_t>(stats.alpha_blend_triangles);
 		return result;
 	}
 
@@ -160,7 +162,8 @@ namespace vx
 			entry.orientation = orientation & 7u;
 			entry.has_inner = oriented.has_inner;
 			entry.is_full_cube = oriented.is_full_cube;
-			entry.translucent = shape.translucent;
+			entry.alpha_blend = shape.alpha_blend;
+			entry.render_group = shape.render_group;
 			entry.fully_occludes.fill(-1);
 			for (int direction = 0; direction < kDirectionCount; ++direction)
 			{
@@ -398,8 +401,6 @@ namespace vx
 			}
 		}
 
-		arrays.vertices.reserve(static_cast<std::size_t>(std::min<std::uint64_t>(st->occupied_cells, 1024)) * 24);
-		arrays.translucent_vertices.reserve(static_cast<std::size_t>(std::min<std::uint64_t>(st->occupied_cells, 256)) * 24);
 		for (int z = 0; z < dz; ++z)
 		{
 			for (int y = 0; y < y_limit; ++y)
@@ -414,7 +415,8 @@ namespace vx
 						continue;
 					}
 					CellTemplate &cell = *entry;
-					std::vector<MeshVertex> &out_vertices = cell.translucent ? arrays.translucent_vertices : arrays.vertices;
+					SurfaceArrays &target_surface = arrays.surface(cell.render_group, cell.alpha_blend);
+					std::vector<MeshVertex> &out_vertices = target_surface.vertices;
 					const Vector3 origin(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
 					// Isolated interior cells cannot be clipped by a neighbour and cannot
 					// have a closed inner shell: copy their full prebuilt surface at once.
@@ -455,9 +457,9 @@ namespace vx
 						{
 							blocker = const_cast<CellTemplate *>(_neighbour_template(neighbours, x, y, z, direction, st));
 						}
-						// Translucent neighbours (glass/water) do not hide opaque faces behind them;
-						// translucent faces themselves are still occluded/clipped normally.
-						if (blocker != nullptr && !cell.translucent && blocker->translucent)
+						// Alpha-blend neighbours do not hide opaque faces behind them; alpha-blend
+						// faces themselves are still occluded/clipped normally.
+						if (blocker != nullptr && !cell.alpha_blend && blocker->alpha_blend)
 						{
 							blocker = nullptr;
 						}
@@ -521,7 +523,14 @@ namespace vx
 				}
 			}
 		}
-		st->triangles = (arrays.vertices.size() + arrays.translucent_vertices.size()) / 3;
+		arrays.sort_surfaces();
+		// Drop empty groups so consumers only see non-empty surfaces.
+		std::erase_if(arrays.surfaces, [](const SurfaceArrays &surface_entry) {
+			return surface_entry.vertices.empty();
+		});
+		st->surfaces = static_cast<std::uint64_t>(arrays.surfaces.size());
+		st->triangles = static_cast<std::uint64_t>(arrays.total_triangle_count());
+		st->alpha_blend_triangles = static_cast<std::uint64_t>(arrays.alpha_blend_triangle_count());
 		return arrays;
 	}
 

@@ -9,6 +9,10 @@
 #include <string>
 
 #include <godot_cpp/classes/base_material3d.hpp>
+#include <godot_cpp/classes/resource_loader.hpp>
+#include <godot_cpp/classes/shader.hpp>
+#include <godot_cpp/classes/shader_material.hpp>
+#include <godot_cpp/variant/typed_array.hpp>
 #include <godot_cpp/classes/material.hpp>
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/core/class_db.hpp>
@@ -99,43 +103,118 @@ namespace vx
 			return -1;
 		}
 
-		struct BakedVertexColors
+		struct BakedSlot
 		{
-			Vector2 uv{};
-			Color color{1.0f, 1.0f, 1.0f, 1.0f};
+			int start_col = 0;
+			int start_row = 0;
+			float span_w = 1.0f;
+			float span_h = 1.0f;
+			FlipbookData flipbook{};
 		};
 
-		BakedVertexColors bake_vertex_uv(const Vector2 &local_uv, int sprite, const MeshSpec &spec, const Color &fallback)
+		int variant_to_int(const godot::Variant &value, int fallback = 0)
 		{
-			BakedVertexColors result;
-			if (spec.use_atlas)
+			switch (value.get_type())
 			{
-				const int cols = std::max(1, spec.atlas_grid.x);
-				const int rows = std::max(1, spec.atlas_grid.y);
-				const int clamped = std::max(0, sprite);
-				const int col = clamped % cols;
-				const int row = std::clamp(clamped / cols, 0, rows - 1);
-				result.uv = {
-					(static_cast<float>(col) + local_uv.x) / static_cast<float>(cols),
-					(static_cast<float>(row) + local_uv.y) / static_cast<float>(rows)};
-				result.color = Color(1, 1, 1, 1);
+			case godot::Variant::INT:
+				return static_cast<int>(static_cast<int64_t>(value));
+			case godot::Variant::FLOAT:
+				return static_cast<int>(std::llround(static_cast<double>(value)));
+			default:
+				return fallback;
 			}
-			else
+		}
+
+		Vector2i read_tile_span(const godot::Variant &value)
+		{
+			if (value.get_type() == godot::Variant::VECTOR2I)
 			{
-				result.uv = {0, 0};
-				result.color = fallback;
+				return Vector2i(value);
+			}
+			if (value.get_type() == godot::Variant::PACKED_INT32_ARRAY)
+			{
+				const godot::PackedInt32Array array = value;
+				if (array.size() >= 2)
+				{
+					return Vector2i(std::max(1, static_cast<int>(array[0])), std::max(1, static_cast<int>(array[1])));
+				}
+			}
+			if (value.get_type() == godot::Variant::ARRAY)
+			{
+				const godot::Array array = value;
+				if (array.size() >= 2)
+				{
+					return Vector2i(std::max(1, variant_to_int(array[0], 1)), std::max(1, variant_to_int(array[1], 1)));
+				}
+			}
+			return Vector2i(1, 1);
+		}
+
+		BakedSlot make_baked_slot(const godot::Dictionary &slots, const godot::String &slot_name, int columns, int rows)
+		{
+			BakedSlot result;
+			const int cols = std::max(1, columns);
+			const int rws = std::max(1, rows);
+			result.flipbook.start_tile = 0.0f;
+			result.flipbook.frame_count = 1.0f;
+			result.flipbook.frame_stride = 1.0f;
+			result.flipbook.duration = 0.0f;
+			if (!slots.has(slot_name))
+			{
+				return result;
+			}
+			const godot::Variant config_value = slots[slot_name];
+			if (config_value.get_type() != godot::Variant::DICTIONARY)
+			{
+				return result;
+			}
+			const godot::Dictionary config = config_value;
+			int tile = config.has("tile") ? variant_to_int(config["tile"], 0) : 0;
+			tile = std::max(0, tile);
+			Vector2i span(1, 1);
+			if (config.has("tile_span"))
+			{
+				span = read_tile_span(config["tile_span"]);
+			}
+			const int col = tile % cols;
+			const int row = std::max(0, std::min(rws - 1, tile / cols));
+			result.start_col = col;
+			result.start_row = row;
+			result.span_w = static_cast<float>(span.x);
+			result.span_h = static_cast<float>(span.y);
+			result.flipbook.start_tile = static_cast<float>(tile);
+			if (config.has("animation") && config["animation"].get_type() == godot::Variant::DICTIONARY)
+			{
+				const godot::Dictionary animation = config["animation"];
+				const int frame_count = std::max(1, animation.has("frame_count") ? variant_to_int(animation["frame_count"], 1) : 1);
+				const float frame_stride = static_cast<float>(std::max(1, animation.has("frame_stride") ? variant_to_int(animation["frame_stride"], span.x) : span.x));
+				float duration = 0.0f;
+				if (animation.has("duration_ms"))
+				{
+					const godot::Variant d = animation["duration_ms"];
+					duration = static_cast<float>(d) / 1000.0f;
+				}
+				else if (animation.has("duration"))
+				{
+					duration = static_cast<float>(animation["duration"]);
+				}
+				result.flipbook.frame_count = static_cast<float>(frame_count);
+				result.flipbook.frame_stride = frame_stride;
+				result.flipbook.duration = std::max(0.0f, duration);
 			}
 			return result;
 		}
 
-		OrientedShape make_cube_oriented_shape(const VoxelStyle &style, const MeshSpec &spec)
+		ShapeDefinition make_fallback_cube_shape()
 		{
-			OrientedShape shape;
-			shape.is_full_cube = true;
+			ShapeDefinition fallback;
+			fallback.id = 0;
+			fallback.alpha_blend = false;
+			OrientedShape cube;
+			cube.is_full_cube = true;
 			for (int direction = 0; direction < kDirectionCount; ++direction)
 			{
 				const DirectionInfo &info = direction_info(direction);
-				const DirectionStyle &direction_style = style.faces[static_cast<std::size_t>(direction)];
 				ShapePolygon polygon;
 				polygon.normal = info.normal;
 				polygon.boundary = direction;
@@ -145,32 +224,13 @@ namespace vx
 					MeshVertex vertex;
 					vertex.position = info.corners[static_cast<std::size_t>(corner)];
 					vertex.normal = info.normal;
-					const BakedVertexColors baked = bake_vertex_uv(
-						quad_uvs()[static_cast<std::size_t>(corner)],
-						direction_style.sprite,
-						spec,
-						direction_style.color);
-					vertex.uv = baked.uv;
-					vertex.color = baked.color;
+					vertex.uv = quad_uvs()[static_cast<std::size_t>(corner)];
+					vertex.flipbook = FlipbookData{};
 					polygon.vertices.push_back(vertex);
 				}
-				shape.outer[static_cast<std::size_t>(direction)].push_back(std::move(polygon));
-				shape.has_outer[static_cast<std::size_t>(direction)] = true;
+				cube.outer[static_cast<std::size_t>(direction)].push_back(std::move(polygon));
+				cube.has_outer[static_cast<std::size_t>(direction)] = true;
 			}
-			return shape;
-		}
-
-		ShapeDefinition make_fallback_cube_shape(const MeshSpec &spec)
-		{
-			VoxelStyle style{};
-			for (DirectionStyle &face : style.faces)
-			{
-				face.sprite = 0;
-				face.color = Color(0.78f, 0.82f, 0.9f, 1.0f);
-			}
-			ShapeDefinition fallback;
-			fallback.id = 0;
-			const OrientedShape cube = make_cube_oriented_shape(style, spec);
 			fallback.orientations.fill(cube);
 			return fallback;
 		}
@@ -965,6 +1025,110 @@ namespace vx
 		return info;
 	}
 
+
+	// ==================================================================
+	// VoxelMaterial
+	// ==================================================================
+
+	void VoxelMaterial::_bind_methods()
+	{
+		godot::ClassDB::bind_method(godot::D_METHOD("set_material_id", "id"), &VoxelMaterial::set_material_id);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_material_id"), &VoxelMaterial::get_material_id);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::STRING, "material_id"), "set_material_id", "get_material_id");
+		godot::ClassDB::bind_method(godot::D_METHOD("set_display_name", "name"), &VoxelMaterial::set_display_name);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_display_name"), &VoxelMaterial::get_display_name);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::STRING, "display_name"), "set_display_name", "get_display_name");
+		godot::ClassDB::bind_method(godot::D_METHOD("set_atlas_texture", "texture"), &VoxelMaterial::set_atlas_texture);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_atlas_texture"), &VoxelMaterial::get_atlas_texture);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::OBJECT, "atlas_texture", godot::PROPERTY_HINT_RESOURCE_TYPE, "Texture2D"), "set_atlas_texture", "get_atlas_texture");
+		godot::ClassDB::bind_method(godot::D_METHOD("set_atlas_columns", "columns"), &VoxelMaterial::set_atlas_columns);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_atlas_columns"), &VoxelMaterial::get_atlas_columns);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::INT, "atlas_columns"), "set_atlas_columns", "get_atlas_columns");
+		godot::ClassDB::bind_method(godot::D_METHOD("set_atlas_rows", "rows"), &VoxelMaterial::set_atlas_rows);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_atlas_rows"), &VoxelMaterial::get_atlas_rows);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::INT, "atlas_rows"), "set_atlas_rows", "get_atlas_rows");
+		godot::ClassDB::bind_method(godot::D_METHOD("set_tint", "tint"), &VoxelMaterial::set_tint);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_tint"), &VoxelMaterial::get_tint);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::COLOR, "tint"), "set_tint", "get_tint");
+		godot::ClassDB::bind_method(godot::D_METHOD("set_roughness", "roughness"), &VoxelMaterial::set_roughness);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_roughness"), &VoxelMaterial::get_roughness);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::FLOAT, "roughness"), "set_roughness", "get_roughness");
+		godot::ClassDB::bind_method(godot::D_METHOD("set_metallic", "metallic"), &VoxelMaterial::set_metallic);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_metallic"), &VoxelMaterial::get_metallic);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::FLOAT, "metallic"), "set_metallic", "get_metallic");
+		godot::ClassDB::bind_method(godot::D_METHOD("set_alpha_mode", "mode"), &VoxelMaterial::set_alpha_mode);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_alpha_mode"), &VoxelMaterial::get_alpha_mode);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::STRING, "alpha_mode"), "set_alpha_mode", "get_alpha_mode");
+		godot::ClassDB::bind_method(godot::D_METHOD("set_cull_mode", "mode"), &VoxelMaterial::set_cull_mode);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_cull_mode"), &VoxelMaterial::get_cull_mode);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::STRING, "cull_mode"), "set_cull_mode", "get_cull_mode");
+		godot::ClassDB::bind_method(godot::D_METHOD("set_emission_color", "color"), &VoxelMaterial::set_emission_color);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_emission_color"), &VoxelMaterial::get_emission_color);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::COLOR, "emission_color"), "set_emission_color", "get_emission_color");
+		godot::ClassDB::bind_method(godot::D_METHOD("set_emission_energy", "energy"), &VoxelMaterial::set_emission_energy);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_emission_energy"), &VoxelMaterial::get_emission_energy);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::FLOAT, "emission_energy"), "set_emission_energy", "get_emission_energy");
+		godot::ClassDB::bind_method(godot::D_METHOD("render_group_key"), &VoxelMaterial::render_group_key);
+	}
+
+	void VoxelMaterial::set_material_id(const godot::String &id) { _material_id = id; emit_changed(); }
+	godot::String VoxelMaterial::get_material_id() const { return _material_id; }
+	void VoxelMaterial::set_display_name(const godot::String &name) { _display_name = name; emit_changed(); }
+	godot::String VoxelMaterial::get_display_name() const { return _display_name; }
+	void VoxelMaterial::set_atlas_texture(const godot::Ref<godot::Texture2D> &texture) { _atlas_texture = texture; emit_changed(); }
+	godot::Ref<godot::Texture2D> VoxelMaterial::get_atlas_texture() const { return _atlas_texture; }
+	void VoxelMaterial::set_atlas_columns(int columns) { _atlas_columns = std::max(1, columns); emit_changed(); }
+	int VoxelMaterial::get_atlas_columns() const { return _atlas_columns; }
+	void VoxelMaterial::set_atlas_rows(int rows) { _atlas_rows = std::max(1, rows); emit_changed(); }
+	int VoxelMaterial::get_atlas_rows() const { return _atlas_rows; }
+	void VoxelMaterial::set_tint(const godot::Color &tint) { _tint = tint; emit_changed(); }
+	godot::Color VoxelMaterial::get_tint() const { return _tint; }
+	void VoxelMaterial::set_roughness(float roughness) { _roughness = std::clamp(roughness, 0.0f, 1.0f); emit_changed(); }
+	float VoxelMaterial::get_roughness() const { return _roughness; }
+	void VoxelMaterial::set_metallic(float metallic) { _metallic = std::clamp(metallic, 0.0f, 1.0f); emit_changed(); }
+	float VoxelMaterial::get_metallic() const { return _metallic; }
+	void VoxelMaterial::set_alpha_mode(const godot::String &mode) { _alpha_mode = mode; emit_changed(); }
+	godot::String VoxelMaterial::get_alpha_mode() const { return _alpha_mode; }
+	void VoxelMaterial::set_cull_mode(const godot::String &mode) { _cull_mode = mode; emit_changed(); }
+	godot::String VoxelMaterial::get_cull_mode() const { return _cull_mode; }
+	void VoxelMaterial::set_emission_color(const godot::Color &color) { _emission_color = color; emit_changed(); }
+	godot::Color VoxelMaterial::get_emission_color() const { return _emission_color; }
+	void VoxelMaterial::set_emission_energy(float energy) { _emission_energy = std::max(0.0f, energy); emit_changed(); }
+	float VoxelMaterial::get_emission_energy() const { return _emission_energy; }
+
+	int VoxelMaterial::get_alpha_mode_value() const noexcept
+	{
+		if (_alpha_mode == "alpha_scissor")
+		{
+			return 1;
+		}
+		if (_alpha_mode == "alpha_blend")
+		{
+			return 2;
+		}
+		return 0;
+	}
+
+	bool VoxelMaterial::is_alpha_blend() const noexcept
+	{
+		return _alpha_mode == "alpha_blend";
+	}
+
+	godot::String VoxelMaterial::render_group_key() const
+	{
+		const int64_t texture_id = _atlas_texture.is_valid() ? static_cast<int64_t>(_atlas_texture->get_instance_id()) : 0;
+		godot::String key;
+		key += "tex=" + godot::String::num_int64(texture_id);
+		key += "|grid=" + godot::String::num_int64(_atlas_columns) + "x" + godot::String::num_int64(_atlas_rows);
+		key += "|tint=" + godot::String::num(_tint.r, 5) + "," + godot::String::num(_tint.g, 5) + "," + godot::String::num(_tint.b, 5) + "," + godot::String::num(_tint.a, 5);
+		key += "|rough=" + godot::String::num(_roughness, 5);
+		key += "|metal=" + godot::String::num(_metallic, 5);
+		key += "|alpha=" + _alpha_mode;
+		key += "|cull=" + _cull_mode;
+		key += "|em=" + godot::String::num(_emission_color.r, 5) + "," + godot::String::num(_emission_color.g, 5) + "," + godot::String::num(_emission_color.b, 5) + "/" + godot::String::num(_emission_energy, 5);
+		return key;
+	}
+
 	// ==================================================================
 	// VoxelDefinition
 	// ==================================================================
@@ -974,92 +1138,45 @@ namespace vx
 		godot::ClassDB::bind_method(godot::D_METHOD("set_registry_id", "id"), &VoxelDefinition::set_registry_id);
 		godot::ClassDB::bind_method(godot::D_METHOD("get_registry_id"), &VoxelDefinition::get_registry_id);
 		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::INT, "registry_id"), "set_registry_id", "get_registry_id");
-
 		godot::ClassDB::bind_method(godot::D_METHOD("set_display_name", "name"), &VoxelDefinition::set_display_name);
 		godot::ClassDB::bind_method(godot::D_METHOD("get_display_name"), &VoxelDefinition::get_display_name);
 		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::STRING, "display_name"), "set_display_name", "get_display_name");
-
-		godot::ClassDB::bind_method(godot::D_METHOD("set_shape", "shape"), &VoxelDefinition::set_shape);
-		godot::ClassDB::bind_method(godot::D_METHOD("get_shape"), &VoxelDefinition::get_shape);
-		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::OBJECT, "shape", godot::PROPERTY_HINT_RESOURCE_TYPE, "VoxelShape"), "set_shape", "get_shape");
-
-		godot::ClassDB::bind_method(godot::D_METHOD("set_slot_sprites", "sprites"), &VoxelDefinition::set_slot_sprites);
-		godot::ClassDB::bind_method(godot::D_METHOD("get_slot_sprites"), &VoxelDefinition::get_slot_sprites);
-		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::DICTIONARY, "slot_sprites"), "set_slot_sprites", "get_slot_sprites");
-
-		godot::ClassDB::bind_method(godot::D_METHOD("set_fallback_color", "color"), &VoxelDefinition::set_fallback_color);
-		godot::ClassDB::bind_method(godot::D_METHOD("get_fallback_color"), &VoxelDefinition::get_fallback_color);
-		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::COLOR, "fallback_color"), "set_fallback_color", "get_fallback_color");
-		godot::ClassDB::bind_method(godot::D_METHOD("set_translucent", "translucent"), &VoxelDefinition::set_translucent);
-		godot::ClassDB::bind_method(godot::D_METHOD("get_translucent"), &VoxelDefinition::get_translucent);
-		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::BOOL, "translucent"), "set_translucent", "get_translucent");
+		godot::ClassDB::bind_method(godot::D_METHOD("set_render_shape", "shape"), &VoxelDefinition::set_render_shape);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_render_shape"), &VoxelDefinition::get_render_shape);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::OBJECT, "render_shape", godot::PROPERTY_HINT_RESOURCE_TYPE, "VoxelShape"), "set_render_shape", "get_render_shape");
+		godot::ClassDB::bind_method(godot::D_METHOD("set_collision_shape", "shape"), &VoxelDefinition::set_collision_shape);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_collision_shape"), &VoxelDefinition::get_collision_shape);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::OBJECT, "collision_shape", godot::PROPERTY_HINT_RESOURCE_TYPE, "VoxelCollisionShape"), "set_collision_shape", "get_collision_shape");
+		godot::ClassDB::bind_method(godot::D_METHOD("set_material_id", "material_id"), &VoxelDefinition::set_material_id);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_material_id"), &VoxelDefinition::get_material_id);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::STRING, "material_id"), "set_material_id", "get_material_id");
+		godot::ClassDB::bind_method(godot::D_METHOD("set_slots", "slots"), &VoxelDefinition::set_slots);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_slots"), &VoxelDefinition::get_slots);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::DICTIONARY, "slots"), "set_slots", "get_slots");
+		godot::ClassDB::bind_method(godot::D_METHOD("set_tags", "tags"), &VoxelDefinition::set_tags);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_tags"), &VoxelDefinition::get_tags);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::PACKED_STRING_ARRAY, "tags"), "set_tags", "get_tags");
+		godot::ClassDB::bind_method(godot::D_METHOD("set_light", "light"), &VoxelDefinition::set_light);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_light"), &VoxelDefinition::get_light);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::DICTIONARY, "light"), "set_light", "get_light");
 	}
 
-	void VoxelDefinition::set_registry_id(int id)
-	{
-		_registry_id = id;
-		emit_changed();
-	}
-
-	int VoxelDefinition::get_registry_id() const
-	{
-		return _registry_id;
-	}
-
-	void VoxelDefinition::set_display_name(const godot::String &name)
-	{
-		_display_name = name;
-		emit_changed();
-	}
-
-	godot::String VoxelDefinition::get_display_name() const
-	{
-		return _display_name;
-	}
-
-	void VoxelDefinition::set_shape(const godot::Ref<VoxelShape> &shape)
-	{
-		_shape = shape;
-		emit_changed();
-	}
-
-	godot::Ref<VoxelShape> VoxelDefinition::get_shape() const
-	{
-		return _shape;
-	}
-
-	void VoxelDefinition::set_slot_sprites(const godot::Dictionary &sprites)
-	{
-		_slot_sprites = sprites;
-		emit_changed();
-	}
-
-	godot::Dictionary VoxelDefinition::get_slot_sprites() const
-	{
-		return _slot_sprites;
-	}
-
-	void VoxelDefinition::set_fallback_color(const godot::Color &color)
-	{
-		_fallback_color = color;
-		emit_changed();
-	}
-
-	godot::Color VoxelDefinition::get_fallback_color() const
-	{
-		return _fallback_color;
-	}
-
-	void VoxelDefinition::set_translucent(bool translucent)
-	{
-		_translucent = translucent;
-		emit_changed();
-	}
-
-	bool VoxelDefinition::get_translucent() const
-	{
-		return _translucent;
-	}
+	void VoxelDefinition::set_registry_id(int id) { _registry_id = id; emit_changed(); }
+	int VoxelDefinition::get_registry_id() const { return _registry_id; }
+	void VoxelDefinition::set_display_name(const godot::String &name) { _display_name = name; emit_changed(); }
+	godot::String VoxelDefinition::get_display_name() const { return _display_name; }
+	void VoxelDefinition::set_render_shape(const godot::Ref<VoxelShape> &shape) { _render_shape = shape; emit_changed(); }
+	godot::Ref<VoxelShape> VoxelDefinition::get_render_shape() const { return _render_shape; }
+	void VoxelDefinition::set_collision_shape(const godot::Ref<VoxelCollisionShape> &shape) { _collision_shape = shape; emit_changed(); }
+	godot::Ref<VoxelCollisionShape> VoxelDefinition::get_collision_shape() const { return _collision_shape; }
+	void VoxelDefinition::set_material_id(const godot::String &material_id) { _material_id = material_id; emit_changed(); }
+	godot::String VoxelDefinition::get_material_id() const { return _material_id; }
+	void VoxelDefinition::set_slots(const godot::Dictionary &slots) { _slots = slots; emit_changed(); }
+	godot::Dictionary VoxelDefinition::get_slots() const { return _slots; }
+	void VoxelDefinition::set_tags(const godot::PackedStringArray &tags) { _tags = tags; emit_changed(); }
+	godot::PackedStringArray VoxelDefinition::get_tags() const { return _tags; }
+	void VoxelDefinition::set_light(const godot::Dictionary &light) { _light = light; emit_changed(); }
+	godot::Dictionary VoxelDefinition::get_light() const { return _light; }
 
 	// ==================================================================
 	// VoxelRegistry
@@ -1070,19 +1187,17 @@ namespace vx
 		godot::ClassDB::bind_method(godot::D_METHOD("set_definitions", "definitions"), &VoxelRegistry::set_definitions);
 		godot::ClassDB::bind_method(godot::D_METHOD("get_definitions"), &VoxelRegistry::get_definitions);
 		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::ARRAY, "definitions", godot::PROPERTY_HINT_ARRAY_TYPE, "VoxelDefinition"), "set_definitions", "get_definitions");
-
-		godot::ClassDB::bind_method(godot::D_METHOD("set_atlas_texture", "texture"), &VoxelRegistry::set_atlas_texture);
-		godot::ClassDB::bind_method(godot::D_METHOD("get_atlas_texture"), &VoxelRegistry::get_atlas_texture);
-		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::OBJECT, "atlas_texture", godot::PROPERTY_HINT_RESOURCE_TYPE, "Texture2D"), "set_atlas_texture", "get_atlas_texture");
-
-		godot::ClassDB::bind_method(godot::D_METHOD("set_atlas_grid", "grid"), &VoxelRegistry::set_atlas_grid);
-		godot::ClassDB::bind_method(godot::D_METHOD("get_atlas_grid"), &VoxelRegistry::get_atlas_grid);
-		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::VECTOR2I, "atlas_grid"), "set_atlas_grid", "get_atlas_grid");
-
+		godot::ClassDB::bind_method(godot::D_METHOD("set_materials", "materials"), &VoxelRegistry::set_materials);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_materials"), &VoxelRegistry::get_materials);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::ARRAY, "materials", godot::PROPERTY_HINT_ARRAY_TYPE, "VoxelMaterial"), "set_materials", "get_materials");
+		godot::ClassDB::bind_method(godot::D_METHOD("add_material", "material"), &VoxelRegistry::add_material);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_material", "material_id"), &VoxelRegistry::get_material);
 		godot::ClassDB::bind_method(godot::D_METHOD("add_definition", "definition"), &VoxelRegistry::add_definition);
 		godot::ClassDB::bind_method(godot::D_METHOD("get_definition", "registry_id"), &VoxelRegistry::get_definition);
 		godot::ClassDB::bind_method(godot::D_METHOD("get_definition_ids"), &VoxelRegistry::get_definition_ids);
 		godot::ClassDB::bind_method(godot::D_METHOD("validate"), &VoxelRegistry::validate);
+		godot::ClassDB::bind_method(godot::D_METHOD("make_material_for_group", "group"), &VoxelRegistry::make_material_for_group);
+		godot::ClassDB::bind_method(godot::D_METHOD("make_fallback_material"), &VoxelRegistry::make_fallback_material);
 		godot::ClassDB::bind_method(godot::D_METHOD("build_definition_mesh", "definition", "orientation"), &VoxelRegistry::build_definition_mesh, DEFVAL(0));
 		godot::ClassDB::bind_method(godot::D_METHOD("debug_mesh_volume", "volume_data", "neighbour_volumes"), &VoxelRegistry::debug_mesh_volume, DEFVAL(godot::Dictionary()));
 	}
@@ -1098,26 +1213,37 @@ namespace vx
 		return _definitions;
 	}
 
-	void VoxelRegistry::set_atlas_texture(const godot::Ref<godot::Texture2D> &texture)
+	void VoxelRegistry::set_materials(const godot::Array &materials)
 	{
-		_atlas_texture = texture;
+		_materials = materials;
 		emit_changed();
 	}
 
-	godot::Ref<godot::Texture2D> VoxelRegistry::get_atlas_texture() const
+	godot::Array VoxelRegistry::get_materials() const
 	{
-		return _atlas_texture;
+		return _materials;
 	}
 
-	void VoxelRegistry::set_atlas_grid(const godot::Vector2i &grid)
+	void VoxelRegistry::add_material(const godot::Ref<VoxelMaterial> &material)
 	{
-		_atlas_grid = grid;
-		emit_changed();
+		if (material.is_valid())
+		{
+			_materials.push_back(material);
+			emit_changed();
+		}
 	}
 
-	godot::Vector2i VoxelRegistry::get_atlas_grid() const
+	godot::Ref<VoxelMaterial> VoxelRegistry::get_material(const godot::String &material_id) const
 	{
-		return _atlas_grid;
+		for (int64_t i = 0; i < _materials.size(); ++i)
+		{
+			const godot::Ref<VoxelMaterial> material = _materials[i];
+			if (material.is_valid() && material->get_material_id() == material_id)
+			{
+				return material;
+			}
+		}
+		return {};
 	}
 
 	void VoxelRegistry::add_definition(const godot::Ref<VoxelDefinition> &definition)
@@ -1178,31 +1304,158 @@ namespace vx
 				errors.push_back("registry_id dupliqué : " + godot::String::num_int64(id) + ".");
 			}
 			seen.push_back(id);
-			const godot::Ref<VoxelShape> shape = definition->get_shape();
+			const godot::Ref<VoxelShape> shape = definition->get_render_shape();
 			if (shape.is_null())
 			{
-				errors.push_back("Le voxel " + godot::String::num_int64(id) + " n'a pas de forme.");
+				errors.push_back("Le voxel " + godot::String::num_int64(id) + " n'a pas de forme de rendu.");
 				continue;
 			}
-			const godot::Array shapeErrors = shape->validate();
-			for (int64_t k = 0; k < shapeErrors.size(); ++k)
+			const godot::Array shape_errors = shape->validate();
+			for (int64_t k = 0; k < shape_errors.size(); ++k)
 			{
-				errors.push_back("Voxel " + godot::String::num_int64(id) + " : " + godot::String(shapeErrors[k]));
+				errors.push_back("Voxel " + godot::String::num_int64(id) + " : " + godot::String(shape_errors[k]));
+			}
+			const godot::String material_id = definition->get_material_id();
+			if (material_id.is_empty() || get_material(material_id).is_null())
+			{
+				errors.push_back("Le voxel " + godot::String::num_int64(id) + " référence un matériau introuvable.");
+			}
+			const godot::Ref<VoxelCollisionShape> collision = definition->get_collision_shape();
+			if (collision.is_valid())
+			{
+				const godot::Array collision_errors = collision->validate();
+				for (int64_t k = 0; k < collision_errors.size(); ++k)
+				{
+					errors.push_back("Voxel " + godot::String::num_int64(id) + " collision : " + godot::String(collision_errors[k]));
+				}
 			}
 		}
-		if (_atlas_texture.is_valid() && (_atlas_grid.x <= 0 || _atlas_grid.y <= 0))
+		for (int64_t i = 0; i < _materials.size(); ++i)
 		{
-			errors.push_back("La grille d'atlas doit être strictement positive.");
+			const godot::Ref<VoxelMaterial> material = _materials[i];
+			if (material.is_null() || material->get_material_id().is_empty())
+			{
+				errors.push_back("Matériau invalide dans le registre.");
+			}
 		}
 		return errors;
+	}
+
+	VoxelRegistry::RenderGroups VoxelRegistry::_build_render_groups() const
+	{
+		RenderGroups groups;
+		for (int64_t i = 0; i < _materials.size(); ++i)
+		{
+			const godot::Ref<VoxelMaterial> material = _materials[i];
+			if (material.is_null())
+			{
+				continue;
+			}
+			const godot::String key = material->render_group_key();
+			bool found = false;
+			for (const godot::String &existing : groups.keys)
+			{
+				if (existing == key)
+				{
+					found = true;
+					break;
+				}
+			}
+			if (!found)
+			{
+				groups.keys.push_back(key);
+				groups.representatives.push_back(material);
+			}
+		}
+		return groups;
+	}
+
+	int VoxelRegistry::RenderGroups::group_for_material(const godot::String &material_id) const
+	{
+		(void)material_id;
+		return -1;
+	}
+
+	godot::Ref<godot::Shader> VoxelRegistry::_get_base_shader(bool alpha_blend) const
+	{
+		godot::Ref<godot::Shader> &slot = alpha_blend ? _shader_blend : _shader_opaque;
+		if (slot.is_valid())
+		{
+			return slot;
+		}
+		godot::Ref<godot::Shader> base = godot::ResourceLoader::get_singleton()->load("res://addons/voxel_framework/shaders/voxel_base.gdshader");
+		if (base.is_valid() && alpha_blend)
+		{
+			godot::Ref<godot::Shader> blend;
+			blend.instantiate();
+			godot::String code = base->get_code();
+			const godot::String marker = "shader_type spatial;";
+			const int marker_index = code.find(marker);
+			if (marker_index >= 0)
+			{
+				code = code.substr(0, marker_index + marker.length()) + "\n#define VOXEL_ALPHA_BLEND" + code.substr(marker_index + marker.length());
+			}
+			else
+			{
+				code = "#define VOXEL_ALPHA_BLEND\n" + code;
+			}
+			blend->set_code(code);
+			slot = blend;
+		}
+		else
+		{
+			slot = base;
+		}
+		return slot;
+	}
+
+	godot::Ref<godot::ShaderMaterial> VoxelRegistry::make_fallback_material() const
+	{
+		godot::Ref<godot::ShaderMaterial> material;
+		material.instantiate();
+		material->set_shader(_get_base_shader(false));
+		material->set_shader_parameter("albedo_texture", godot::Variant());
+		material->set_shader_parameter("atlas_columns", 1);
+		material->set_shader_parameter("atlas_rows", 1);
+		material->set_shader_parameter("tint", godot::Color(0.78f, 0.82f, 0.9f, 1.0f));
+		material->set_shader_parameter("roughness", 0.9f);
+		material->set_shader_parameter("metallic", 0.0f);
+		material->set_shader_parameter("alpha_mode", 0);
+		material->set_shader_parameter("cull_back", true);
+		material->set_shader_parameter("emission_color", godot::Color(0, 0, 0, 1));
+		material->set_shader_parameter("emission_energy", 0.0f);
+		return material;
+	}
+
+	godot::Ref<godot::ShaderMaterial> VoxelRegistry::make_material_for_group(int group) const
+	{
+		const RenderGroups groups = _build_render_groups();
+		if (group < 0 || static_cast<std::size_t>(group) >= groups.representatives.size())
+		{
+			return make_fallback_material();
+		}
+		const godot::Ref<VoxelMaterial> source = groups.representatives[static_cast<std::size_t>(group)];
+		godot::Ref<godot::ShaderMaterial> material;
+		material.instantiate();
+		material->set_shader(_get_base_shader(source->is_alpha_blend()));
+		material->set_shader_parameter("albedo_texture", source->get_atlas_texture());
+		material->set_shader_parameter("atlas_columns", source->get_atlas_columns());
+		material->set_shader_parameter("atlas_rows", source->get_atlas_rows());
+		material->set_shader_parameter("tint", source->get_tint());
+		material->set_shader_parameter("roughness", source->get_roughness());
+		material->set_shader_parameter("metallic", source->get_metallic());
+		material->set_shader_parameter("alpha_mode", source->get_alpha_mode_value());
+		material->set_shader_parameter("cull_back", source->get_cull_mode() == "back");
+		material->set_shader_parameter("emission_color", source->get_emission_color());
+		material->set_shader_parameter("emission_energy", source->get_emission_energy());
+		return material;
 	}
 
 	MeshSpec VoxelRegistry::make_mesh_spec() const
 	{
 		MeshSpec spec;
-		spec.atlas_grid = {std::max(1, _atlas_grid.x), std::max(1, _atlas_grid.y)};
-		spec.use_atlas = _atlas_texture.is_valid();
-		const Vector3 directions[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+		const RenderGroups groups = _build_render_groups();
+		spec.render_group_count = static_cast<std::int32_t>(groups.representatives.size());
 		for (int64_t i = 0; i < _definitions.size(); ++i)
 		{
 			const godot::Ref<VoxelDefinition> definition = _definitions[i];
@@ -1210,116 +1463,154 @@ namespace vx
 			{
 				continue;
 			}
-			VoxelStyle style{};
-			const godot::Color fallback = definition->get_fallback_color();
-			const godot::Dictionary sprites = definition->get_slot_sprites();
-			const godot::Ref<VoxelShape> shape = definition->get_shape();
-			for (int dir = 0; dir < 6; ++dir)
+			const godot::Ref<VoxelShape> shape = definition->get_render_shape();
+			if (shape.is_null())
 			{
-				int sprite = 0;
-				godot::String slot = "side";
-				if (shape.is_valid())
+				continue;
+			}
+			const godot::Ref<VoxelMaterial> material = get_material(definition->get_material_id());
+			std::int32_t group = spec.render_group_count;
+			int cols = 1;
+			int rows = 1;
+			bool alpha_blend = false;
+			if (material.is_valid())
+			{
+				const godot::String key = material->render_group_key();
+				for (std::size_t g = 0; g < groups.keys.size(); ++g)
 				{
-					const int count = shape->polygon_count();
-					float best_dot = 0.9f;
-					for (int polygon = 0; polygon < count; ++polygon)
+					if (groups.keys[g] == key)
 					{
-						const float dot = shape->face_normal(polygon).dot(directions[dir]);
-						if (dot > best_dot)
-						{
-							best_dot = dot;
-							slot = shape->polygon_slot(polygon);
-						}
+						group = static_cast<std::int32_t>(g);
+						break;
 					}
 				}
-				if (sprites.has(slot))
-				{
-					sprite = static_cast<int>(sprites[slot]);
-				}
-				style.faces[static_cast<std::size_t>(dir)].sprite = sprite;
-				style.faces[static_cast<std::size_t>(dir)].color = fallback;
+				cols = std::max(1, material->get_atlas_columns());
+				rows = std::max(1, material->get_atlas_rows());
+				alpha_blend = material->is_alpha_blend();
 			}
-
+			const godot::Dictionary slots = definition->get_slots();
+			const std::vector<CsgPolygon> base = shape->csg_polygons();
+			const bool full_cube = shape->is_full_cube();
 			ShapeDefinition definition_spec;
 			definition_spec.id = definition->get_registry_id();
-			definition_spec.translucent = definition->get_translucent();
-			if (shape.is_valid() && !shape->is_full_cube())
+			definition_spec.render_group = group;
+			definition_spec.alpha_blend = alpha_blend;
+			for (int orientation = 0; orientation < 8; ++orientation)
 			{
-				const std::vector<CsgPolygon> base = shape->csg_polygons();
-				for (int orientation = 0; orientation < 8; ++orientation)
+				const std::vector<CsgPolygon> oriented = orient_shape_polygons(base, orientation & 3, (orientation & 4) != 0);
+				OrientedShape oriented_shape;
+				for (const CsgPolygon &polygon : oriented)
 				{
-					const std::vector<CsgPolygon> oriented = orient_shape_polygons(base, orientation & 3, (orientation & 4) != 0);
-					OrientedShape oriented_shape;
-					for (const CsgPolygon &polygon : oriented)
+					if (polygon.vertices.size() < 3)
 					{
-						if (polygon.vertices.size() < 3)
-						{
-							continue;
-						}
-						ShapePolygon baked_polygon;
-						baked_polygon.normal = polygon.plane.normal;
-						baked_polygon.boundary = boundary_direction_of(polygon.vertices);
-						const godot::String slot(polygon.slot.c_str());
-						const int sprite = sprites.has(slot) ? static_cast<int>(sprites[slot]) : 0;
-						baked_polygon.vertices.reserve(polygon.vertices.size());
-						for (const CsgVertex &vertex : polygon.vertices)
-						{
-							MeshVertex baked_vertex;
-							baked_vertex.position = vertex.position;
-							baked_vertex.normal = polygon.plane.normal;
-							const BakedVertexColors colors = bake_vertex_uv(vertex.uv, sprite, spec, fallback);
-							baked_vertex.uv = colors.uv;
-							baked_vertex.color = colors.color;
-							baked_polygon.vertices.push_back(baked_vertex);
-						}
-						if (baked_polygon.boundary >= 0)
-						{
-							oriented_shape.has_outer[static_cast<std::size_t>(baked_polygon.boundary)] = true;
-							oriented_shape.outer[static_cast<std::size_t>(baked_polygon.boundary)].push_back(std::move(baked_polygon));
-						}
-						else
-						{
-							oriented_shape.inner.push_back(std::move(baked_polygon));
-						}
+						continue;
 					}
-					oriented_shape.has_inner = !oriented_shape.inner.empty();
-					oriented_shape.is_full_cube = false;
-					definition_spec.orientations[static_cast<std::size_t>(orientation)] = std::move(oriented_shape);
+					ShapePolygon baked_polygon;
+					baked_polygon.normal = polygon.plane.normal;
+					baked_polygon.boundary = boundary_direction_of(polygon.vertices);
+					const godot::String slot_name(polygon.slot.c_str());
+					const BakedSlot slot = make_baked_slot(slots, slot_name, cols, rows);
+					baked_polygon.vertices.reserve(polygon.vertices.size());
+					for (const CsgVertex &vertex : polygon.vertices)
+					{
+						MeshVertex baked_vertex;
+						baked_vertex.position = vertex.position;
+						baked_vertex.normal = polygon.plane.normal;
+						baked_vertex.uv = {
+							(static_cast<float>(slot.start_col) + vertex.uv.x * slot.span_w) / static_cast<float>(cols),
+							(static_cast<float>(slot.start_row) + vertex.uv.y * slot.span_h) / static_cast<float>(rows)};
+						baked_vertex.flipbook = slot.flipbook;
+						baked_polygon.vertices.push_back(baked_vertex);
+					}
+					if (baked_polygon.boundary >= 0)
+					{
+						oriented_shape.has_outer[static_cast<std::size_t>(baked_polygon.boundary)] = true;
+						oriented_shape.outer[static_cast<std::size_t>(baked_polygon.boundary)].push_back(std::move(baked_polygon));
+					}
+					else
+					{
+						oriented_shape.inner.push_back(std::move(baked_polygon));
+					}
 				}
-			}
-			else
-			{
-				const OrientedShape cube = make_cube_oriented_shape(style, spec);
-				definition_spec.orientations.fill(cube);
+				oriented_shape.has_inner = !oriented_shape.inner.empty();
+				oriented_shape.is_full_cube = full_cube;
+				definition_spec.orientations[static_cast<std::size_t>(orientation)] = std::move(oriented_shape);
 			}
 			spec.shapes.push_back(std::move(definition_spec));
 		}
-		spec.finalize(make_fallback_cube_shape(spec));
+		spec.finalize(make_fallback_cube_shape(), spec.render_group_count);
 		return spec;
 	}
 
-	godot::Ref<godot::StandardMaterial3D> VoxelRegistry::make_material(bool translucent) const
+	CollisionSpec VoxelRegistry::make_collision_spec() const
 	{
-		godot::Ref<godot::StandardMaterial3D> material;
-		material.instantiate();
-		material->set_roughness(0.95f);
-		material->set_metallic(0.0f);
-		if (_atlas_texture.is_valid())
+		CollisionSpec spec;
+		std::unordered_map<std::uint64_t, int32_t> by_hash;
+		for (int64_t i = 0; i < _definitions.size(); ++i)
 		{
-			material->set_texture(godot::BaseMaterial3D::TEXTURE_ALBEDO, _atlas_texture);
-			material->set_texture_filter(godot::BaseMaterial3D::TEXTURE_FILTER_NEAREST);
-			material->set_flag(godot::BaseMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR, false);
+			const godot::Ref<VoxelDefinition> definition = _definitions[i];
+			if (definition.is_null())
+			{
+				continue;
+			}
+			const godot::Ref<VoxelCollisionShape> collision = definition->get_collision_shape();
+			if (collision.is_null())
+			{
+				continue;
+			}
+			const std::vector<CsgPolygon> polygons = collision->csg_polygons();
+			if (polygons.empty())
+			{
+				continue;
+			}
+			const std::uint64_t hash = collision_geometry_hash(polygons);
+			int32_t shape_index = -1;
+			const auto found = by_hash.find(hash);
+			if (found != by_hash.end())
+			{
+				shape_index = found->second;
+			}
+			else
+			{
+				CollisionShapeSpec shape;
+				shape.key_hash = hash;
+				shape.full_cube = csg_is_full_unit_cube(polygons);
+				for (int orientation = 0; orientation < 8; ++orientation)
+				{
+					const std::vector<CsgPolygon> oriented = orient_collision_polygons(polygons, orientation & 3, (orientation & 4) != 0);
+					for (const CsgPolygon &polygon : oriented)
+					{
+						std::vector<Vector3> positions;
+						positions.reserve(polygon.vertices.size());
+						for (const CsgVertex &vertex : polygon.vertices)
+						{
+							positions.push_back(vertex.position);
+						}
+						if (positions.size() >= 3)
+						{
+							shape.faces[static_cast<std::size_t>(orientation)].push_back(std::move(positions));
+						}
+					}
+				}
+				shape_index = static_cast<int32_t>(spec.shapes.size());
+				spec.shapes.push_back(std::move(shape));
+				by_hash.emplace(hash, shape_index);
+			}
+			spec.voxel_shape[definition->get_registry_id()] = shape_index;
 		}
-		else
+		std::uint64_t version = 1469598103934665603ull;
+		for (const CollisionShapeSpec &shape : spec.shapes)
 		{
-			material->set_flag(godot::BaseMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR, true);
+			version ^= shape.key_hash;
+			version *= 1099511628211ull;
 		}
-		if (translucent)
+		for (const auto &[voxel_id, shape_index] : spec.voxel_shape)
 		{
-			material->set_transparency(godot::BaseMaterial3D::TRANSPARENCY_ALPHA);
-			material->set_cull_mode(godot::BaseMaterial3D::CULL_DISABLED);
+			version ^= static_cast<std::uint64_t>(static_cast<std::uint32_t>(voxel_id)) << 32 | static_cast<std::uint32_t>(shape_index);
+			version *= 1099511628211ull;
 		}
-		return material;
+		spec.version_hash = version == 0 ? 1u : version;
+		return spec;
 	}
 
 	godot::Dictionary VoxelRegistry::debug_mesh_volume(const godot::Dictionary &volume_data, const godot::Dictionary &neighbour_volumes) const
@@ -1355,73 +1646,43 @@ namespace vx
 		}
 		MeshStats stats;
 		const MeshArrays arrays = mesher.build(volume, neighbours, false, &stats);
-		const int64_t count = static_cast<int64_t>(arrays.vertices.size());
-		godot::PackedVector3Array vertices;
-		godot::PackedVector3Array normals;
-		godot::PackedVector2Array uvs;
-		godot::PackedColorArray colors;
-		vertices.resize(count);
-		normals.resize(count);
-		uvs.resize(count);
-		colors.resize(count);
-		for (int64_t i = 0; i < count; ++i)
+		godot::Array surfaces;
+		for (const SurfaceArrays &surface_source : arrays.surfaces)
 		{
-			const MeshVertex &vertex = arrays.vertices[static_cast<std::size_t>(i)];
-			vertices[i] = vertex.position;
-			normals[i] = vertex.normal;
-			uvs[i] = vertex.uv;
-			colors[i] = vertex.color;
+			const int64_t count = static_cast<int64_t>(surface_source.vertices.size());
+			godot::PackedVector3Array vertices;
+			godot::PackedVector3Array normals;
+			godot::PackedVector2Array uvs;
+			godot::PackedFloat32Array flipbook;
+			vertices.resize(count);
+			normals.resize(count);
+			uvs.resize(count);
+			flipbook.resize(count * 4);
+			for (int64_t i = 0; i < count; ++i)
+			{
+				const MeshVertex &vertex = surface_source.vertices[static_cast<std::size_t>(i)];
+				vertices[i] = vertex.position;
+				normals[i] = vertex.normal;
+				uvs[i] = vertex.uv;
+				flipbook[i * 4 + 0] = vertex.flipbook.start_tile;
+				flipbook[i * 4 + 1] = vertex.flipbook.frame_count;
+				flipbook[i * 4 + 2] = vertex.flipbook.frame_stride;
+				flipbook[i * 4 + 3] = vertex.flipbook.duration;
+			}
+			godot::Dictionary surface_dict;
+			surface_dict["group"] = surface_source.group;
+			surface_dict["alpha_blend"] = surface_source.alpha_blend;
+			surface_dict["triangles"] = surface_source.triangle_count();
+			surface_dict["vertices"] = vertices;
+			surface_dict["normals"] = normals;
+			surface_dict["uvs"] = uvs;
+			surface_dict["flipbook"] = flipbook;
+			surfaces.push_back(surface_dict);
 		}
-		result["vertices"] = vertices;
-		result["normals"] = normals;
-		result["uvs"] = uvs;
-		result["colors"] = colors;
-		result["triangles"] = arrays.triangle_count();
-		const int64_t tcount = static_cast<int64_t>(arrays.translucent_vertices.size());
-		godot::PackedVector3Array tvertices;
-		godot::PackedVector3Array tnormals;
-		godot::PackedVector2Array tuvs;
-		godot::PackedColorArray tcolors;
-		tvertices.resize(tcount);
-		tnormals.resize(tcount);
-		tuvs.resize(tcount);
-		tcolors.resize(tcount);
-		for (int64_t i = 0; i < tcount; ++i)
-		{
-			const MeshVertex &vertex = arrays.translucent_vertices[static_cast<std::size_t>(i)];
-			tvertices[i] = vertex.position;
-			tnormals[i] = vertex.normal;
-			tuvs[i] = vertex.uv;
-			tcolors[i] = vertex.color;
-		}
-		result["translucent_vertices"] = tvertices;
-		result["translucent_normals"] = tnormals;
-		result["translucent_uvs"] = tuvs;
-		result["translucent_colors"] = tcolors;
-		result["translucent_triangles"] = arrays.translucent_triangle_count();
+		result["surfaces"] = surfaces;
+		result["triangles"] = arrays.total_triangle_count();
 		result["stats"] = mesh_stats_to_dict(stats);
 		return result;
-	}
-
-	godot::Ref<godot::ConcavePolygonShape3D> collision_from_arrays(const MeshArrays &arrays)
-	{
-		godot::Ref<godot::ConcavePolygonShape3D> shape;
-		shape.instantiate();
-		godot::PackedVector3Array faces;
-		const int64_t opaque_count = static_cast<int64_t>(arrays.vertices.size());
-		const int64_t translucent_count = static_cast<int64_t>(arrays.translucent_vertices.size());
-		const int64_t count = opaque_count + translucent_count;
-		faces.resize(count);
-		for (int64_t i = 0; i < opaque_count; ++i)
-		{
-			faces[i] = arrays.vertices[static_cast<std::size_t>(i)].position;
-		}
-		for (int64_t i = 0; i < translucent_count; ++i)
-		{
-			faces[opaque_count + i] = arrays.translucent_vertices[static_cast<std::size_t>(i)].position;
-		}
-		shape->set_faces(faces);
-		return shape;
 	}
 
 	godot::Ref<godot::ArrayMesh> VoxelRegistry::build_definition_mesh(const godot::Ref<VoxelDefinition> &definition, int orientation) const
@@ -1437,57 +1698,72 @@ namespace vx
 		godot::Array defs;
 		defs.push_back(definition);
 		single->set_definitions(defs);
-		single->set_atlas_texture(_atlas_texture);
-		single->set_atlas_grid(_atlas_grid);
-		const MeshSpec spec = single->make_mesh_spec();
-		const godot::Ref<godot::StandardMaterial3D> material = single->make_material(definition.is_valid() && definition->get_translucent());
+		single->set_materials(_materials.duplicate());
+		auto spec = std::make_shared<MeshSpec>(single->make_mesh_spec());
 		Volume volume;
 		volume.allocate(Vector3i(1, 1, 1));
 		volume.set_oriented(0, 0, 0, definition->get_registry_id(), static_cast<std::uint8_t>(orientation & 7));
-		const MeshArrays arrays = build_volume_mesh(volume, spec, false);
-		if (arrays.vertices.empty())
+		Mesher mesher(spec);
+		const MeshArrays arrays = mesher.build(volume, {}, false);
+		if (arrays.empty())
 		{
 			return empty;
 		}
-		return mesh_from_arrays(arrays, material);
+		std::vector<godot::Ref<godot::Material>> group_materials;
+		group_materials.reserve(static_cast<std::size_t>(spec->render_group_count));
+		for (std::int32_t g = 0; g < spec->render_group_count; ++g)
+		{
+			group_materials.push_back(single->make_material_for_group(g));
+		}
+		return mesh_from_arrays(arrays, group_materials, single->make_fallback_material());
 	}
 
-	godot::Ref<godot::ArrayMesh> mesh_from_arrays(const MeshArrays &arrays, const godot::Ref<godot::Material> &material, bool translucent)
+	godot::Ref<godot::ArrayMesh> mesh_from_arrays(const MeshArrays &arrays, const std::vector<godot::Ref<godot::Material>> &group_materials, const godot::Ref<godot::Material> &fallback_material)
 	{
 		godot::Ref<godot::ArrayMesh> mesh;
 		mesh.instantiate();
-		const std::vector<MeshVertex> &source = translucent ? arrays.translucent_vertices : arrays.vertices;
-		if (source.empty())
+		const godot::Mesh::ArrayFormat flags = static_cast<godot::Mesh::ArrayFormat>(godot::Mesh::ARRAY_CUSTOM_RGBA_FLOAT << godot::Mesh::ARRAY_FORMAT_CUSTOM0_SHIFT);
+		for (const SurfaceArrays &surface_source : arrays.surfaces)
 		{
-			return mesh;
-		}
-		const int64_t count = static_cast<int64_t>(source.size());
-		godot::PackedVector3Array vertices;
-		godot::PackedVector3Array normals;
-		godot::PackedVector2Array uvs;
-		godot::PackedColorArray colors;
-		vertices.resize(count);
-		normals.resize(count);
-		uvs.resize(count);
-		colors.resize(count);
-		for (int64_t i = 0; i < count; ++i)
-		{
-			const MeshVertex &vertex = source[static_cast<std::size_t>(i)];
-			vertices[i] = vertex.position;
-			normals[i] = vertex.normal;
-			uvs[i] = vertex.uv;
-			colors[i] = vertex.color;
-		}
-		godot::Array surface;
-		surface.resize(godot::Mesh::ARRAY_MAX);
-		surface[godot::Mesh::ARRAY_VERTEX] = vertices;
-		surface[godot::Mesh::ARRAY_NORMAL] = normals;
-		surface[godot::Mesh::ARRAY_TEX_UV] = uvs;
-		surface[godot::Mesh::ARRAY_COLOR] = colors;
-		mesh->add_surface_from_arrays(godot::Mesh::PRIMITIVE_TRIANGLES, surface);
-		if (material.is_valid())
-		{
-			mesh->surface_set_material(0, material);
+			const int64_t count = static_cast<int64_t>(surface_source.vertices.size());
+			if (count == 0)
+			{
+				continue;
+			}
+			godot::PackedVector3Array vertices;
+			godot::PackedVector3Array normals;
+			godot::PackedVector2Array uvs;
+			godot::PackedFloat32Array flipbook;
+			vertices.resize(count);
+			normals.resize(count);
+			uvs.resize(count);
+			flipbook.resize(count * 4);
+			for (int64_t i = 0; i < count; ++i)
+			{
+				const MeshVertex &vertex = surface_source.vertices[static_cast<std::size_t>(i)];
+				vertices[i] = vertex.position;
+				normals[i] = vertex.normal;
+				uvs[i] = vertex.uv;
+				flipbook[i * 4 + 0] = vertex.flipbook.start_tile;
+				flipbook[i * 4 + 1] = vertex.flipbook.frame_count;
+				flipbook[i * 4 + 2] = vertex.flipbook.frame_stride;
+				flipbook[i * 4 + 3] = vertex.flipbook.duration;
+			}
+			godot::Array surface;
+			surface.resize(godot::Mesh::ARRAY_MAX);
+			surface[godot::Mesh::ARRAY_VERTEX] = vertices;
+			surface[godot::Mesh::ARRAY_NORMAL] = normals;
+			surface[godot::Mesh::ARRAY_TEX_UV] = uvs;
+			surface[godot::Mesh::ARRAY_CUSTOM0] = flipbook;
+			const int32_t surface_index = mesh->get_surface_count();
+			mesh->add_surface_from_arrays(godot::Mesh::PRIMITIVE_TRIANGLES, surface, godot::TypedArray<godot::Array>(), godot::Dictionary(), flags);
+			const godot::Ref<godot::Material> material = (surface_source.group >= 0 && static_cast<std::size_t>(surface_source.group) < group_materials.size() && group_materials[static_cast<std::size_t>(surface_source.group)].is_valid())
+															 ? group_materials[static_cast<std::size_t>(surface_source.group)]
+															 : fallback_material;
+			if (material.is_valid() && surface_index >= 0)
+			{
+				mesh->surface_set_material(surface_index, material);
+			}
 		}
 		return mesh;
 	}
@@ -1506,7 +1782,7 @@ namespace vx
 	MeshSpec make_default_mesh_spec()
 	{
 		MeshSpec spec;
-		spec.finalize(make_fallback_cube_shape(spec));
+		spec.finalize(make_fallback_cube_shape(), 0);
 		return spec;
 	}
 }

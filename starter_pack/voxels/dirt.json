@@ -1,18 +1,24 @@
 {
-  "fallback_color": [
-    0.469999998807907,
-    0.340000003576279,
-    0.239999994635582,
-    1.0
-  ],
+  "collision": {
+    "shape": "cube_collision"
+  },
   "id": "dirt",
+  "material": "starter",
   "name": "Terre",
   "registry_id": 2.0,
-  "shape": "cube",
-  "slot_sprites": {
-    "bottom": 1.0,
-    "cut": 1.0,
-    "side": 1.0,
-    "top": 1.0
-  }
+  "render": {
+    "shape": "cube"
+  },
+  "slots": {
+    "bottom": {
+      "tile": 1.0
+    },
+    "side": {
+      "tile": 1.0
+    },
+    "top": {
+      "tile": 1.0
+    }
+  },
+  "tags": []
 }

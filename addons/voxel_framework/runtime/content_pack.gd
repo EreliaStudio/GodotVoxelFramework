@@ -3,13 +3,15 @@ extends RefCounted
 ## Data-only content pack: JSON definitions + PNG textures in a directory, zippable.
 ## A pack holds shapes, voxels, model parts, models and animations. It never holds code.
 
-const FORMAT_VERSION := 1
+const FORMAT_VERSION := 2
 const DEFAULT_DIR := "user://pack"
 const STARTER_DIR := "res://starter_pack"
 ## Built-in content types exposed through the same generic content API as game-defined
 ## types, so custom pages (and games) can treat every content type uniformly.
 const BUILTIN_CONTENT_TYPES := {
+	"material": {"id": "material", "folder": "materials", "label": "Matériau", "plural": "Matériaux"},
 	"shape": {"id": "shape", "folder": "shapes", "label": "Forme", "plural": "Formes"},
+	"collision_shape": {"id": "collision_shape", "folder": "collision_shapes", "label": "Collision", "plural": "Collisions"},
 	"voxel": {"id": "voxel", "folder": "voxels", "label": "Voxel", "plural": "Voxels"},
 	"part": {"id": "part", "folder": "parts", "label": "Partie", "plural": "Parties"},
 	"model": {"id": "model", "folder": "models", "label": "Modèle", "plural": "Modèles"},
@@ -18,7 +20,9 @@ const BUILTIN_CONTENT_TYPES := {
 
 var pack_dir := DEFAULT_DIR
 var manifest: Dictionary = {}
+var material_defs: Dictionary = {}
 var shape_defs: Dictionary = {}
+var collision_shape_defs: Dictionary = {}
 var voxel_defs: Dictionary = {}
 var part_defs: Dictionary = {}
 var model_defs: Dictionary = {}
@@ -27,11 +31,8 @@ var anim_defs: Dictionary = {}
 var custom_defs: Dictionary = {}
 var _content_types: Dictionary = {}
 
-var atlas_image: Image
-var atlas_texture: ImageTexture
-var atlas_grid := Vector2i(4, 4)
-var _atlas_dirty := false
-
+var _material_images: Dictionary = {}
+var _material_textures: Dictionary = {}
 var _part_images: Dictionary = {}
 var _part_textures: Dictionary = {}
 var _snapshot: Dictionary = {}
@@ -104,35 +105,26 @@ static func _copy_tree(source: String, target: String) -> void:
 
 func load_dir(dir_path: String) -> void:
 	pack_dir = dir_path
+	material_defs.clear()
 	shape_defs.clear()
+	collision_shape_defs.clear()
 	voxel_defs.clear()
 	part_defs.clear()
 	model_defs.clear()
 	anim_defs.clear()
 	for type_id in custom_defs:
 		(custom_defs[type_id] as Dictionary).clear()
+	_material_images.clear()
+	_material_textures.clear()
 	_part_images.clear()
 	_part_textures.clear()
 	_snapshot = {}
 	manifest = _read_json(pack_dir.path_join("pack.json"))
 	if manifest.is_empty():
-		manifest = {"format": FORMAT_VERSION, "id": "pack", "name": "Content Pack", "version": "1.0.0", "atlas": {"texture": "textures/atlas.png", "grid": [4, 4]}}
-	var atlas_info: Dictionary = manifest.get("atlas", {})
-	atlas_grid = Vector2i(4, 4)
-	var grid_variant = atlas_info.get("grid", [4, 4])
-	if grid_variant is Array and grid_variant.size() >= 2:
-		atlas_grid = Vector2i(int(grid_variant[0]), int(grid_variant[1]))
-	atlas_image = null
-	atlas_texture = null
-	var atlas_rel: String = str(atlas_info.get("texture", "textures/atlas.png"))
-	var atlas_path := pack_dir.path_join(atlas_rel)
-	if FileAccess.file_exists(atlas_path):
-		atlas_image = Image.load_from_file(ProjectSettings.globalize_path(atlas_path))
-		if atlas_image != null:
-			atlas_image.generate_mipmaps()
-			atlas_grid = Vector2i(maxi(1, atlas_grid.x), maxi(1, atlas_grid.y))
-			atlas_texture = ImageTexture.create_from_image(atlas_image)
+		manifest = {"format": FORMAT_VERSION, "id": "pack", "name": "Content Pack", "version": "2.0.0"}
+	_read_defs("materials", material_defs)
 	_read_defs("shapes", shape_defs)
+	_read_defs("collision_shapes", collision_shape_defs)
 	_read_defs("voxels", voxel_defs)
 	_read_defs("parts", part_defs)
 	_read_defs("models", model_defs)
@@ -159,19 +151,17 @@ func _read_defs(folder: String, target: Dictionary) -> void:
 func save() -> void:
 	DirAccess.make_dir_recursive_absolute(pack_dir)
 	manifest["format"] = FORMAT_VERSION
-	manifest["atlas"] = {"texture": "textures/atlas.png", "grid": [atlas_grid.x, atlas_grid.y]}
+	manifest.erase("atlas")
 	_write_json(pack_dir.path_join("pack.json"), manifest)
+	_write_defs("materials", material_defs)
 	_write_defs("shapes", shape_defs)
+	_write_defs("collision_shapes", collision_shape_defs)
 	_write_defs("voxels", voxel_defs)
 	_write_defs("parts", part_defs)
 	_write_defs("models", model_defs)
 	_write_defs("animations", anim_defs)
 	for type_id in _content_types:
 		_write_defs(str(_content_types[type_id]["folder"]), custom_defs[type_id])
-	if _atlas_dirty and atlas_image != null:
-		DirAccess.make_dir_recursive_absolute(pack_dir.path_join("textures"))
-		atlas_image.save_png(pack_dir.path_join("textures/atlas.png"))
-		_atlas_dirty = false
 	_snapshot = {}
 
 
@@ -354,8 +344,12 @@ func get_content_type_schema(type_id: String) -> Dictionary:
 ## Returns the live definitions dictionary for a content type (or an empty dict if unknown).
 func get_content_defs(type_id: String) -> Dictionary:
 	match type_id:
+		"material":
+			return material_defs
 		"shape":
 			return shape_defs
+		"collision_shape":
+			return collision_shape_defs
 		"voxel":
 			return voxel_defs
 		"part":
@@ -510,8 +504,12 @@ func build_content(type_id: String, id: String):
 	if not has_content(type_id, id):
 		return null
 	match type_id:
+		"material":
+			return material_resource(id)
 		"shape":
 			return shape_resource(id)
+		"collision_shape":
+			return collision_shape_resource(id)
 		"part":
 			return build_part(id)
 		"model":
@@ -673,20 +671,164 @@ func part_texture(id: String) -> Texture2D:
 	return texture
 
 
-func set_atlas_image(image: Image) -> void:
-	atlas_image = image
-	atlas_texture = ImageTexture.create_from_image(image) if image != null else null
-	_atlas_dirty = true
+# ---------------------------------------------------------------------------
+# Material textures / resources
+# ---------------------------------------------------------------------------
+
+func material_atlas_relative_path(id: String) -> String:
+	var def: Dictionary = material_defs.get(id, {})
+	var atlas: Dictionary = def.get("atlas", {})
+	return str(atlas.get("texture", "textures/materials/%s.png" % id))
+
+
+func material_texture_path(id: String) -> String:
+	return pack_dir.path_join(material_atlas_relative_path(id))
+
+
+func clear_material_texture_cache() -> void:
+	_material_images.clear()
+	_material_textures.clear()
 	invalidate()
 
 
-func import_atlas(path: String) -> bool:
-	var loaded := Image.load_from_file(path)
-	if loaded == null:
+func material_image(id: String, force_reload: bool = false) -> Image:
+	if not force_reload and _material_images.has(id):
+		return _material_images[id]
+	if not material_defs.has(id):
+		return null
+	var path := material_texture_path(id)
+	if not FileAccess.file_exists(path):
+		return null
+	var loaded := Image.load_from_file(ProjectSettings.globalize_path(path))
+	if loaded != null:
+		_material_images[id] = loaded
+		return loaded
+	return null
+
+
+func material_texture(id: String, force_reload: bool = false) -> Texture2D:
+	if not force_reload and _material_textures.has(id):
+		return _material_textures[id]
+	var image := material_image(id, force_reload)
+	if image == null:
+		return null
+	var texture := ImageTexture.create_from_image(image)
+	_material_textures[id] = texture
+	return texture
+
+
+func import_material_atlas(id: String, source_path: String, target_relative: String = "") -> bool:
+	if not material_defs.has(id):
 		return false
-	set_atlas_image(loaded)
-	save()
+	var image := Image.load_from_file(source_path)
+	if image == null:
+		image = Image.load_from_file(ProjectSettings.globalize_path(source_path))
+	if image == null:
+		return false
+	var rel := target_relative.strip_edges()
+	if rel == "":
+		rel = "textures/materials/%s.png" % id
+	if not _safe_relative_path(rel):
+		return false
+	if not write_png_file(rel, image):
+		return false
+	var def: Dictionary = material_defs[id]
+	var atlas: Dictionary = def.get("atlas", {})
+	atlas["texture"] = rel
+	def["atlas"] = atlas
+	clear_material_texture_cache()
 	return true
+
+
+func save_material_atlas_image(id: String, image: Image) -> bool:
+	if not material_defs.has(id) or image == null:
+		return false
+	var rel := material_atlas_relative_path(id)
+	if not write_png_file(rel, image):
+		return false
+	clear_material_texture_cache()
+	return true
+
+
+func material_resource(id: String) -> VoxelMaterial:
+	if not material_defs.has(id):
+		return null
+	var def: Dictionary = material_defs[id]
+	var atlas: Dictionary = def.get("atlas", {})
+	var material := VoxelMaterial.new()
+	material.set_material_id(id)
+	material.set_display_name(str(def.get("name", id)))
+	material.set_atlas_texture(material_texture(id))
+	material.set_atlas_columns(int(atlas.get("columns", 1)))
+	material.set_atlas_rows(int(atlas.get("rows", 1)))
+	material.set_tint(color_of(def.get("tint", [1, 1, 1, 1]), Color.WHITE))
+	material.set_roughness(float(def.get("roughness", 0.85)))
+	material.set_metallic(float(def.get("metallic", 0.0)))
+	material.set_alpha_mode(str(def.get("alpha_mode", "opaque")))
+	material.set_cull_mode(str(def.get("cull_mode", "back")))
+	var emission: Dictionary = def.get("emission", {})
+	material.set_emission_color(color_of(emission.get("color", [0, 0, 0, 1]), Color(0, 0, 0, 1)))
+	material.set_emission_energy(float(emission.get("energy", 0.0)))
+	return material
+
+
+# ---------------------------------------------------------------------------
+# Collision shape conversion / resources
+# ---------------------------------------------------------------------------
+
+static func collision_shape_to_dict(shape: VoxelCollisionShape) -> Dictionary:
+	var data := shape.get_collision_data()
+	var out_polygons: Array = []
+	for polygon_variant in data.get("polygons", []):
+		if not (polygon_variant is Dictionary):
+			continue
+		var polygon: Dictionary = polygon_variant
+		var positions: PackedVector3Array = polygon.get("positions", PackedVector3Array())
+		var pos_json: Array = []
+		for point in positions:
+			pos_json.append([point.x, point.y, point.z])
+		out_polygons.append({"positions": pos_json})
+	return {"polygons": out_polygons}
+
+
+static func collision_shape_from_dict(data: Dictionary) -> VoxelCollisionShape:
+	var shape := VoxelCollisionShape.new()
+	var polygons: Array = []
+	for polygon_variant in data.get("polygons", []):
+		if not (polygon_variant is Dictionary):
+			continue
+		var polygon: Dictionary = polygon_variant
+		var positions := PackedVector3Array()
+		for point in polygon.get("positions", []):
+			positions.append(v3(point))
+		if positions.size() >= 3:
+			polygons.append({"positions": positions})
+	shape.set_collision_data({"polygons": polygons})
+	return shape
+
+
+func collision_shape_resource(id: String) -> VoxelCollisionShape:
+	if not collision_shape_defs.has(id):
+		return null
+	return collision_shape_from_dict(collision_shape_defs[id].get("data", {}))
+
+
+## Returns a geometry-only copy of a render shape's polygon positions (slots/UVs stripped).
+func render_polygons_as_collision_data(render_id: String) -> Dictionary:
+	if not shape_defs.has(render_id):
+		return {"polygons": []}
+	var data: Dictionary = shape_defs[render_id].get("data", {})
+	var polygons: Array = []
+	for polygon_variant in data.get("polygons", []):
+		if not (polygon_variant is Dictionary):
+			continue
+		var polygon: Dictionary = polygon_variant
+		var positions: Array = []
+		for point in polygon.get("positions", []):
+			positions.append(point)
+		if positions.size() >= 3:
+			polygons.append({"positions": positions})
+	return {"polygons": polygons}
 
 
 # ---------------------------------------------------------------------------
@@ -800,31 +942,40 @@ func build_animation(id: String) -> VoxelAnimation:
 
 func build_registry() -> VoxelRegistry:
 	var registry: VoxelRegistry = VoxelRegistry.new()
+	var material_ids: Array = material_defs.keys()
+	material_ids.sort()
+	var materials: Array = []
+	for id in material_ids:
+		var material := material_resource(str(id))
+		if material != null:
+			materials.append(material)
+	registry.set_materials(materials)
 	var ids: Array = voxel_defs.keys()
 	ids.sort_custom(func(a, b): return int(voxel_defs[a].get("registry_id", 0)) < int(voxel_defs[b].get("registry_id", 0)))
 	var definitions: Array = []
 	for id in ids:
 		var def: Dictionary = voxel_defs[id]
-		var shape: VoxelShape = shape_resource(str(def.get("shape", "")))
+		var render_info: Dictionary = def.get("render", {}) if def.get("render", {}) is Dictionary else {}
+		var shape: VoxelShape = shape_resource(str(render_info.get("shape", "")))
 		if shape == null:
 			shape = VoxelShape.new()
 			shape.make_box(1.0)
 		var definition: VoxelDefinition = VoxelDefinition.new()
 		definition.set_registry_id(int(def.get("registry_id", 0)))
 		definition.set_display_name(str(def.get("name", id)))
-		definition.set_shape(shape)
-		definition.set_fallback_color(color_of(def.get("fallback_color", [0.7, 0.76, 0.86, 1.0])))
-		definition.set_translucent(bool(def.get("translucent", false)))
-		var sprites: Dictionary = {}
-		var raw_sprites: Dictionary = def.get("slot_sprites", {})
-		for slot in raw_sprites:
-			sprites[str(slot)] = int(raw_sprites[slot])
-		definition.set_slot_sprites(sprites)
+		definition.set_render_shape(shape)
+		var collision_info: Dictionary = def.get("collision", {}) if def.get("collision", {}) is Dictionary else {}
+		var collision_id := str(collision_info.get("shape", ""))
+		if collision_id != "":
+			definition.set_collision_shape(collision_shape_resource(collision_id))
+		definition.set_material_id(str(def.get("material", "")))
+		var raw_slots: Dictionary = def.get("slots", {}) if def.get("slots", {}) is Dictionary else {}
+		definition.set_slots(raw_slots.duplicate(true))
+		definition.set_tags(PackedStringArray(def.get("tags", [])))
+		var raw_light: Dictionary = def.get("light", {}) if def.get("light", {}) is Dictionary else {}
+		definition.set_light(raw_light.duplicate(true))
 		definitions.append(definition)
 	registry.set_definitions(definitions)
-	registry.set_atlas_grid(atlas_grid)
-	if atlas_texture != null:
-		registry.set_atlas_texture(atlas_texture)
 	return registry
 
 
@@ -864,11 +1015,17 @@ func build_snapshot(force: bool = false) -> Dictionary:
 
 func validate() -> Array:
 	var errors: Array = []
+	for id in material_defs:
+		for err in _validate_material_def(str(id)):
+			errors.append("Matériau %s : %s" % [id, err])
 	for id in shape_defs:
 		var shape := shape_resource(id)
 		if shape != null:
 			for err in shape.validate():
 				errors.append("Forme %s : %s" % [id, err])
+	for id in collision_shape_defs:
+		for err in _validate_collision_shape_def(str(id)):
+			errors.append("Collision %s : %s" % [id, err])
 	var seen_ids: Dictionary = {}
 	for id in voxel_defs:
 		var def: Dictionary = voxel_defs[id]
@@ -878,9 +1035,32 @@ func validate() -> Array:
 		if seen_ids.has(rid):
 			errors.append("Voxel %s : identifiant de registre %d déjà utilisé." % [id, rid])
 		seen_ids[rid] = true
-		var shape_id := str(def.get("shape", ""))
-		if shape_id != "" and not shape_defs.has(shape_id):
-			errors.append("Voxel %s : forme %s introuvable." % [id, shape_id])
+		var render_info: Dictionary = def.get("render", {}) if def.get("render", {}) is Dictionary else {}
+		var shape_id := str(render_info.get("shape", ""))
+		if shape_id == "":
+			errors.append("Voxel %s : render.shape est obligatoire." % id)
+		elif not shape_defs.has(shape_id):
+			errors.append("Voxel %s : forme de rendu %s introuvable." % [id, shape_id])
+		var collision_info = def.get("collision", null)
+		if collision_info != null:
+			if not (collision_info is Dictionary):
+				errors.append("Voxel %s : collision doit être un objet {shape}." % id)
+			else:
+				var collision_id := str((collision_info as Dictionary).get("shape", ""))
+				if collision_id == "" or not collision_shape_defs.has(collision_id):
+					errors.append("Voxel %s : forme de collision %s introuvable." % [id, collision_id])
+		var material_id := str(def.get("material", ""))
+		if material_id == "":
+			errors.append("Voxel %s : material est obligatoire." % id)
+		elif not material_defs.has(material_id):
+			errors.append("Voxel %s : matériau %s introuvable." % [id, material_id])
+		if shape_id != "" and shape_defs.has(shape_id) and material_id != "" and material_defs.has(material_id):
+			for err in _validate_voxel_slots(def):
+				errors.append("Voxel %s : %s" % [id, err])
+		for err in _validate_voxel_tags(def):
+			errors.append("Voxel %s : %s" % [id, err])
+		for err in _validate_voxel_light(def):
+			errors.append("Voxel %s : %s" % [id, err])
 	for id in part_defs:
 		for err in build_part(id).validate():
 			errors.append("Partie %s : %s" % [id, err])
@@ -912,6 +1092,271 @@ func validate() -> Array:
 		for id in defs:
 			for error in _validate_custom_def(type_id, id, defs[id]):
 				errors.append("%s %s : %s" % [str(schema["label"]), id, error])
+	return errors
+
+
+func _is_number(value) -> bool:
+	return typeof(value) == TYPE_INT or typeof(value) == TYPE_FLOAT
+
+
+func _as_int(value, fallback: int = -999999) -> int:
+	if typeof(value) == TYPE_INT:
+		return int(value)
+	if typeof(value) == TYPE_FLOAT:
+		var f := float(value)
+		if is_finite(f) and absf(f - roundf(f)) < 1.0e-6:
+			return int(roundi(f))
+	return fallback
+
+
+func _color_array_valid(value) -> bool:
+	if not (value is Array) or value.size() < 3 or value.size() > 4:
+		return false
+	for item in value:
+		if not _is_number(item) or float(item) < 0.0 or float(item) > 1.0:
+			return false
+	return true
+
+
+func _validate_material_def(id: String) -> Array:
+	var errors: Array = []
+	var def = material_defs.get(id, null)
+	if not (def is Dictionary):
+		return ["définition invalide."]
+	if str(def.get("id", "")) != id:
+		errors.append("l'identifiant interne ne correspond pas au nom de fichier.")
+	var atlas = def.get("atlas", null)
+	if not (atlas is Dictionary):
+		errors.append("bloc atlas manquant.")
+	else:
+		var texture_rel := str(atlas.get("texture", ""))
+		if not _safe_relative_path(texture_rel) or texture_rel == "":
+			errors.append("chemin de texture invalide.")
+		else:
+			var texture_path := pack_dir.path_join(texture_rel)
+			if not FileAccess.file_exists(texture_path):
+				errors.append("texture introuvable : %s." % texture_rel)
+			else:
+				var image := Image.load_from_file(ProjectSettings.globalize_path(texture_path))
+				if image == null:
+					errors.append("texture illisible : %s." % texture_rel)
+				else:
+					var columns := _as_int(atlas.get("columns", 0))
+					var rows := _as_int(atlas.get("rows", 0))
+					if columns <= 0 or rows <= 0:
+						errors.append("columns et rows doivent être des entiers strictement positifs.")
+					elif image.get_width() % columns != 0 or image.get_height() % rows != 0:
+						errors.append("les dimensions de la texture (%dx%d) ne sont pas divisibles par la grille %dx%d." % [image.get_width(), image.get_height(), columns, rows])
+	if def.has("tint") and not _color_array_valid(def["tint"]):
+		errors.append("tint doit être une couleur [r,g,b] ou [r,g,b,a] entre 0 et 1.")
+	if def.has("roughness") and (not _is_number(def["roughness"]) or float(def["roughness"]) < 0.0 or float(def["roughness"]) > 1.0):
+		errors.append("roughness doit être entre 0 et 1.")
+	if def.has("metallic") and (not _is_number(def["metallic"]) or float(def["metallic"]) < 0.0 or float(def["metallic"]) > 1.0):
+		errors.append("metallic doit être entre 0 et 1.")
+	if not str(def.get("alpha_mode", "opaque")) in ["opaque", "alpha_scissor", "alpha_blend"]:
+		errors.append("alpha_mode invalide (opaque, alpha_scissor ou alpha_blend).")
+	if not str(def.get("cull_mode", "back")) in ["back", "disabled"]:
+		errors.append("cull_mode invalide (back ou disabled).")
+	if def.has("emission"):
+		var emission = def["emission"]
+		if not (emission is Dictionary):
+			errors.append("emission doit être un objet {color, energy}.")
+		else:
+			if emission.has("color") and not _color_array_valid(emission["color"]):
+				errors.append("emission.color doit être une couleur entre 0 et 1.")
+			if emission.has("energy") and (not _is_number(emission["energy"]) or float(emission["energy"]) < 0.0):
+				errors.append("emission.energy doit être >= 0.")
+	return errors
+
+
+func _validate_collision_shape_def(id: String) -> Array:
+	var errors: Array = []
+	var def = collision_shape_defs.get(id, null)
+	if not (def is Dictionary):
+		return ["définition invalide."]
+	if str(def.get("id", "")) != id:
+		errors.append("l'identifiant interne ne correspond pas au nom de fichier.")
+	var data = def.get("data", null)
+	if not (data is Dictionary):
+		errors.append("bloc data manquant.")
+		return errors
+	for polygon_variant in data.get("polygons", []):
+		if polygon_variant is Dictionary:
+			if (polygon_variant as Dictionary).has("slot") or (polygon_variant as Dictionary).has("uvs"):
+				errors.append("une forme de collision ne contient ni slot ni UV.")
+				break
+	var shape := collision_shape_from_dict(data)
+	for err in shape.validate():
+		errors.append(str(err))
+	return errors
+
+
+func _validate_voxel_slots(def: Dictionary) -> Array:
+	var errors: Array = []
+	var render_info: Dictionary = def.get("render", {})
+	var shape := shape_resource(str(render_info.get("shape", "")))
+	if shape == null:
+		return errors
+	var material: Dictionary = material_defs.get(str(def.get("material", "")), {})
+	var atlas: Dictionary = material.get("atlas", {})
+	var columns := maxi(1, _as_int(atlas.get("columns", 1), 1))
+	var rows := maxi(1, _as_int(atlas.get("rows", 1), 1))
+	var slots_value = def.get("slots", null)
+	if not (slots_value is Dictionary):
+		errors.append("slots doit être un objet.")
+		return errors
+	var slots: Dictionary = slots_value
+	var shape_slots: PackedStringArray = shape.get_slots()
+	for slot_name in shape_slots:
+		if not slots.has(str(slot_name)):
+			errors.append("le slot %s de la forme n'est pas configuré." % str(slot_name))
+	for key in slots:
+		if not shape_slots.has(str(key)):
+			errors.append("le slot %s n'existe pas dans la forme de rendu." % str(key))
+	for slot_name in shape_slots:
+		if not slots.has(str(slot_name)):
+			continue
+		var cfg = slots[str(slot_name)]
+		if not (cfg is Dictionary):
+			errors.append("slot %s : configuration invalide." % str(slot_name))
+			continue
+		var tile := _as_int(cfg.get("tile", -1))
+		if tile < 0:
+			errors.append("slot %s : tile doit être un entier >= 0." % str(slot_name))
+			continue
+		var span_x := 1
+		var span_y := 1
+		if cfg.has("tile_span"):
+			var span = cfg["tile_span"]
+			if not (span is Array) or span.size() != 2:
+				errors.append("slot %s : tile_span doit être [largeur, hauteur]." % str(slot_name))
+				continue
+			span_x = _as_int(span[0])
+			span_y = _as_int(span[1])
+			if span_x < 1 or span_y < 1:
+				errors.append("slot %s : tile_span doit être >= 1." % str(slot_name))
+				continue
+		var start_col := tile % columns
+		var start_row := tile / columns
+		if start_row + span_y > rows or start_col + span_x > columns:
+			errors.append("slot %s : la tuile %d (%dx%d) dépasse de l'atlas %dx%d." % [str(slot_name), tile, span_x, span_y, columns, rows])
+			continue
+		if not cfg.has("animation"):
+			continue
+		var anim = cfg["animation"]
+		if not (anim is Dictionary):
+			errors.append("slot %s : animation doit être un objet." % str(slot_name))
+			continue
+		var frame_count := _as_int(anim.get("frame_count", 0))
+		if frame_count < 2:
+			errors.append("slot %s : animation.frame_count doit être un entier >= 2." % str(slot_name))
+			continue
+		var has_ms: bool = anim.has("duration_ms")
+		var has_sec: bool = anim.has("duration")
+		if has_ms == has_sec:
+			errors.append("slot %s : animation exige exactement duration_ms ou duration." % str(slot_name))
+			continue
+		var duration_value = anim["duration_ms"] if has_ms else anim["duration"]
+		if not _is_number(duration_value) or float(duration_value) <= 0.0:
+			errors.append("slot %s : la durée de l'animation doit être > 0." % str(slot_name))
+			continue
+		var stride := span_x
+		if anim.has("frame_stride"):
+			stride = _as_int(anim.get("frame_stride", 0))
+			if stride < 1:
+				errors.append("slot %s : frame_stride doit être un entier >= 1." % str(slot_name))
+				continue
+		var rects: Array = []
+		var frame_error := false
+		for frame in frame_count:
+			var frame_tile := tile + frame * stride
+			var col := frame_tile % columns
+			var row := frame_tile / columns
+			if row + span_y > rows or col + span_x > columns:
+				errors.append("slot %s : la frame %d (tuile %d) dépasse de l'atlas %dx%d." % [str(slot_name), frame, frame_tile, columns, rows])
+				frame_error = true
+				break
+			var rect := Rect2i(col, row, span_x, span_y)
+			for existing in rects:
+				if rect.intersects(existing):
+					errors.append("slot %s : les frames se chevauchent (tuile %d)." % [str(slot_name), frame_tile])
+					frame_error = true
+					break
+			if frame_error:
+				break
+			rects.append(rect)
+	return errors
+
+
+func _validate_voxel_tags(def: Dictionary) -> Array:
+	var errors: Array = []
+	if not def.has("tags"):
+		return errors
+	var tags = def["tags"]
+	if not (tags is Array):
+		return ["tags doit être une liste de chaînes."]
+	var seen: Dictionary = {}
+	for tag_variant in tags:
+		if not (tag_variant is String):
+			errors.append("tags : chaque tag doit être une chaîne.")
+			continue
+		var tag := (tag_variant as String).strip_edges()
+		if tag == "":
+			errors.append("tags : un tag ne peut pas être vide.")
+		elif tag != str(tag_variant):
+			errors.append("tags : le tag « %s » contient des espaces superflus." % str(tag_variant))
+		elif seen.has(tag):
+			errors.append("tags : le tag « %s » est dupliqué." % tag)
+		seen[tag] = true
+	return errors
+
+
+func _validate_voxel_light(def: Dictionary) -> Array:
+	var errors: Array = []
+	if not def.has("light"):
+		return errors
+	var light = def["light"]
+	if not (light is Dictionary):
+		return ["light doit être un objet."]
+	var kind := str(light.get("type", "omni"))
+	if not kind in ["omni", "spot"]:
+		errors.append("light.type invalide (omni ou spot).")
+	if light.has("color") and not _color_array_valid(light["color"]):
+		errors.append("light.color doit être une couleur entre 0 et 1.")
+	if light.has("energy") and (not _is_number(light["energy"]) or float(light["energy"]) < 0.0):
+		errors.append("light.energy doit être >= 0.")
+	if light.has("range") and (not _is_number(light["range"]) or float(light["range"]) <= 0.0):
+		errors.append("light.range doit être > 0.")
+	if light.has("attenuation") and (not _is_number(light["attenuation"]) or float(light["attenuation"]) < 0.0):
+		errors.append("light.attenuation doit être >= 0.")
+	if light.has("offset"):
+		var offset = light["offset"]
+		if not (offset is Array) or offset.size() != 3 or not _is_number(offset[0]) or not _is_number(offset[1]) or not _is_number(offset[2]):
+			errors.append("light.offset doit être [x, y, z].")
+	if light.has("shadow") and typeof(light["shadow"]) != TYPE_BOOL:
+		errors.append("light.shadow doit être un booléen.")
+	if light.has("priority") and _as_int(light.get("priority", 0)) <= -999999:
+		errors.append("light.priority doit être un entier.")
+	if light.has("flicker"):
+		var flicker = light["flicker"]
+		if not (flicker is Dictionary):
+			errors.append("light.flicker doit être un objet {amplitude, speed}.")
+		else:
+			if flicker.has("amplitude") and (not _is_number(flicker["amplitude"]) or float(flicker["amplitude"]) < 0.0):
+				errors.append("light.flicker.amplitude doit être >= 0.")
+			if flicker.has("speed") and (not _is_number(flicker["speed"]) or float(flicker["speed"]) < 0.0):
+				errors.append("light.flicker.speed doit être >= 0.")
+	if kind == "spot":
+		if light.has("direction"):
+			var direction = light["direction"]
+			if not (direction is Array) or direction.size() != 3 or not _is_number(direction[0]) or not _is_number(direction[1]) or not _is_number(direction[2]):
+				errors.append("light.direction doit être [x, y, z].")
+			elif Vector3(float(direction[0]), float(direction[1]), float(direction[2])).length_squared() < 1.0e-8:
+				errors.append("light.direction ne peut pas être nul.")
+		if light.has("angle") and (not _is_number(light["angle"]) or float(light["angle"]) < 1.0 or float(light["angle"]) > 180.0):
+			errors.append("light.angle doit être entre 1 et 180 degrés.")
+		if light.has("angle_attenuation") and (not _is_number(light["angle_attenuation"]) or float(light["angle_attenuation"]) < 0.0):
+			errors.append("light.angle_attenuation doit être >= 0.")
 	return errors
 
 

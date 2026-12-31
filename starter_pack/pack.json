@@ -1,14 +1,7 @@
 {
-  "atlas": {
-    "grid": [
-      4,
-      4
-    ],
-    "texture": "textures/atlas.png"
-  },
   "description": "Bundled sample content for the Godot Voxel Framework demo.",
-  "format": 1,
+  "format": 2,
   "id": "starter",
   "name": "Starter Pack",
-  "version": "1.1.0"
+  "version": "2.0.0"
 }

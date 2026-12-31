@@ -12,32 +12,56 @@ func _init() -> void:
 	var pack := VoxelContentPack.new()
 	pack.pack_dir = root
 	pack.manifest = {
-		"format": 1,
+		"format": 2,
 		"id": "starter",
 		"name": "Starter Pack",
-		"version": "1.1.0",
+		"version": "2.0.0",
 		"description": "Bundled sample content for the Godot Voxel Framework demo.",
-		"atlas": {"texture": "textures/atlas.png", "grid": [4, 4]},
 	}
-	pack.atlas_grid = Vector2i(4, 4)
-	pack.set_atlas_image(_make_atlas())
-
+	_make_materials(pack)
 	_make_shapes(pack)
+	_make_collision_shapes(pack)
 	_make_voxels(pack)
 	_make_parts(pack)
 	_make_models(pack)
 	_make_animations(pack)
 
-	pack.save()
 	var errors := pack.validate()
+	pack.save()
+	FileAccess.open(root.path_join(".gdignore"), FileAccess.WRITE).store_string("")
 	print("[starter] saved ", pack.content_hash())
-	print("[starter] shapes=", pack.shape_defs.size(), " voxels=", pack.voxel_defs.size(), " parts=", pack.part_defs.size(), " models=", pack.model_defs.size(), " animations=", pack.anim_defs.size())
+	print("[starter] materials=", pack.material_defs.size(), " shapes=", pack.shape_defs.size(), " collisions=", pack.collision_shape_defs.size(), " voxels=", pack.voxel_defs.size(), " parts=", pack.part_defs.size(), " models=", pack.model_defs.size(), " animations=", pack.anim_defs.size())
 	print("[starter] validation errors=", errors.size(), " ", errors)
 	quit(0 if errors.is_empty() else 1)
 
 
+func _make_materials(pack: VoxelContentPack) -> void:
+	pack.write_png_file("textures/materials/starter.png", _make_atlas())
+	pack.material_defs["starter"] = {
+		"id": "starter",
+		"name": "Starter Atlas",
+		"atlas": {"texture": "textures/materials/starter.png", "columns": 4, "rows": 4},
+		"tint": [1.0, 1.0, 1.0, 1.0],
+		"roughness": 0.85,
+		"metallic": 0.0,
+		"alpha_mode": "opaque",
+		"cull_mode": "back",
+		"emission": {"color": [0.0, 0.0, 0.0, 1.0], "energy": 0.0},
+	}
+
+
 func _add_shape(pack: VoxelContentPack, id: String, display_name: String, shape: VoxelShape) -> void:
 	pack.shape_defs[id] = {"id": id, "name": display_name, "data": VoxelContentPack.shape_to_dict(shape)}
+
+
+func _make_collision_shapes(pack: VoxelContentPack) -> void:
+	for shape_id in pack.shape_defs:
+		var data: Dictionary = pack.render_polygons_as_collision_data(str(shape_id))
+		pack.collision_shape_defs[str(shape_id) + "_collision"] = {
+			"id": str(shape_id) + "_collision",
+			"name": str(pack.shape_defs[shape_id].get("name", shape_id)) + " (collision)",
+			"data": data,
+		}
 
 
 func _add_sparkle_shape(pack: VoxelContentPack, id: String, display_name: String, file_name: String) -> void:
@@ -107,26 +131,24 @@ func _make_shapes(pack: VoxelContentPack) -> void:
 	_add_shape(pack, "bracket", "Étagère", shelf)
 
 
-func _sprites(shape: VoxelShape, default_sprite: int, overrides: Dictionary = {}) -> Dictionary:
+func _sprites(shape: VoxelShape, default_tile: int, overrides: Dictionary = {}) -> Dictionary:
 	var result: Dictionary = {}
 	for slot in shape.get_slots():
-		result[str(slot)] = int(overrides.get(str(slot), default_sprite))
-	# Guarantee common slots even if the shape does not expose them.
-	for slot in ["side", "top", "bottom", "cut"]:
-		if not result.has(slot):
-			result[slot] = int(overrides.get(slot, default_sprite))
+		result[str(slot)] = {"tile": int(overrides.get(str(slot), default_tile))}
 	return result
 
 
-func _add_voxel(pack: VoxelContentPack, id: String, name: String, registry_id: int, shape_id: String, default_sprite: int, overrides: Dictionary = {}, fallback: Color = Color(0.72, 0.78, 0.88, 1.0)) -> void:
+func _add_voxel(pack: VoxelContentPack, id: String, name: String, registry_id: int, shape_id: String, default_sprite: int, overrides: Dictionary = {}, _fallback: Color = Color(0.72, 0.78, 0.88, 1.0)) -> void:
 	var shape := pack.shape_resource(shape_id)
 	pack.voxel_defs[id] = {
 		"id": id,
 		"name": name,
 		"registry_id": registry_id,
-		"shape": shape_id,
-		"slot_sprites": _sprites(shape, default_sprite, overrides),
-		"fallback_color": VoxelContentPack.acolor(fallback),
+		"render": {"shape": shape_id},
+		"collision": {"shape": shape_id + "_collision"},
+		"material": "starter",
+		"slots": _sprites(shape, default_sprite, overrides),
+		"tags": [],
 	}
 
 

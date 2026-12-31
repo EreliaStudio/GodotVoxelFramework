@@ -18,6 +18,7 @@ static func install(pack: VoxelContentPack, studio: VoxelStudio = null) -> void:
 	if not pack.has_content_type(BIOME_TYPE):
 		pack.register_content_type(biome_content_schema())
 	_seed_biomes(pack)
+	MiniVoxelTorch.install(pack)
 	if studio != null:
 		studio.register_content_page(biome_page_spec())
 

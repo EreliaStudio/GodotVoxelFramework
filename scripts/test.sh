@@ -34,6 +34,13 @@ echo "== Occlusion mesher tests (exact clipping, orientations, inner shells, cro
 }
 grep -E "\[occ\] (RESULT|PASS|FAIL)" "$LOG_DIR/vf_occlusion.log"
 
+echo "== Voxel vertical slice tests (materials, flipbook, collision, tags/raycast, lights)"
+"$GODOT" --headless --path "$ROOT" -s tests/voxel_slice_test.gd > "$LOG_DIR/vf_voxel_slice.log" 2>&1 || {
+  grep -nE "FAIL|SCRIPT ERROR|ERROR:" -A3 "$LOG_DIR/vf_voxel_slice.log" | head -60 >&2
+  exit 1
+}
+grep -E "\[voxel\] (RESULT|PASS|FAIL)" "$LOG_DIR/vf_voxel_slice.log"
+
 echo "== Multi-observer streaming / remote chunk source tests"
 "$GODOT" --headless --path "$ROOT" -s tests/world_streaming_test.gd > "$LOG_DIR/vf_streaming.log" 2>&1 || {
   grep -nE "FAIL|SCRIPT ERROR|ERROR:" -A3 "$LOG_DIR/vf_streaming.log" | head -40 >&2

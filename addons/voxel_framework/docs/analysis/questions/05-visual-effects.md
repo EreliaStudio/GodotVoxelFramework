@@ -72,7 +72,7 @@ registered by games.
 With Q2 forbidding shader presets in the addon, can the addon still ship its base voxel render
 shader, or must even that be registered by the game?
 
-**Answer:** DECIDED — One fixed base render shader in the addon. Voxels and characters use a single fixed, non-modifiable render shader shipped in the addon (flipbook UV substitution, emission, alpha, standard parameters); shaders registered by games (id-based) are only for custom effects. Effects may later be homogenized onto the flipbook approach.
+**Answer:** DECIDED (amended while drafting the voxel spec) — Two fixed base render shaders in the addon: one for voxels (atlas/flipbook UV substitution, emission, alpha, standard parameters) and one for characters (part textures, standard parameters, emission). Both are non-modifiable and games never provide or replace them; shaders registered by games (id-based) are only for custom effects. The voxel chantier ships and uses only the voxel base shader; the character shader is implemented when characters/entities are migrated. Effects may later be homogenized onto the flipbook approach.
 
 ## Q41 — Effect network triggering
 

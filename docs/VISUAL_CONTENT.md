@@ -39,7 +39,7 @@ edited in Voxel Studio or written by tools. The framework provides schemas and r
 | Declared item | Where in Studio | What it is | Runtime / usage |
 | --- | --- | --- | --- |
 | **Shape** | Forme | Convex block geometry edited with CSG (defaults: cube, slab, slope, stairs, wall, muret, post, window, bracket). Add a new block form by creating/editing a shape (polygons/CSG, 8 orientations). | Compiled into C++ `MeshSpec`; meshed/collided/occluded automatically. |
-| **Voxel** | Voxel | A block: shape reference + atlas sprites / fallback colours + stable registry id. New block = new shape (or existing) + voxel. | Placed with `set_voxel_oriented`, streamed, replicated, saved. |
+| **Voxel** | Voxel | A block: render shape + optional geometry-only collision shape + one material (atlas grid + render params + emission) + per-slot tile/flipbook config + tags + optional light profile + stable registry id. New block = material + render/collision shapes + voxel. | Placed with `set_voxel_oriented`, streamed, replicated, saved; `VoxelLightManager` pools dynamic lights. |
 | **Part** | Partie | A reusable 3D piece: CSG boxes/prisms, articulation **slots**, baked mesh + generated 512×512 PNG texture. Arms, legs, heads, weapons, armour pieces, machine parts are all parts; a "new arm type" is a part with its own slots/texture. | `VoxelModelPart` in snapshot. |
 | **Model** | Modèle | Hierarchy of parts attached through slots (rigid articulation tree). | `VoxelModelInstance.setup_from_snapshot(snapshot, model_id, cache)`. |
 | **Animation** | Animation | Sparkle-style rigid transform clips: joint rotations `(parent node, slot)`, node translation/scale, easing, duration/loop. | `VoxelModelInstance.play/seek`, shared by all entities using the model. |
@@ -68,7 +68,8 @@ network handshake and saves.
 ### Examples: adding a new visual
 
 **New block form** — open Studio → *Forme* → new shape (CSG polygons), save; open *Voxel* →
-new voxel using that shape, pick atlas sprites, save. It is immediately placeable, oriented,
+new voxel using that render shape, optional collision shape, one material, slot tiles/flipbook,
+tags and light, save. It is immediately placeable, oriented,
 meshed with occlusion, replicated and saved — no code.
 
 **New arm type** — Studio → *Partie* → new part made of CSG boxes/prisms, add joints/slots

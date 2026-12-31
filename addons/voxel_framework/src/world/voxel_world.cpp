@@ -1,12 +1,15 @@
 #include "voxel_world.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <utility>
 
+#include <godot_cpp/classes/box_shape3d.hpp>
+#include <godot_cpp/classes/concave_polygon_shape3d.hpp>
 #include <godot_cpp/core/class_db.hpp>
 
 namespace vx
@@ -101,7 +104,9 @@ namespace vx
 		godot::ClassDB::bind_method(godot::D_METHOD("reload_content"), &VoxelWorld::reload_content);
 		godot::ClassDB::bind_method(godot::D_METHOD("get_stats"), &VoxelWorld::get_stats);
 		godot::ClassDB::bind_method(godot::D_METHOD("get_chunk_info", "chunk_coord"), &VoxelWorld::get_chunk_info);
-		godot::ClassDB::bind_method(godot::D_METHOD("raycast_voxel", "from", "direction", "max_distance"), &VoxelWorld::raycast_voxel);
+		godot::ClassDB::bind_method(godot::D_METHOD("raycast_voxel", "from", "direction", "max_distance", "filter"), &VoxelWorld::raycast_voxel, DEFVAL(godot::Callable()));
+		godot::ClassDB::bind_method(godot::D_METHOD("get_voxel_tags", "global_cell"), &VoxelWorld::get_voxel_tags);
+		godot::ClassDB::bind_method(godot::D_METHOD("has_voxel_tag", "global_cell", "tag"), &VoxelWorld::has_voxel_tag);
 		godot::ClassDB::bind_method(godot::D_METHOD("set_voxel", "global_cell", "id"), &VoxelWorld::set_voxel);
 		godot::ClassDB::bind_method(godot::D_METHOD("set_voxel_oriented", "global_cell", "id", "horizontal_turns", "vertical_flip"), &VoxelWorld::set_voxel_oriented, DEFVAL(0), DEFVAL(false));
 		godot::ClassDB::bind_method(godot::D_METHOD("apply_voxel_edits", "edits"), &VoxelWorld::apply_voxel_edits);
@@ -285,34 +290,13 @@ namespace vx
 		{
 			if (!enabled)
 			{
-				if (chunk.body != nullptr)
-				{
-					chunk.body->queue_free();
-					chunk.body = nullptr;
-					chunk.collision = nullptr;
-				}
+				_free_collision(chunk);
 				continue;
 			}
-			if (chunk.body != nullptr || !_main_mesher)
+			if (chunk.volume)
 			{
-				continue;
+				_apply_collision(chunk, coord, *chunk.volume);
 			}
-			VolumePtr target;
-			std::array<VolumePtr, kDirectionCount> neighbour_volumes;
-			{
-				const std::lock_guard<std::mutex> lock(_mutex);
-				_capture_target_locked(coord, target, neighbour_volumes);
-			}
-			if (!target)
-			{
-				continue;
-			}
-			NeighbourVolumes neighbours;
-			neighbours.volumes = neighbour_volumes;
-			MeshStats stats;
-			const MeshArrays arrays = _main_mesher->build(*target, neighbours, false, &stats);
-			_apply_mesh(chunk, coord, arrays);
-			_record_mesh_stats(stats, 0.0);
 		}
 	}
 
@@ -638,19 +622,31 @@ namespace vx
 		_stream_dirty = true;
 		_last_mesh_stats = MeshStats{};
 		_total_mesh_stats = MeshStats{};
-		_material = default_shape_material();
-		_translucent_material = default_shape_material();
+		_group_materials.clear();
+		_fallback_material = default_shape_material();
+		_collision_spec = std::make_shared<CollisionSpec>();
 		if (_registry.is_valid())
 		{
 			MeshSpec spec = _registry->make_mesh_spec();
 			_worker_spec = std::make_shared<MeshSpec>(std::move(spec));
-			_material = _registry->make_material();
-			_translucent_material = _registry->make_material(true);
+			_group_materials.reserve(static_cast<std::size_t>(_worker_spec->render_group_count));
+			for (std::int32_t group = 0; group < _worker_spec->render_group_count; ++group)
+			{
+				_group_materials.push_back(_registry->make_material_for_group(group));
+			}
+			_fallback_material = _registry->make_fallback_material();
+			_collision_spec = std::make_shared<CollisionSpec>(_registry->make_collision_spec());
 		}
 		else
 		{
 			_worker_spec = std::make_shared<MeshSpec>(make_default_mesh_spec());
 		}
+		_collision_builds = 0;
+		_collision_cache_hits = 0;
+		_collision_build_ms = 0.0;
+		_loaded_collision_boxes = 0;
+		_loaded_collision_shapes = 0;
+		_loaded_collision_triangles = 0;
 		_worker_cache = std::make_shared<OcclusionCache>();
 		_main_mesher = std::make_unique<Mesher>(_worker_spec, _worker_cache);
 		{
@@ -1080,6 +1076,8 @@ namespace vx
 		_total_mesh_stats.occlusion_local_hits += stats.occlusion_local_hits;
 		_total_mesh_stats.template_builds += stats.template_builds;
 		_total_mesh_stats.triangles += stats.triangles;
+		_total_mesh_stats.surfaces += stats.surfaces;
+		_total_mesh_stats.alpha_blend_triangles += stats.alpha_blend_triangles;
 	}
 
 	void VoxelWorld::_free_chunk_nodes(LoadedChunk &chunk)
@@ -1087,23 +1085,41 @@ namespace vx
 		_loaded_triangles -= chunk.triangles;
 		if (chunk.mesh != nullptr)
 		{
+			if (chunk.mesh->get_parent() == this)
+			{
+				remove_child(chunk.mesh);
+			}
 			chunk.mesh->queue_free();
 			chunk.mesh = nullptr;
 		}
-		if (chunk.mesh_translucent != nullptr)
-		{
-			chunk.mesh_translucent->queue_free();
-			chunk.mesh_translucent = nullptr;
-		}
+		_free_collision(chunk);
+		chunk.triangles = 0;
+		chunk.alpha_blend_triangles = 0;
+		chunk.vertices = 0;
+		chunk.surfaces = 0;
+		chunk.render_groups = 0;
+	}
+
+	void VoxelWorld::_free_collision(LoadedChunk &chunk)
+	{
+		_loaded_collision_boxes -= chunk.collision_boxes;
+		_loaded_collision_shapes -= chunk.collision_shapes;
+		_loaded_collision_triangles -= chunk.collision_triangles;
 		if (chunk.body != nullptr)
 		{
+			if (chunk.body->get_parent() == this)
+			{
+				remove_child(chunk.body);
+			}
 			chunk.body->queue_free();
 			chunk.body = nullptr;
-			chunk.collision = nullptr;
 		}
-		chunk.triangles = 0;
-		chunk.translucent_triangles = 0;
-		chunk.vertices = 0;
+		chunk.collision_built = false;
+		chunk.collision_signature = 0;
+		chunk.collision_boxes = 0;
+		chunk.collision_shapes = 0;
+		chunk.collision_triangles = 0;
+		chunk.collision_triangles_naive = 0;
 	}
 
 	void VoxelWorld::_apply_mesh(LoadedChunk &chunk, const ChunkCoord &coord, const MeshArrays &arrays)
@@ -1111,23 +1127,18 @@ namespace vx
 		_loaded_triangles -= chunk.triangles;
 		if (chunk.mesh != nullptr)
 		{
+			if (chunk.mesh->get_parent() == this)
+			{
+				remove_child(chunk.mesh);
+			}
 			chunk.mesh->queue_free();
 			chunk.mesh = nullptr;
 		}
-		if (chunk.mesh_translucent != nullptr)
-		{
-			chunk.mesh_translucent->queue_free();
-			chunk.mesh_translucent = nullptr;
-		}
-		if (chunk.body != nullptr)
-		{
-			chunk.body->queue_free();
-			chunk.body = nullptr;
-			chunk.collision = nullptr;
-		}
 		chunk.triangles = 0;
-		chunk.translucent_triangles = 0;
+		chunk.alpha_blend_triangles = 0;
 		chunk.vertices = 0;
+		chunk.surfaces = 0;
+		chunk.render_groups = 0;
 		if (arrays.empty())
 		{
 			return;
@@ -1136,39 +1147,95 @@ namespace vx
 			static_cast<float>(coord.x * _chunk_size) * _voxel_size,
 			static_cast<float>(coord.y * _chunk_size) * _voxel_size,
 			static_cast<float>(coord.z * _chunk_size) * _voxel_size);
-		if (!arrays.vertices.empty())
-		{
-			godot::MeshInstance3D *mesh_instance = memnew(godot::MeshInstance3D);
-			mesh_instance->set_name("Chunk");
-			mesh_instance->set_mesh(mesh_from_arrays(arrays, _material, false));
-			mesh_instance->set_position(origin);
-			add_child(mesh_instance);
-			chunk.mesh = mesh_instance;
-		}
-		if (!arrays.translucent_vertices.empty())
-		{
-			godot::MeshInstance3D *translucent_instance = memnew(godot::MeshInstance3D);
-			translucent_instance->set_name("ChunkTranslucent");
-			translucent_instance->set_mesh(mesh_from_arrays(arrays, _translucent_material, true));
-			translucent_instance->set_position(origin);
-			add_child(translucent_instance);
-			chunk.mesh_translucent = translucent_instance;
-		}
+		godot::MeshInstance3D *mesh_instance = memnew(godot::MeshInstance3D);
+		mesh_instance->set_name("Chunk");
+		mesh_instance->set_mesh(mesh_from_arrays(arrays, _group_materials, _fallback_material));
+		mesh_instance->set_position(origin);
+		add_child(mesh_instance);
+		chunk.mesh = mesh_instance;
 		chunk.triangles = arrays.total_triangle_count();
-		chunk.translucent_triangles = arrays.translucent_triangle_count();
-		chunk.vertices = static_cast<int>(arrays.vertices.size() + arrays.translucent_vertices.size());
-		_loaded_triangles += chunk.triangles;
-		if (_collision_enabled)
+		chunk.alpha_blend_triangles = arrays.alpha_blend_triangle_count();
+		chunk.vertices = arrays.vertex_count();
+		int surface_count = 0;
+		for (const SurfaceArrays &surface_entry : arrays.surfaces)
 		{
-			godot::StaticBody3D *body = memnew(godot::StaticBody3D);
-			godot::CollisionShape3D *collision = memnew(godot::CollisionShape3D);
-			collision->set_shape(collision_from_arrays(arrays));
-			body->set_position(origin);
-			body->add_child(collision);
-			add_child(body);
-			chunk.body = body;
-			chunk.collision = collision;
+			if (!surface_entry.vertices.empty())
+			{
+				++surface_count;
+			}
 		}
+		chunk.surfaces = surface_count;
+		chunk.render_groups = surface_count;
+		_loaded_triangles += chunk.triangles;
+	}
+
+	void VoxelWorld::_apply_collision(LoadedChunk &chunk, const ChunkCoord &coord, const Volume &volume)
+	{
+		if (!_collision_enabled || !_collision_spec)
+		{
+			_free_collision(chunk);
+			return;
+		}
+		const std::uint64_t signature = collision_chunk_signature(volume, *_collision_spec) ^ (static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(_voxel_size)) << 32);
+		if (chunk.collision_built && chunk.collision_signature == signature)
+		{
+			_collision_cache_hits += 1;
+			return;
+		}
+		_free_collision(chunk);
+		const double start = now_ms();
+		const CollisionBuildResult built = build_chunk_collision(volume, *_collision_spec, _voxel_size);
+		_collision_build_ms = now_ms() - start;
+		_collision_builds += 1;
+		chunk.collision_signature = signature;
+		chunk.collision_built = true;
+		chunk.collision_boxes = built.stats.boxes;
+		chunk.collision_shapes = built.stats.shapes;
+		chunk.collision_triangles = built.stats.triangles;
+		chunk.collision_triangles_naive = built.stats.naive_triangles;
+		if (built.boxes.empty() && built.concave_triangles.empty())
+		{
+			return;
+		}
+		const godot::Vector3 origin(
+			static_cast<float>(coord.x * _chunk_size) * _voxel_size,
+			static_cast<float>(coord.y * _chunk_size) * _voxel_size,
+			static_cast<float>(coord.z * _chunk_size) * _voxel_size);
+		godot::StaticBody3D *body = memnew(godot::StaticBody3D);
+		body->set_name("ChunkCollision");
+		body->set_collision_layer(1);
+		body->set_collision_mask(0);
+		body->set_position(origin);
+		for (const CollisionBox &box : built.boxes)
+		{
+			godot::Ref<godot::BoxShape3D> box_ref;
+			box_ref.instantiate();
+			box_ref->set_size(box.maximum - box.minimum);
+			godot::CollisionShape3D *collision = memnew(godot::CollisionShape3D);
+			collision->set_shape(box_ref);
+			collision->set_position((box.minimum + box.maximum) * 0.5f);
+			body->add_child(collision);
+		}
+		if (!built.concave_triangles.empty())
+		{
+			godot::Ref<godot::ConcavePolygonShape3D> concave_ref;
+			concave_ref.instantiate();
+			godot::PackedVector3Array faces;
+			faces.resize(static_cast<int64_t>(built.concave_triangles.size()));
+			for (std::size_t i = 0; i < built.concave_triangles.size(); ++i)
+			{
+				faces[static_cast<int64_t>(i)] = built.concave_triangles[i];
+			}
+			concave_ref->set_faces(faces);
+			godot::CollisionShape3D *collision = memnew(godot::CollisionShape3D);
+			collision->set_shape(concave_ref);
+			body->add_child(collision);
+		}
+		add_child(body);
+		chunk.body = body;
+		_loaded_collision_boxes += chunk.collision_boxes;
+		_loaded_collision_shapes += chunk.collision_shapes;
+		_loaded_collision_triangles += chunk.collision_triangles;
 	}
 
 	void VoxelWorld::_install_chunk(
@@ -1190,6 +1257,7 @@ namespace vx
 		_chunks.emplace(coord, std::move(chunk));
 		LoadedChunk &stored = _chunks.find(coord)->second;
 		_apply_mesh(stored, coord, arrays);
+		_apply_collision(stored, coord, *stored.volume);
 		_publish_snapshot(coord, stored.volume, stored.volume_version);
 		emit_signal("chunk_loaded", godot::Vector3i(coord.x, coord.y, coord.z));
 		_reconcile_loaded_chunk(coord, *stored.volume, seen_neighbour_versions);
@@ -1308,6 +1376,10 @@ namespace vx
 			return;
 		}
 		_apply_mesh(chunk, result.coord, result.arrays);
+		if (chunk.volume)
+		{
+			_apply_collision(chunk, result.coord, *chunk.volume);
+		}
 		_record_mesh_stats(result.stats, result.mesh_ms);
 		_remeshed_chunks += 1;
 		emit_signal("chunk_remeshed", godot::Vector3i(result.coord.x, result.coord.y, result.coord.z));
@@ -1549,6 +1621,7 @@ namespace vx
 			const MeshArrays arrays = _main_mesher->build(*target, neighbours, false, &stats);
 			const double mesh_ms = now_ms() - start;
 			_apply_mesh(chunk, coord, arrays);
+			_apply_collision(chunk, coord, *chunk.volume);
 			_record_mesh_stats(stats, mesh_ms);
 		}
 		return applied;
@@ -1707,6 +1780,13 @@ namespace vx
 		stats["total_occlusion_local_hits"] = static_cast<int64_t>(_total_mesh_stats.occlusion_local_hits);
 		stats["total_template_builds"] = static_cast<int64_t>(_total_mesh_stats.template_builds);
 		stats["total_triangles_built"] = static_cast<int64_t>(_total_mesh_stats.triangles);
+		stats["total_surfaces_built"] = static_cast<int64_t>(_total_mesh_stats.surfaces);
+		stats["collision_builds"] = _collision_builds;
+		stats["collision_cache_hits"] = _collision_cache_hits;
+		stats["collision_build_ms"] = _collision_build_ms;
+		stats["loaded_collision_boxes"] = _loaded_collision_boxes;
+		stats["loaded_collision_shapes"] = _loaded_collision_shapes;
+		stats["loaded_collision_triangles"] = _loaded_collision_triangles;
 		return stats;
 	}
 
@@ -1719,13 +1799,20 @@ namespace vx
 		{
 			const LoadedChunk &chunk = it->second;
 			info["triangles"] = chunk.triangles;
-			info["translucent_triangles"] = chunk.translucent_triangles;
+			info["alpha_blend_triangles"] = chunk.alpha_blend_triangles;
 			info["vertices"] = chunk.vertices;
+			info["surfaces"] = chunk.surfaces;
+			info["render_groups"] = chunk.render_groups;
 			info["volume_version"] = static_cast<int64_t>(chunk.volume_version);
 			info["mesh_version"] = static_cast<int64_t>(chunk.mesh_version);
-			info["has_mesh"] = chunk.mesh != nullptr || chunk.mesh_translucent != nullptr;
-			info["has_translucent_mesh"] = chunk.mesh_translucent != nullptr;
+			info["has_mesh"] = chunk.mesh != nullptr;
 			info["has_collision"] = chunk.body != nullptr;
+			info["collision_built"] = chunk.collision_built;
+			info["collision_boxes"] = chunk.collision_boxes;
+			info["collision_shapes"] = chunk.collision_shapes;
+			info["collision_triangles"] = chunk.collision_triangles;
+			info["collision_triangles_naive"] = chunk.collision_triangles_naive;
+			info["collision_signature"] = static_cast<int64_t>(chunk.collision_signature);
 		}
 		return info;
 	}
@@ -1765,7 +1852,35 @@ namespace vx
 		return it->second.volume->orientation_at(local.x, local.y, local.z);
 	}
 
-	godot::Dictionary VoxelWorld::raycast_voxel(const godot::Vector3 &from, const godot::Vector3 &direction, float max_distance) const
+	godot::PackedStringArray VoxelWorld::get_voxel_tags(const godot::Vector3i &global_cell) const
+	{
+		const int id = get_voxel(global_cell);
+		if (id == 0 || _registry.is_null())
+		{
+			return {};
+		}
+		const godot::Ref<VoxelDefinition> definition = _registry->get_definition(id);
+		if (definition.is_null())
+		{
+			return {};
+		}
+		return definition->get_tags();
+	}
+
+	bool VoxelWorld::has_voxel_tag(const godot::Vector3i &global_cell, const godot::String &tag) const
+	{
+		const godot::PackedStringArray tags = get_voxel_tags(global_cell);
+		for (int64_t i = 0; i < tags.size(); ++i)
+		{
+			if (tags[i] == tag)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	godot::Dictionary VoxelWorld::raycast_voxel(const godot::Vector3 &from, const godot::Vector3 &direction, float max_distance, const godot::Callable &filter) const
 	{
 		godot::Dictionary result;
 		result["hit"] = false;
@@ -1803,14 +1918,43 @@ namespace vx
 		axis_setup(start.x, dir.x, cell.x, step.x, t_max_x, t_delta_x);
 		axis_setup(start.y, dir.y, cell.y, step.y, t_max_y, t_delta_y);
 		axis_setup(start.z, dir.z, cell.z, step.z, t_max_z, t_delta_z);
-		// If starting inside a solid cell, report it immediately.
-		if (get_voxel(cell) != 0)
+		const bool has_filter = filter.is_valid();
+		const auto tags_for = [&](int id) -> godot::PackedStringArray {
+			if (id == 0 || _registry.is_null())
+			{
+				return {};
+			}
+			const godot::Ref<VoxelDefinition> definition = _registry->get_definition(id);
+			return definition.is_valid() ? definition->get_tags() : godot::PackedStringArray();
+		};
+		const auto accept = [&](const godot::Vector3i &candidate, int id) -> bool {
+			if (id == 0)
+			{
+				return false;
+			}
+			if (!has_filter)
+			{
+				return true;
+			}
+			const godot::PackedStringArray tags = tags_for(id);
+			const godot::Variant filter_result = filter.call(candidate, id, tags);
+			return filter_result.get_type() == godot::Variant::BOOL && static_cast<bool>(filter_result);
+		};
+		const auto make_hit = [&](const godot::Vector3i &hit_cell, int id, const godot::Vector3i &normal, float distance) -> godot::Dictionary {
+			godot::Dictionary hit;
+			hit["hit"] = true;
+			hit["cell"] = hit_cell;
+			hit["normal"] = normal;
+			hit["distance"] = distance;
+			hit["voxel_id"] = id;
+			hit["tags"] = tags_for(id);
+			return hit;
+		};
+		// Starting cell (inside a voxel) is filtered too.
+		const int start_id = get_voxel(cell);
+		if (accept(cell, start_id))
 		{
-			result["hit"] = true;
-			result["cell"] = cell;
-			result["normal"] = godot::Vector3i(0, 0, 0);
-			result["distance"] = 0.0f;
-			return result;
+			return make_hit(cell, start_id, godot::Vector3i(0, 0, 0), 0.0f);
 		}
 		const float max_t = max_distance / _voxel_size;
 		float t = 0.0f;
@@ -1842,13 +1986,10 @@ namespace vx
 			{
 				break;
 			}
-			if (get_voxel(cell) != 0)
+			const int id = get_voxel(cell);
+			if (accept(cell, id))
 			{
-				result["hit"] = true;
-				result["cell"] = cell;
-				result["normal"] = normal;
-				result["distance"] = t * _voxel_size;
-				return result;
+				return make_hit(cell, id, normal, t * _voxel_size);
 			}
 		}
 		return result;

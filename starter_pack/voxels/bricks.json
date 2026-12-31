@@ -1,18 +1,24 @@
 {
-  "fallback_color": [
-    0.600000023841858,
-    0.620000004768372,
-    0.660000026226044,
-    1.0
-  ],
+  "collision": {
+    "shape": "cube_collision"
+  },
   "id": "bricks",
+  "material": "starter",
   "name": "Briques",
   "registry_id": 8.0,
-  "shape": "cube",
-  "slot_sprites": {
-    "bottom": 9.0,
-    "cut": 9.0,
-    "side": 9.0,
-    "top": 9.0
-  }
+  "render": {
+    "shape": "cube"
+  },
+  "slots": {
+    "bottom": {
+      "tile": 9.0
+    },
+    "side": {
+      "tile": 9.0
+    },
+    "top": {
+      "tile": 9.0
+    }
+  },
+  "tags": []
 }

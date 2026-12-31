@@ -111,25 +111,24 @@ namespace vx
 
 	using VolumePtr = std::shared_ptr<const Volume>;
 
-	struct DirectionStyle
+	// Per-vertex flipbook data fed to the fixed base shader through ARRAY_CUSTOM0:
+	// (start_tile, frame_count, frame_stride, duration_seconds). Static slots carry
+	// frame_count = 1 and duration = 0.
+	struct FlipbookData
 	{
-		int sprite = 0;
-		Color color{0.7f, 0.76f, 0.86f, 1.0f};
+		float start_tile = 0.0f;
+		float frame_count = 1.0f;
+		float frame_stride = 1.0f;
+		float duration = 0.0f;
 	};
 
-	struct VoxelStyle
-	{
-		std::array<DirectionStyle, 6> faces{};
-	};
-
-	// Interleaved, ready-to-copy mesh vertex. UVs and colours are baked at MeshSpec build
-	// (atlas mapping or fallback vertex colour) so templates never resolve slots at runtime.
+	// Interleaved, ready-to-copy mesh vertex. Tiles/UVs are baked at MeshSpec build.
 	struct MeshVertex
 	{
 		Vector3 position{};
 		Vector3 normal{0.0f, 1.0f, 0.0f};
 		Vector2 uv{};
-		Color color{1.0f, 1.0f, 1.0f, 1.0f};
+		FlipbookData flipbook{};
 	};
 
 	// Convex polygon in cell-local space. `boundary` is -1 for inner-shell polygons, or
@@ -154,9 +153,11 @@ namespace vx
 	{
 		int32_t id = 0;
 		std::uint32_t index = 0;
-		// Translucent voxels are meshed into the translucent surface and do not occlude
-		// opaque neighbour faces (glass/water).
-		bool translucent = false;
+		// Render group index within MeshSpec::render_group_count; the fallback shape uses
+		// render_group_count as its sentinel group.
+		std::int32_t render_group = 0;
+		// Alpha-blend groups are translucent surfaces: they do not occlude neighbours.
+		bool alpha_blend = false;
 		// Indexed by (vertical_flip ? 4 : 0) | horizontal_turns (Sparkle convention).
 		std::array<OrientedShape, 8> orientations;
 	};
@@ -167,11 +168,10 @@ namespace vx
 		std::vector<ShapeDefinition> shapes;
 		std::unordered_map<int32_t, std::uint32_t> shape_index;
 		std::vector<const ShapeDefinition *> fast_lookup;
-		Vector2i atlas_grid{4, 4};
-		bool use_atlas = false;
+		std::int32_t render_group_count = 0;
 
 		// Sorts definitions, assigns dense indices and appends the fallback cube last.
-		void finalize(ShapeDefinition fallback);
+		void finalize(ShapeDefinition fallback, std::int32_t group_count = 0);
 		[[nodiscard]] const ShapeDefinition *find_shape(int32_t id) const noexcept;
 		[[nodiscard]] const ShapeDefinition &fallback_shape() const noexcept { return shapes.back(); }
 		[[nodiscard]] bool has_shape(int32_t id) const noexcept { return find_shape(id) != nullptr; }
@@ -180,32 +180,97 @@ namespace vx
 
 	using MeshSpecPtr = std::shared_ptr<const MeshSpec>;
 
-	// Sequential triangle list (three vertices per triangle, no index buffer).
-	struct MeshArrays
+	// Sequential triangle list for one render group (material render parameters).
+	struct SurfaceArrays
 	{
-		// Opaque surface (default) and translucent surface (glass/water/...).
+		std::int32_t group = 0;
+		bool alpha_blend = false;
 		std::vector<MeshVertex> vertices;
-		std::vector<MeshVertex> translucent_vertices;
 
 		[[nodiscard]] int triangle_count() const noexcept
 		{
 			return static_cast<int>(vertices.size() / 3);
 		}
-		[[nodiscard]] int translucent_triangle_count() const noexcept
-		{
-			return static_cast<int>(translucent_vertices.size() / 3);
-		}
-		[[nodiscard]] int total_triangle_count() const noexcept
-		{
-			return triangle_count() + translucent_triangle_count();
-		}
-		[[nodiscard]] bool empty() const noexcept
-		{
-			return vertices.empty() && translucent_vertices.empty();
-		}
 	};
 
-	[[nodiscard]] MeshArrays build_convex_polygons_mesh(const std::vector<std::vector<Vector3>> &polygons);
+	// Sequential triangle lists grouped by render group. Clean break: no legacy opaque /
+	// translucent buckets; alpha_blend surfaces are flagged per group and sorted last.
+	struct MeshArrays
+	{
+		std::vector<SurfaceArrays> surfaces;
+
+		[[nodiscard]] SurfaceArrays &surface(std::int32_t group, bool alpha_blend)
+		{
+			for (SurfaceArrays &entry : surfaces)
+			{
+				if (entry.group == group)
+				{
+					return entry;
+				}
+			}
+			SurfaceArrays created;
+			created.group = group;
+			created.alpha_blend = alpha_blend;
+			surfaces.push_back(std::move(created));
+			return surfaces.back();
+		}
+
+		void sort_surfaces()
+		{
+			std::stable_sort(surfaces.begin(), surfaces.end(), [](const SurfaceArrays &a, const SurfaceArrays &b) {
+				if (a.alpha_blend != b.alpha_blend)
+				{
+					return !a.alpha_blend;
+				}
+				return a.group < b.group;
+			});
+		}
+
+		[[nodiscard]] int total_triangle_count() const noexcept
+		{
+			int count = 0;
+			for (const SurfaceArrays &surface_entry : surfaces)
+			{
+				count += surface_entry.triangle_count();
+			}
+			return count;
+		}
+
+		[[nodiscard]] int alpha_blend_triangle_count() const noexcept
+		{
+			int count = 0;
+			for (const SurfaceArrays &surface_entry : surfaces)
+			{
+				if (surface_entry.alpha_blend)
+				{
+					count += surface_entry.triangle_count();
+				}
+			}
+			return count;
+		}
+
+		[[nodiscard]] int vertex_count() const noexcept
+		{
+			std::size_t count = 0;
+			for (const SurfaceArrays &surface_entry : surfaces)
+			{
+				count += surface_entry.vertices.size();
+			}
+			return static_cast<int>(count);
+		}
+
+		[[nodiscard]] bool empty() const noexcept
+		{
+			for (const SurfaceArrays &surface_entry : surfaces)
+			{
+				if (!surface_entry.vertices.empty())
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+	};
 
 	[[nodiscard]] bool point_in_convex_polygon(const std::vector<Vector3> &polygon, const Vector3 &point, float epsilon = 1.0e-4f);
 	[[nodiscard]] Vector3 polygon_normal(const std::vector<Vector3> &polygon);

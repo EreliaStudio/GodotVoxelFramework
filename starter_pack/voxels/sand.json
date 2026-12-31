@@ -1,18 +1,24 @@
 {
-  "fallback_color": [
-    0.800000011920929,
-    0.730000019073486,
-    0.5,
-    1.0
-  ],
+  "collision": {
+    "shape": "cube_collision"
+  },
   "id": "sand",
+  "material": "starter",
   "name": "Sable",
   "registry_id": 6.0,
-  "shape": "cube",
-  "slot_sprites": {
-    "bottom": 7.0,
-    "cut": 7.0,
-    "side": 7.0,
-    "top": 7.0
-  }
+  "render": {
+    "shape": "cube"
+  },
+  "slots": {
+    "bottom": {
+      "tile": 7.0
+    },
+    "side": {
+      "tile": 7.0
+    },
+    "top": {
+      "tile": 7.0
+    }
+  },
+  "tags": []
 }

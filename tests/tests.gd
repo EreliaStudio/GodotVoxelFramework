@@ -65,7 +65,7 @@ func _run() -> void:
 	old_file.store_string('{"format": 1, "id": "old", "name": "Old", "version": "1.0.0"}')
 	old_file.close()
 	var upgraded := VoxelContentPack.load_or_create("user://test_pack_old")
-	_check(str(upgraded.manifest.get("version", "")) == "1.1.0" and upgraded.shape_defs.size() == 9 and upgraded.voxel_defs.size() == 25, "older working pack is reseeded from a newer bundled starter pack")
+	_check(str(upgraded.manifest.get("version", "")) == "2.0.0" and upgraded.shape_defs.size() == 9 and upgraded.voxel_defs.size() == 25 and upgraded.material_defs.size() == 1, "older working pack is reseeded from a newer bundled starter pack")
 	_remove_dir_recursive("user://test_pack_old")
 
 	# Sparkle-based default shapes.
@@ -90,7 +90,7 @@ func _run() -> void:
 	var registry: VoxelRegistry = _pack.build_registry()
 	var snap: Dictionary = _pack.build_snapshot(true)
 	var slope_voxel: VoxelDefinition = registry.get_definition(17)
-	_check(slope_voxel != null and slope_voxel.get_shape() != null, "slope voxel 17 bound to shape")
+	_check(slope_voxel != null and slope_voxel.get_render_shape() != null and slope_voxel.get_material_id() == "starter", "slope voxel 17 bound to render shape and material")
 	var mesh0: ArrayMesh = registry.build_definition_mesh(slope_voxel, 0)
 	var mesh1: ArrayMesh = registry.build_definition_mesh(slope_voxel, 1)
 	var mesh4: ArrayMesh = registry.build_definition_mesh(slope_voxel, 4)
@@ -169,7 +169,7 @@ func _run() -> void:
 	var reader := ZIPReader.new()
 	_check(reader.open(zip_path) == OK, "exported zip opens")
 	var zip_files: PackedStringArray = reader.get_files()
-	_check(zip_files.has("pack.json") and zip_files.has("shapes/slope.json") and zip_files.has("textures/atlas.png"), "zip contains manifest, slope shape and atlas")
+	_check(zip_files.has("pack.json") and zip_files.has("shapes/slope.json") and zip_files.has("materials/starter.json") and zip_files.has("collision_shapes/cube_collision.json") and zip_files.has("textures/materials/starter.png"), "zip contains manifest, material, collision shape, shape and atlas texture")
 	_check(reader.read_file("pack.json").size() > 0, "zip entry can be read")
 	reader.close()
 	_check(_pack.content_hash() == hash_before, "zip export leaves content hash unchanged")
@@ -275,7 +275,64 @@ func _run() -> void:
 	var creator := VoxelCreator.new()
 	root.add_child(creator)
 	creator.setup(_pack)
-	_check(creator.get_page("shape") != null and creator.get_page("voxel") != null and creator.get_page("part") != null and creator.get_page("model") != null and creator.get_page("animation") != null, "creator builds its five pages")
+	_check(creator.get_page("material") != null and creator.get_page("shape") != null and creator.get_page("collision_shape") != null and creator.get_page("voxel") != null and creator.get_page("part") != null and creator.get_page("model") != null and creator.get_page("animation") != null, "creator builds its seven pages")
+
+	# Material page: create, edit fields, import atlas, duplicate, delete.
+	creator.open_page("material")
+	var material_page = creator.get_page("material")
+	var material_count := _pack.material_defs.size()
+	material_page._on_new()
+	_check(_pack.material_defs.size() == material_count + 1, "material page creates a new material")
+	var new_material_id: String = material_page._selected_id
+	_check(FileAccess.file_exists(_pack.material_texture_path(new_material_id)), "new material gets a placeholder atlas PNG")
+	material_page._on_pbr_changed(0.4, 0.25)
+	_check(is_equal_approx(float(_pack.material_defs[new_material_id]["roughness"]), 0.4) and is_equal_approx(float(_pack.material_defs[new_material_id]["metallic"]), 0.25), "material page edits roughness and metallic")
+	material_page._on_emission_energy_changed(2.5)
+	_check(is_equal_approx(float(_pack.material_defs[new_material_id]["emission"]["energy"]), 2.5), "material page edits emission energy")
+	material_page._on_alpha_selected(0)
+	VoxelCreatorUi.option_select(material_page._alpha_select, "alpha_scissor")
+	material_page._on_alpha_selected(0)
+	_check(str(_pack.material_defs[new_material_id]["alpha_mode"]) == "alpha_scissor", "material page edits alpha mode")
+	var temp_atlas := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	temp_atlas.fill(Color(0.2, 0.8, 0.4, 1.0))
+	temp_atlas.save_png("user://test_material_import.png")
+	_check(_pack.import_material_atlas(new_material_id, ProjectSettings.globalize_path("user://test_material_import.png"), "textures/materials/imported_test.png") and FileAccess.file_exists(_pack.material_texture_path(new_material_id)), "material atlas import copies the PNG into the pack")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_material_import.png"))
+	material_page._on_duplicate()
+	_check(_pack.material_defs.size() == material_count + 2, "material page duplicates material")
+	material_page._on_delete()
+	_check(_pack.material_defs.size() == material_count + 1, "material page deletes duplicated material")
+	material_page._select(new_material_id, true)
+	material_page._on_delete()
+	_check(_pack.material_defs.size() == material_count, "material page deletes created material")
+
+	# Collision page: create, add prism, undo, copy-import render shape, delete.
+	creator.open_page("collision_shape")
+	var collision_page = creator.get_page("collision_shape")
+	var collision_count := _pack.collision_shape_defs.size()
+	collision_page._on_new()
+	_check(_pack.collision_shape_defs.size() == collision_count + 1, "collision page creates a new geometry-only collision shape")
+	var new_collision_id: String = collision_page._selected_id
+	_check(collision_page._shape != null and collision_page._shape.is_full_cube(), "new collision shape starts as a unit cube")
+	collision_page._shape.make_box(Vector3(0.3, 0.3, 0.3), Vector3(0.7, 0.7, 0.7))
+	var polys_start: int = collision_page._shape.polygon_count()
+	collision_page._apply_add_prism()
+	_check(collision_page._shape.polygon_count() > polys_start and collision_page._shape.validate().is_empty(), "collision page adds a convex prism")
+	collision_page._on_undo()
+	_check(collision_page._shape.polygon_count() == polys_start, "collision page undo restores previous geometry")
+	collision_page._on_reset_cube()
+	collision_page._apply_subtract_box()
+	_check(collision_page._shape.validate().is_empty(), "collision page subtracts a box")
+	collision_page._import_from_render("stairs")
+	var imported_collision: Dictionary = _pack.collision_shape_defs[new_collision_id]["data"]
+	_check((imported_collision["polygons"] as Array).size() == _pack.shape_defs["stairs"]["data"]["polygons"].size() and collision_page._shape.validate().is_empty(), "collision page import-copy replaces geometry from the render shape (positions only)")
+	var imported_clean := true
+	for polygon_variant in imported_collision["polygons"]:
+		if (polygon_variant as Dictionary).has("slot") or (polygon_variant as Dictionary).has("uvs"):
+			imported_clean = false
+	_check(imported_clean, "import-copied collision polygons strip slots and UVs")
+	collision_page._on_delete()
+	_check(_pack.collision_shape_defs.size() == collision_count, "collision page deletes collision shape")
 
 	# Shape page: create, extrude face, undo, delete.
 	creator.open_page("shape")
@@ -294,7 +351,7 @@ func _run() -> void:
 	shape_page._on_delete()
 	_check(_pack.shape_defs.size() == shape_count, "shape page deletes shape")
 
-	# Voxel page: create, pick sprite, duplicate, delete.
+	# Voxel page: create, pick tile, flipbook, tags, light, duplicate, delete.
 	creator.open_page("voxel")
 	var voxel_page = creator.get_page("voxel")
 	var voxel_count := _pack.voxel_defs.size()
@@ -302,10 +359,28 @@ func _run() -> void:
 	_check(_pack.voxel_defs.size() == voxel_count + 1, "voxel page creates a new voxel")
 	var new_voxel_id: String = voxel_page._selected_id
 	_check(int(_pack.voxel_defs[new_voxel_id]["registry_id"]) == 26, "new voxel takes next registry id")
+	_check(str(_pack.voxel_defs[new_voxel_id]["material"]) == "starter" and _pack.voxel_defs[new_voxel_id].has("render") and _pack.voxel_defs[new_voxel_id].has("collision") and not _pack.voxel_defs[new_voxel_id].has("slot_sprites"), "new voxel defaults to one material, a render/collision shape and slot maps")
 	var first_slot: String = str(voxel_page._shape_slots()[0]) if not voxel_page._shape_slots().is_empty() else ""
 	voxel_page._selected_slot = first_slot
+	voxel_page._sync_slot_controls()
 	voxel_page._on_atlas_cell_selected(4)
-	_check(int(_pack.voxel_defs[new_voxel_id]["slot_sprites"].get(first_slot, -1)) == 4, "voxel page assigns atlas sprite to slot")
+	_check(int(_pack.voxel_defs[new_voxel_id]["slots"].get(first_slot, {}).get("tile", -1)) == 4, "voxel page assigns a start tile to the selected slot")
+	voxel_page._slot_frame_count_spin.set_value_no_signal(4)
+	voxel_page._slot_duration_spin.set_value_no_signal(600)
+	voxel_page._slot_stride_spin.set_value_no_signal(1)
+	voxel_page._on_slot_animation_toggled(true)
+	var animation: Dictionary = _pack.voxel_defs[new_voxel_id]["slots"][first_slot].get("animation", {})
+	_check(int(animation.get("frame_count", 0)) == 4 and is_equal_approx(float(animation.get("duration_ms", 0.0)), 600.0), "voxel page configures slot flipbook frames and duration")
+	voxel_page._slot_anim_check.set_pressed_no_signal(false)
+	voxel_page._on_slot_animation_toggled(false)
+	_check(not _pack.voxel_defs[new_voxel_id]["slots"][first_slot].has("animation"), "voxel page disables slot animation")
+	_check(voxel_page._add_tag("demo_tag") and _pack.voxel_defs[new_voxel_id]["tags"].has("demo_tag"), "voxel page adds free tags")
+	voxel_page._remove_tag("demo_tag")
+	_check(_pack.voxel_defs[new_voxel_id]["tags"].is_empty(), "voxel page removes tags")
+	voxel_page._on_light_toggled(true)
+	_check(_pack.voxel_defs[new_voxel_id].has("light") and str(_pack.voxel_defs[new_voxel_id]["light"].get("type", "")) == "omni", "voxel page adds a default omni light profile")
+	voxel_page._on_light_toggled(false)
+	_check(not _pack.voxel_defs[new_voxel_id].has("light"), "voxel page removes the light profile")
 	voxel_page._on_duplicate()
 	_check(_pack.voxel_defs.size() == voxel_count + 2, "voxel page duplicates voxel")
 	voxel_page._on_delete()

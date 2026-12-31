@@ -2,6 +2,75 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.25.0] — 2026-12-31
+
+Voxel vertical slice: per-voxel materials/atlases, flipbook tiles, render/collision shape split,
+greedy collision, tags/targeting, pooled realistic lights, Studio pages and torch example.
+
+### Added
+
+- **Content pack format 2** (`VoxelContentPack`, starter pack 2.0.0): `materials/<id>.json`
+  (atlas PNG + columns/rows grid + tint/roughness/metallic/alpha_mode/cull_mode/emission),
+  geometry-only `collision_shapes/<id>.json`, voxel schema with `render`/optional `collision`/
+  single `material`/per-slot `tile`, `tile_span`, flipbook `animation` (`frame_count`,
+  `duration_ms` or `duration`, `frame_stride`), free `tags` and optional `light`; removed global
+  atlas, `slot_sprites`, `fallback_color`, `translucent` and voxel `shape`; validation +
+  material/collision CRUD/resource helpers and PNG import/save helpers.
+- C++ `VoxelMaterial` (render group key) and `VoxelCollisionShape` (geometry-only kernel:
+  boxes, subtract, convex prism, face extrude/cut, validation, preview); `VoxelDefinition` now
+  exposes render/collision shapes, material id, slots, tags and light; `VoxelRegistry` compiles
+  render groups, fixed-shader materials, collision specs, flipbook vertex data and debug surface
+  output.
+- Fixed addon voxel base shader (`addons/voxel_framework/shaders/voxel_base.gdshader`, internal
+  alpha-blend variant): atlas sampling, frame UV substitution from per-vertex `ARRAY_CUSTOM0`
+  `(start_tile, frame_count, frame_stride, duration_seconds)`, tint/PBR, alpha modes, culling
+  via shader decision, emission. Q40b amended: two fixed base shaders overall (voxel + future
+  character shader; character migration deferred).
+- Multi-surface meshing: `MeshArrays` grouped by material render parameters (equal atlas +
+  identical params merge; different params split while sharing the PNG texture); one
+  `MeshInstance3D`/multi-surface `ArrayMesh` per chunk, no legacy translucent node; per-chunk
+  stats (`surfaces`, `render_groups`, `alpha_blend_triangles`).
+- Greedy collision: full-cube cells merged into `BoxShape3D` boxes keyed by
+  `(collision geometry hash, orientation)`; partial shapes baked/culled/coplanar-merged into
+  one `ConcavePolygonShape3D`; per-chunk geometry signature cache (render/material changes and
+  same-geometry voxel swaps reuse the body); collision stats in `get_stats()`/`get_chunk_info()`.
+- Tags + targeting: `VoxelWorld.get_voxel_tags(cell)`, `has_voxel_tag(cell, tag)`,
+  `raycast_voxel(from, direction, max_distance, filter = Callable())` calling
+  `filter(cell, voxel_id, tags) -> bool`, result adds `voxel_id`/`tags`.
+- `VoxelLightManager` GDScript node: pooled `OmniLight3D`/`SpotLight3D` from loaded chunk light
+  profiles; defaults 32 lights / 4 shadows / 64 m culling (configurable), priority ordering,
+  deterministic cell-hash flicker, spot profiles, `refresh()`/`advance_time()` test API.
+- Studio: new **Matériaux** page (atlas import, grid overlay, PBR/alpha/cull/emission, live
+  preview with fixed shader + editor environment toggle) and separate **Collision** editor
+  (base cube, boxes ±, convex prism, face extrude/cut, explicit render→collision copy-import,
+  undo/reset/delete, preview, validation); **Voxel** page rewritten for single material,
+  render/collision shape pickers, slot tile/tile-span/flipbook controls, free tag chips,
+  optional light profile fields; prefab inventory icons read material atlas tiles; built-in
+  pages become Matériaux, Forme, Collision, Voxel, Partie, Modèle, Animation.
+- Example layer: `MiniVoxelTorch` seeds `torch` material (3×3 generated atlas: handle + 8 flame
+  frames, alpha_scissor, double-sided, warm emission), `torch_render` (post + crossed flame
+  quads), `torch_collision` (post only) and voxel `torch` (registry 100, flipbook 8 frames/
+  800 ms, tags, omni shadow/flicker light); `spawn_room` prefab gets four torches; example
+  environment enables glow and wires `VoxelLightManager` (paused while Studio is open) to the
+  player camera. Starter pack regenerated (shared `starter` material, nine render shapes, nine
+  geometry-only collision shapes, same 25 voxel registry ids).
+
+### Tests / docs
+
+- New `tests/voxel_slice_test.gd` (85 checks): pack format 2/material/slot/flipbook/tag/light
+  validation, material grouping + blend shader variant, flipbook CUSTOM0 attributes and
+  multi-tile UVs, collision kernel + copy-import, greedy box/face reduction, cache reuse/rebuild,
+  traversable voxels, tags + callable raycast, light budgets/shadows/culling/priority/flicker/
+  unload, torch example content.
+- Rewritten `tests/occlusion_test.gd` (34 checks) for per-render-group surfaces + alpha_blend
+  rules; updated `tests/tests.gd` (231 checks) for material/collision/voxel Studio pages;
+  updated `tests/studio_test.gd` (62 checks) for seven pages + light manager wiring; updated
+  unrelated suite expectations (13 suites total).
+- Full suite 821 -> **935 assertions**; version 0.25.0; new `docs/VOXEL_VERTICAL_SLICE.md`
+  spec, updated CONTENT_PACK, VOXELS_AND_MODELS, STUDIO, ARCHITECTURE, MINI_MINECRAFT,
+  GENERATION, EXTENDING_CONTENT, PROJECT_SKELETON, root/addon READMEs and analysis/questionnaire
+  decisions (Q40b amendment, locked spec decisions).
+
 ## [0.24.0] — 2026-12-31
 
 Generic server-side script timelines + example cutscenes and forced player movement.

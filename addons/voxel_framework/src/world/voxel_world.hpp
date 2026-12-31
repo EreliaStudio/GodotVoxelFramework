@@ -11,11 +11,13 @@
 #include <vector>
 
 #include <godot_cpp/classes/collision_shape3d.hpp>
+#include <godot_cpp/classes/material.hpp>
 #include <godot_cpp/classes/mesh_instance3d.hpp>
 #include <godot_cpp/classes/node3d.hpp>
 #include <godot_cpp/classes/standard_material3d.hpp>
 #include <godot_cpp/classes/static_body3d.hpp>
 #include <godot_cpp/variant/array.hpp>
+#include <godot_cpp/variant/callable.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
 
@@ -123,12 +125,18 @@ namespace vx
 			std::uint64_t volume_version = 0;
 			std::uint64_t mesh_version = 0;
 			godot::MeshInstance3D *mesh = nullptr;
-			godot::MeshInstance3D *mesh_translucent = nullptr;
 			godot::StaticBody3D *body = nullptr;
-			godot::CollisionShape3D *collision = nullptr;
 			int triangles = 0;
-			int translucent_triangles = 0;
+			int alpha_blend_triangles = 0;
 			int vertices = 0;
+			int surfaces = 0;
+			int render_groups = 0;
+			bool collision_built = false;
+			std::uint64_t collision_signature = 0;
+			int collision_boxes = 0;
+			int collision_shapes = 0;
+			int collision_triangles = 0;
+			int collision_triangles_naive = 0;
 		};
 
 		struct LocalEdit
@@ -170,8 +178,9 @@ namespace vx
 
 		// Main-thread world state.
 		std::unique_ptr<Mesher> _main_mesher;
-		godot::Ref<godot::StandardMaterial3D> _material;
-		godot::Ref<godot::StandardMaterial3D> _translucent_material;
+		std::vector<godot::Ref<godot::Material>> _group_materials;
+		godot::Ref<godot::Material> _fallback_material;
+		CollisionSpecPtr _collision_spec;
 		std::map<ChunkCoord, LoadedChunk> _chunks;
 		std::uint64_t _next_version = 0;
 
@@ -188,6 +197,12 @@ namespace vx
 		double _last_mesh_ms = 0.0;
 		MeshStats _last_mesh_stats;
 		MeshStats _total_mesh_stats;
+		int _collision_builds = 0;
+		int _collision_cache_hits = 0;
+		double _collision_build_ms = 0.0;
+		int _loaded_collision_boxes = 0;
+		int _loaded_collision_shapes = 0;
+		int _loaded_collision_triangles = 0;
 
 		void _stop_workers();
 		void _start_workers();
@@ -221,7 +236,9 @@ namespace vx
 		[[nodiscard]] static bool _job_lower_priority(const MeshJob &a, const MeshJob &b) noexcept;
 
 		void _free_chunk_nodes(LoadedChunk &chunk);
+		void _free_collision(LoadedChunk &chunk);
 		void _apply_mesh(LoadedChunk &chunk, const ChunkCoord &coord, const MeshArrays &arrays);
+		void _apply_collision(LoadedChunk &chunk, const ChunkCoord &coord, const Volume &volume);
 		[[nodiscard]] bool _boundary_layer_has_solid(const Volume &volume, int direction) const noexcept;
 		[[nodiscard]] bool _boundary_planes_interact(const Volume &a, int direction, const Volume &b) const noexcept;
 
@@ -289,7 +306,9 @@ namespace vx
 		void reload_content();
 		[[nodiscard]] godot::Dictionary get_stats() const;
 		[[nodiscard]] godot::Dictionary get_chunk_info(const godot::Vector3i &chunk_coord) const;
-		[[nodiscard]] godot::Dictionary raycast_voxel(const godot::Vector3 &from, const godot::Vector3 &direction, float max_distance) const;
+		[[nodiscard]] godot::Dictionary raycast_voxel(const godot::Vector3 &from, const godot::Vector3 &direction, float max_distance, const godot::Callable &filter = godot::Callable()) const;
+		[[nodiscard]] godot::PackedStringArray get_voxel_tags(const godot::Vector3i &global_cell) const;
+		[[nodiscard]] bool has_voxel_tag(const godot::Vector3i &global_cell, const godot::String &tag) const;
 		bool set_voxel(const godot::Vector3i &global_cell, int id);
 		bool set_voxel_oriented(const godot::Vector3i &global_cell, int id, int horizontal_turns, bool vertical_flip);
 		int apply_voxel_edits(const godot::Array &edits);

@@ -256,19 +256,19 @@ generic `VoxelGenerator` and only registers those game passes with data from ser
    `biome_tree_density`: `0.9 * tree_density / 64`).
 5. `rocks` — `MiniPrefabScatterPass` scattering `rock.json` (spacing 11, chance 0.32).
 
-## Negative-Y chunks and translucent voxels
+## Negative-Y chunks and alpha_blend voxels
 
 `VoxelWorld` streams and meshes chunks with negative Y coordinates like any other chunk.
 Generator contexts, prefab buckets, edits/journal and saves use floor-division chunk
 coordinates; game passes can fill negative layers (for example `MiniDataTerrainPass.min_y` /
 profile `min_y`).
 
-Voxel definitions accept `"translucent": true` (pack voxel JSON / `VoxelDefinition.translucent`).
-The mesher emits translucent cells into a separate surface; `VoxelWorld` renders a second
-translucent chunk mesh (`TRANSPARENCY_ALPHA`, double-sided). Translucent neighbours do not hide
-opaque faces behind them; opaque neighbours still hide touching translucent faces; adjacent
-translucent cells cull shared faces. See
-[VOXELS_AND_MODELS.md](VOXELS_AND_MODELS.md#2b-translucent-voxels-water-glass).
+Voxel transparency is declared on the **material** (`alpha_mode: "alpha_blend"`): the mesher
+emits these cells on flagged translucent surfaces (ordered after opaque/alpha_scissor surfaces
+within the chunk's single multi-surface mesh). Alpha-blend neighbours do not hide opaque faces
+behind them; opaque neighbours still hide the touching alpha-blend face; adjacent alpha-blend
+cells cull shared faces. Collision still comes only from the voxel's optional collision shape.
+See [VOXELS_AND_MODELS.md](VOXELS_AND_MODELS.md#2b-chunk-surfaces-and-alpha-blend-voxels).
 
 ## Tests and limitations
 

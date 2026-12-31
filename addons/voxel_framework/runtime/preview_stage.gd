@@ -14,6 +14,7 @@ var camera: Camera3D
 var pivot: Node3D
 var light: DirectionalLight3D
 var fill_light: DirectionalLight3D
+var world_env: WorldEnvironment
 
 var yaw := deg_to_rad(35.0)
 var pitch := deg_to_rad(-22.0)
@@ -52,7 +53,7 @@ func _ready() -> void:
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	environment.glow_enabled = true
 	environment.glow_intensity = 0.25
-	var world_env := WorldEnvironment.new()
+	world_env = WorldEnvironment.new()
 	world_env.environment = environment
 	viewport.add_child(world_env)
 
@@ -80,6 +81,40 @@ func _ready() -> void:
 	viewport.add_child(pivot)
 
 	_update_camera()
+
+
+func set_preview_environment(mode: String) -> void:
+	if world_env == null or world_env.environment == null:
+		return
+	var environment := world_env.environment
+	match mode:
+		"day":
+			environment.background_color = Color("#0A1120")
+			environment.ambient_light_color = Color("#8FA8CC")
+			environment.ambient_light_energy = 0.55
+			environment.glow_intensity = 0.25
+			if light != null:
+				light.light_energy = 1.25
+			if fill_light != null:
+				fill_light.light_energy = 0.45
+		"dark":
+			environment.background_color = Color("#02050A")
+			environment.ambient_light_color = Color("#1B2638")
+			environment.ambient_light_energy = 0.18
+			environment.glow_intensity = 0.65
+			if light != null:
+				light.light_energy = 0.12
+			if fill_light != null:
+				fill_light.light_energy = 0.05
+		_:
+			environment.background_color = Color("#0A1120")
+			environment.ambient_light_color = Color("#8FA8CC")
+			environment.ambient_light_energy = 0.35
+			environment.glow_intensity = 0.45
+			if light != null:
+				light.light_energy = 0.75
+			if fill_light != null:
+				fill_light.light_energy = 0.25
 
 
 func clear_content() -> void:

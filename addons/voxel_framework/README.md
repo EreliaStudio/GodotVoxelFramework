@@ -6,7 +6,16 @@ This folder is the **framework library**. It must stay game-agnostic: no imports
 It provides:
 
 - data-only content packs (`VoxelContentPack`: JSON + PNG, SHA-256 hash, zip, custom content types);
-- shapes, voxels, model parts, models, rigid animations and the occlusion mesher (C++ GDExtension);
+- materials (per-voxel atlas PNG + tile grid + render params + emission), render shapes,
+  geometry-only collision shapes, voxels (single material, slot tiles/flipbook config, free
+  tags, optional light profile), model parts, models, rigid animations, the occlusion mesher
+  (one chunk mesh with one surface per material render group, per-vertex flipbook attributes
+  read by the fixed base voxel shader `shaders/voxel_base.gdshader`) and greedy collision
+  (`BoxShape3D` + `ConcavePolygonShape3D`, per-chunk cache) in the C++ GDExtension;
+- `VoxelLightManager` (`runtime/lights/`): pooled `OmniLight3D`/`SpotLight3D` from loaded
+  chunk light profiles (defaults 32 lights / 4 shadows / 64 m culling, deterministic flicker);
+- tags + callable raycast filter on `VoxelWorld` (`get_voxel_tags`, `has_voxel_tag`,
+  `raycast_voxel(from, dir, max_distance, filter)`);
 - shared model/material caches (`VoxelModelInstance`);
 - generic visual entity catalogue (`runtime/visual/`): `VoxelVisualKit` (`entity` content type
   + Studio **Entités** page), `VoxelVisualEntity` (pure visual model/scale/roles, open subclass
@@ -30,12 +39,15 @@ It provides:
   to all clients as `voxel_script` messages. **No concrete action is built in** (cutscenes,
   forced movement, spawns... are game-layer handlers);
 - data-only save slots + journal export/import (`VoxelSaveStore`);
-- Voxel Studio, creator pages (`VoxelCreatorPage`, `VoxelCreatorSchemaPage`), prefab editor/runtime.
+- Voxel Studio, creator pages (`VoxelCreator` with built-in **Matériaux**, **Forme**,
+  **Collision**, **Voxel**, **Partie**, **Modèle**, **Animation**; `VoxelCreatorPage`,
+  `VoxelCreatorSchemaPage`), prefab editor/runtime.
 
-Design analyses for upcoming generic capabilities (voxel materials/glow/lighting, animated
-textures and render groups, entities/extension points, animation sound cues and rigs, visual
-effects/particles, fluids/water) live in [`docs/analysis/`](docs/analysis/README.md). They
-are proposals, not implemented features.
+Design analyses for upcoming generic capabilities (entities/extension points, animation sound
+cues and rigs, visual effects/particles, fluids/water) live in
+[`docs/analysis/`](docs/analysis/README.md). The voxel vertical slice is implemented in
+0.25.0 (see `docs/VOXEL_VERTICAL_SLICE.md` in the repository root); the remaining analyses are
+proposals, not implemented features.
 
 To use it in a game: copy this directory into your Godot project's `addons/` folder (keep the
 compiled binaries in `bin/`), then follow `docs/PROJECT_SKELETON.md` and

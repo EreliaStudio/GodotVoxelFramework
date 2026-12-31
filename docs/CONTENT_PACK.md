@@ -1,21 +1,22 @@
-# Content pack format (v1)
+# Content pack format (v2)
 
 A content pack is a directory of **data only**: JSON definitions and PNG textures. It never
 contains scripts or executable content. At runtime the game copies `res://starter_pack/` to
 `user://pack/` on first launch; the in-game creator edits that copy. When the bundled starter
 pack has a newer `version` than the working copy, `VoxelContentPack.load_or_create()` replaces
-`user://pack/` with the new starter pack (v1.1.0 adds `wall`/`muret` shapes, six voxels and an
-updated atlas); same-version edits are kept.
+`user://pack/` with the new starter pack.
 
 ```text
 pack/
   pack.json
-  shapes/<id>.json
+  materials/<id>.json
+  shapes/<id>.json              render shapes (slots + UVs)
+  collision_shapes/<id>.json    geometry-only collision shapes
   voxels/<id>.json
   parts/<id>.json
   models/<id>.json
   animations/<id>.json
-  textures/atlas.png
+  textures/materials/<file>.png
   textures/parts/<part_id>.png
 ```
 
@@ -23,27 +24,66 @@ pack/
 
 ```json
 {
-  "format": 1,
+  "format": 2,
   "id": "starter",
   "name": "Starter Pack",
-  "version": "1.1.0",
-  "description": "...",
-  "atlas": { "texture": "textures/atlas.png", "grid": [4, 4] }
+  "version": "2.0.0",
+  "description": "..."
 }
 ```
 
+There is **no global atlas** in v2: every material owns its atlas PNG and tile grid.
+
 ## Custom content types
 
-Besides the built-in folders (`shapes`, `voxels`, `parts`, `models`, `animations`), a pack can
-store game-defined content types in additional folders (e.g. `biomes/`, `quests/`, `recipes/`).
-Each definition is a data-only JSON file `<pack>/<folder>/<id>.json`; the game registers the
-type schema in code (folder, validation, optional builder). All pack files participate in the
-content hash and zip export. See [EXTENDING_CONTENT.md](EXTENDING_CONTENT.md) for the
-`VoxelContentPack` generic API and custom creator pages.
+Besides the built-in folders (`materials`, `shapes`, `collision_shapes`, `voxels`, `parts`,
+`models`, `animations`), a pack can store game-defined content types in additional folders
+(e.g. `biomes/`, `quests/`, `recipes/`). Each definition is a data-only JSON file
+`<pack>/<folder>/<id>.json`; the game registers the type schema in code (folder, validation,
+optional builder). All pack files participate in the content hash and zip export. See
+[EXTENDING_CONTENT.md](EXTENDING_CONTENT.md) for the `VoxelContentPack` generic API and custom
+creator pages.
 
-## Shape
+## Material (`materials/<id>.json`)
 
-Unit-cube convex polygons with a declared slot list:
+```json
+{
+  "id": "torch",
+  "name": "Torche",
+  "atlas": {
+    "texture": "textures/materials/torch.png",
+    "columns": 3,
+    "rows": 3
+  },
+  "tint": [1.0, 1.0, 1.0, 1.0],
+  "roughness": 0.8,
+  "metallic": 0.0,
+  "alpha_mode": "alpha_scissor",
+  "cull_mode": "disabled",
+  "emission": { "color": [1.0, 0.62, 0.2, 1.0], "energy": 1.8 }
+}
+```
+
+- `atlas.texture` is a relative PNG path inside the pack; `columns` / `rows` define an equally
+  sized tile grid (texture width/height must be divisible by columns/rows).
+- Tile index is row-major: `row * columns + col`.
+- Defaults: `tint` white, `roughness` 0.85, `metallic` 0.0, `alpha_mode` `opaque`,
+  `cull_mode` `back`, `emission` black / energy 0.
+- `alpha_mode`: `opaque` (texture alpha ignored, occludes neighbours), `alpha_scissor`
+  (alpha < 0.5 discarded, opaque pass, occludes), `alpha_blend` (translucent surface, does
+  not occlude neighbours).
+- `cull_mode`: `back` or `disabled` (double-sided, needed for crossed quads).
+- `emission` is a material property (bloom/glow) applied to every slot using the material;
+  it is separate from the voxel `light` profile (dynamic lighting).
+- Packs contain no shader code or shader ids: voxels use the addon's fixed base shader.
+- Several voxels may reference the same material, and several materials may reference the same
+  PNG. Render surfaces are grouped by **material render parameters** (texture + grid + tint +
+  roughness + metallic + alpha_mode + cull_mode + emission): equal parameters share one
+  surface, different parameters produce separate surfaces while the PNG stays shared.
+
+## Render shape (`shapes/<id>.json`)
+
+Unit-cube convex polygons with a declared slot list and normalized UVs:
 
 ```json
 {
@@ -63,37 +103,101 @@ Unit-cube convex polygons with a declared slot list:
 ```
 
 - Positions are in `[0, 1]³`; polygons must be convex, coplanar and consistently wound.
-- Default shapes `slab` (half-height slab), `slope` (wedge rising toward +X) and `stairs`
-  (two-step staircase along +X) use sparkle's fixture geometry and orientation convention.
-- CSG default shapes: `wall` (1×1×0.25 panel running along X, centered on Z), `muret` (0.75-high
-  low wall, 0.25 thick, with a 0.34-deep top cap), plus `post`, `window` and `bracket`.
-- At runtime a shape has 8 oriented mesh variants (4 horizontal turns × vertical flip), used
-  for voxel cells carrying orientation bits. For `wall`/`muret`, `turns=0` runs along X and
-  `turns=1` runs along Z, so they form continuous walls when placed side by side.
-- Occlusion classification follows Sparkle: a polygon is a **boundary face** when all its
-  vertices lie on one of the six unit-cube planes (0 or 1 on X/Y/Z); every other polygon
-  (sloped tops, cavity walls, stepped inner faces…) is an **inner-shell** polygon. Boundary
-  faces are clipped exactly against opposite-facing boundary faces of neighbouring voxels in
-  both orientations; inner shells are hidden only when all six neighbours fully occlude the
-  cell, so shapes stay watertight from every visible side.
-- The prefab editor (Voxel Studio) saves block orientations as `turns` (0..3) and `flip` (bool) using the same
-  convention (`orientation = turns | (flip ? 4 : 0)`).
+- The render shape holds **all** visual geometry of the cell, including non-solid geometry
+  such as crossed flame quads, grass or vines (there is no `render_parts`).
+- `uvs` are normalized `[0,1]` inside the slot's image rectangle (one tile, or a multi-tile
+  `tile_span`). Slots are just named regions mapped by the voxel.
+- Default shapes: `cube`, `slab`, `slope`, `stairs` and CSG shapes `wall`, `muret`, `post`,
+  `window`, `bracket`.
+- At runtime a render shape has 8 oriented mesh variants (4 horizontal turns × vertical
+  flip), used for voxel cells carrying orientation bits (`orientation = turns | flip << 2`).
+- Occlusion follows Sparkle: boundary polygons lie on the six unit-cube planes and are
+  clipped exactly against neighbours; inner-shell polygons are hidden only when all six
+  neighbours fully occlude the cell.
 
-## Voxel
+## Collision shape (`collision_shapes/<id>.json`)
+
+Dedicated geometry-only format (no slots, UVs, materials or textures):
 
 ```json
 {
-  "id": "stairs_planks",
-  "name": "Escalier en bois",
-  "registry_id": 15,
-  "shape": "stairs",
-  "slot_sprites": { "side": 8, "top": 8, "bottom": 8, "profile": 8 },
-  "fallback_color": [0.62, 0.45, 0.27, 1.0]
+  "id": "torch_collision",
+  "name": "Torche · poteau",
+  "data": {
+    "polygons": [
+      {"positions": [[0.375, 0, 0.375], [0.625, 0, 0.375], [0.625, 0.62, 0.375], [0.375, 0.62, 0.375]]}
+    ]
+  }
 }
 ```
 
-`registry_id` is the numeric ID stored in the world (0 = air), unique and > 0.
-`slot_sprites` maps each shape slot to an atlas tile index (`row * grid.x + col`).
+- Every polygon is convex, coplanar, 3+ vertices, inside `[0,1]³`, non-degenerate and
+  consistently wound.
+- The Studio **Collision** editor (base cube, add/subtract box, convex prism, face
+  extrude/cut, explicit import-copy from a render shape) bakes operations into final convex
+  polygons.
+- Importing a render shape copies polygon positions only (slots/UVs stripped). There is no
+  runtime link: editing the render shape never changes collision.
+
+## Voxel (`voxels/<id>.json`)
+
+```json
+{
+  "id": "torch",
+  "name": "Torche",
+  "registry_id": 100,
+  "render": { "shape": "torch_render" },
+  "collision": { "shape": "torch_collision" },
+  "material": "torch",
+  "slots": {
+    "post": { "tile": 0 },
+    "flame": {
+      "tile": 1,
+      "tile_span": [1, 1],
+      "animation": { "frame_count": 8, "duration_ms": 800, "frame_stride": 1 }
+    }
+  },
+  "tags": ["light_source", "decorative"],
+  "light": {
+    "type": "omni",
+    "color": [1.0, 0.72, 0.35, 1.0],
+    "energy": 1.6,
+    "range": 9.0,
+    "attenuation": 1.2,
+    "offset": [0.5, 0.75, 0.5],
+    "shadow": true,
+    "priority": 0,
+    "flicker": { "amplitude": 0.08, "speed": 6.0 }
+  }
+}
+```
+
+- `registry_id` is the numeric ID stored in the world (0 = air), unique and > 0.
+- `render.shape` and `material` are required. `collision` is optional: **absent = no
+  collision mesh = traversable** (no separate solid flag).
+- `slots` must map exactly every slot of the render shape:
+  - `tile`: start tile index (frame 0) in the material atlas.
+  - `tile_span`: optional `[w, h]` (default `[1, 1]`) rectangle covered by one frame.
+  - `animation` (optional flipbook): `frame_count` is the total number of frames
+    **including** the start tile (integer >= 2); duration is `duration_ms` (> 0) or
+    `duration` in seconds (> 0), exactly one; `frame_stride` is optional (default
+    `tile_span.x`, e.g. `columns` for a vertical sheet). Frame `f` starts at linear tile
+    `tile + f * frame_stride`; every frame rectangle must fit in the grid and frames must
+    not overlap. No `uv_scroll` and no per-cell phase: all instances animate in sync. UVs
+    are substituted in the fixed base shader from per-vertex `ARRAY_CUSTOM0` data
+    `(start_tile, frame_count, frame_stride, duration_seconds)`.
+- `tags`: optional list of unique non-empty strings. Free game-defined metadata, no reserved
+  tags and no implicit engine semantics. Runtime helpers: `VoxelWorld.get_voxel_tags(cell)` /
+  `has_voxel_tag(cell, tag)` and the `filter` callable of `raycast_voxel(from, direction,
+  max_distance, filter)` called as `filter.call(cell, voxel_id, tags) -> bool` (true accepts,
+  false/non-true skips and continues).
+- `light`: optional dynamic light profile. Defaults: `type` `omni`, color white, `energy`
+  1.0, `range` 8.0, `attenuation` 1.0, `offset` `[0.5, 0.5, 0.5]`, `shadow` true, `priority` 0,
+  `flicker` amplitude 0 / speed 0. Spot fields: `direction` cell-local vector (default
+  `[0,-1,0]`), `angle` degrees 1..180 (default 45), `angle_attenuation` (default 1.0).
+  A client-side `VoxelLightManager` pools `OmniLight3D`/`SpotLight3D` nodes with configurable
+  budgets (defaults: 32 active lights, 4 shadowed lights, 64 m distance culling) and
+  deterministic cell-hash flicker.
 
 ## Part
 
@@ -176,9 +280,9 @@ using Godot's `ZIPPacker` (readable with `ZIPReader`). Hashing/export do not inc
 
 ## External texture workflow
 
-1. Select a part in **Partie**.
-2. Copy the texture path (PNG under `user://pack/textures/parts/<id>.png`) or export it to
-   `user://exports`.
+1. Select a material in **Matériaux** (or a part in **Partie**).
+2. Copy the texture path (PNG under `user://pack/textures/materials/` or
+   `user://pack/textures/parts/`) or export it to `user://exports`.
 3. Repaint the PNG in an external editor.
-4. Press **Recharger** in the Part page — the preview and runtime models pick up the new
-   texture. Saving/exporting the pack includes the updated PNG.
+4. Press **Recharger** in the page (or re-import the material atlas); the preview and runtime
+   models/worlds pick up the new texture. Saving/exporting the pack includes the updated PNG.

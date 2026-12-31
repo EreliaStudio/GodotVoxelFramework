@@ -15,13 +15,14 @@ godot --path . -- --solo       # direct hidden-solo session
 
 | Area | State | Where / notes |
 | --- | --- | --- |
-| Data-only content pack | **Done** | `starter_pack/` seeded to `user://pack` (9 shapes, 25 voxels, 6 parts, 2 models, 2 animations). Studio edits shapes/voxels/parts/models/animations. |
+| Data-only content pack | **Done** | `starter_pack/` seeded to `user://pack` (format 2: 1 shared material, 9 render shapes, 9 collision shapes, 25 voxels, 6 parts, 2 models, 2 animations); the example seeds a `torch` material/render shape/collision shape/voxel. Studio edits materials, render shapes, collision shapes, voxels, parts, models and animations. |
 | Block world | **Done** | `VoxelWorld`: pure streaming/meshing/edits container (no built-in generation; chunks come from the attached `VoxelGenerator` via `chunk_requested` / `supply_chunk_volume`), 16³ chunks, C++ occlusion mesher, exact partial-face clipping, neighbour-aware remesh, collision, DDA raycast, oriented edits, meshing/remesh worker threads 1–4. |
 | Terrain & prefabs | **Done** | `MiniVoxelWorldGenerator extends VoxelGenerator` (generic framework engine); all concrete passes live in `examples/mini_minecraft/generation/` (game layer): `MiniDataTerrainPass` reading the data-only profile from `mods/mini_minecraft/generation/mini_meadow.json` (height + climate fields), `MiniBiomePass` selecting pack `biome` definitions per column (surface voxel + tree density), `MiniPrefabPlacementPass` inserting the plain `spawn_room`/`physics_course` prefabs at world origin, `MiniPrefabScatterPass` scattering trees (chance scaled by biome `tree_density`) and rocks. Framework provides only pass/column interfaces, column cache, prefab buffer/markers and WorkerThreadPool threading. |
 | Player & camera | **Done** | `player.gd`: FPS/TPS toggle `V`, WASD/ZQSD, jump, sprint, step-up, slope limit, `SpringArm3D` TPS camera with wall pull-in, local prediction + smooth server reconciliation. Movement is **server-authoritative**: `MiniPlayerMotion` shared step, `MiniServerPlayers` simulates every player body on the authoritative world from sanitized inputs and pushes state at 20 Hz; clients send inputs only. |
 | Break / place blocks | **Done (creative)** | Left click breaks, right click places the selected voxel, `R` rotates, `F` flips. Client sends edit intents; server validates/applies/journal/broadcasts. |
 | Creative hotbar | **Done (new)** | All pack voxels are paginated in the hotbar (10 per page, preferred blocks first); `1–0` selects, `Page↑/Page↓` cycles pages. A block added in Studio is placeable after pack reload without editing `main.gd`. |
 | Voxel Studio integration | **Done** | `F7` content pack document, `F8` new prefab document, pause menu link; pack save restarts the hidden local server (solo) or rebuilds host world. |
+| Voxel visuals, collision, tags & lights | **Done (v0.25.0)** | Per-voxel material atlases + fixed base voxel shader + slot flipbook tiles, one chunk mesh with one surface per material render group, render/collision shape split, greedy collision (`BoxShape3D` + `ConcavePolygonShape3D`) with per-chunk cache, free voxel tags + callable `raycast_voxel` filter. Example `MiniVoxelTorch` seeds `torch` (handle + crossed flame flipbook quads + post-only collision + omni light profile); torches are placed in `spawn_room`, the environment has glow enabled and a client `VoxelLightManager` pools lights (32 lights / 4 shadows / 64 m defaults, paused while Studio is open). |
 | 3D models & animations | **Done** | `VoxelModelPart` CSG + slots + 512 PNG textures, `VoxelModel` hierarchy, rigid animations, `VoxelModelInstance` shared mesh/material cache. Showcase golem/statue use shared models and `VoxelVisualEntity` (pure visuals). |
 | Generic visual entities | **Done** | `VoxelVisualKit`: data-only `entity` content type + Studio **Entités** page with 3D preview; example seeds `golem_sentinel`/`statue_guardian`. No effect attachment. |
 | Custom content example | **Done** | `biome` data type + **Biomes** page (`mini_game_content.gd`), consumed by `MiniBiomePass`: `temperature`/`humidity` select the biome, `surface_voxel` sets the generated surface, `tree_density` scales tree scatter. Editing and saving a biome changes the generated world. |
@@ -46,6 +47,7 @@ godot --path . -- --solo       # direct hidden-solo session
 | `examples/mini_minecraft/generation/` | Game-layer generation implementations (business logic): `MiniGenerationData`, `MiniDataTerrainPass`, `MiniBiomePass`, `MiniNoiseTerrainPass`, `MiniCavesPass`, `MiniOreVeinsPass`, `MiniReplacePass`, `MiniEmptyChunkPass`, `MiniPrefabPlacementPass`, `MiniPrefabScatterPass`. Nothing here is in the addon. |
 | `examples/mini_minecraft/mini_game_content.gd` | Custom `biome` content type + Biomes page, used by `MiniBiomePass` for generated surfaces and tree density. |
 | `examples/mini_minecraft/mini_game_visuals.gd` | Seeds pure visual entities for the pack. |
+| `examples/mini_minecraft/mini_voxel_torch.gd` | Example voxel toolchain content (`MiniVoxelTorch`): generates the torch atlas PNG and seeds material `torch`, render shape `torch_render`, collision shape `torch_collision`, voxel `torch` (registry 100) into the pack from `MiniVoxelContent.install`. |
 | `mods/mini_minecraft/prefabs/` | Server-only data prefabs (never sent to clients): `spawn_room.json` (with `spawn` marker), `physics_course.json`, `tree_oak.json`, `rock.json`. All carry an `anchor` marker at cell `(0, 0, 0)` (`[0.5, 0.0, 0.5]`) as their placement anchor; `spawn_room` and `physics_course` are inserted at the target origin `(0, 0, 0)` and the player spawn comes from the `spawn` marker. |
 | `mods/mini_minecraft/generation/` | Server-only data-only generation profile `mini_meadow.json` (height + temperature/humidity climate fields, layers, flat spawn plateau). |
 | `mods/mini_minecraft/scripts/` | Server-only data-only script timelines: `spawn_cutscene.json` and `forced_walk.json`, replicated to clients as `voxel_script` payloads. |
@@ -62,7 +64,7 @@ main menu / CLI
   └─ Load: Solo + `--load-save slot` → server imports save before streaming
 
 server (host/dedicated):
-  VoxelContentPack.load_or_create() + game content installs (biomes, entities)
+  VoxelContentPack.load_or_create() + game content installs (biomes, entities, torch)
   snapshot = pack.build_snapshot() + pack hash (SHA-256 of pack directory)
   VoxelWorld + MiniVoxelWorldGenerator.attach(world) (external chunk source, worker_threads 2-4)
     height (data profile in mods/) → biomes (pack biome defs) → spawn_prefabs (plain prefabs at origin) → trees (biome density) / rocks prefab scatter
@@ -76,7 +78,7 @@ client:
   load same pack + installs → snapshot (models/entities available locally)
   VoxelWorld (external chunk source) → VoxelClient.start → hello/welcome
   welcome sets world config/spawn; client auto-observes remote players
-  requested chunks → supply_chunk_volume → occlusion mesh/collision
+  requested chunks → supply_chunk_volume → occlusion mesh/collision → VoxelLightManager pools voxel lights
   spawn prefab chunks loaded + game_ready → teleport spawn → enable controls
   local prediction (player.gd + MiniPlayerMotion) + player_input command every 0.05 s
   authoritative player_state (20 Hz) → apply_server_state (snap > 2.5 m, smooth correction otherwise)
@@ -105,9 +107,24 @@ files changes the generated world on the next server start (server-only, not par
 player pack hash); the spawn room prefab carries a `spawn` marker exposed via
 `generator.get_generated_markers("spawn")`.
 
-Voxels can be marked `"translucent": true` in the pack for water/glass (separate translucent
-chunk surface, correct occlusion against opaque blocks), and negative-Y chunks are streamed and
-generated like any other chunk.
+Voxel transparency comes from materials (`alpha_mode: "alpha_blend"`: separate render surface
+that does not occlude neighbours; `alpha_scissor` for cutout tiles), and negative-Y chunks are
+streamed and generated like any other chunk.
+
+### Torch example (voxel chantier)
+
+`MiniVoxelTorch.install(pack)` (called from `MiniVoxelContent.install` on client and dedicated
+server) writes `textures/materials/torch.png` (3×3 atlas: handle tile 0 + eight flame frames
+tiles 1–8) and seeds:
+- material `torch` (`alpha_scissor`, `cull_mode disabled`, warm emission — emission is
+  material-wide so the wooden post is slightly warm-lit);
+- render shape `torch_render` (post faces slot `post` + two crossed flame quads slot `flame`);
+- collision shape `torch_collision` (post box only: physics never hits the flame);
+- voxel `torch` registry id 100: slots post tile 0 / flame tile 1 `frame_count 8`,
+  `duration_ms 800`, `frame_stride 1`; tags `light_source`, `decorative`; omni light profile
+  energy 1.6 / range 9 / shadow true / deterministic flicker.
+`spawn_room.json` places four torches; the example environment enables glow and the
+`VoxelLightManager` follows the player camera.
 
 ## Base pipeline used by the mini game
 
@@ -120,9 +137,12 @@ generated like any other chunk.
 
 ### Add a block to the mini game today
 
-1. Open Studio (`F7`) → *Forme* → create/select a block shape, save.
-2. *Voxel* → new voxel: registry id automatic/unique, pick the shape, pick atlas sprites per
-   slot, save.
+1. Open Studio (`F7`) → *Forme* → create/select a render shape (slots/UVs), save; *Collision*
+   → create a geometry-only collision shape or use **Importer depuis la forme de rendu**;
+   *Matériaux* → create/import an atlas material.
+2. *Voxel* → new voxel: registry id automatic/unique, pick render shape, optional collision
+   shape (none = traversable), one material, configure each slot tile/flipbook, tags and
+   optional light profile, save.
 3. Pack save reloads snapshot and restarts the local server. The new voxel is immediately in
    the creative hotbar (last page) and placeable. Use *Prefab* documents to build structures
    from it.
@@ -161,12 +181,13 @@ Suggested order (nothing here is implemented yet unless marked):
 
 ## Current validation
 
-`scripts/test.sh` runs the full suite — **821 assertions**:
-207 contract + 32 occlusion + 58 streaming + 117 extensibility + 41 shared foundation +
-44 visual entities + 101 generator + 18 script runtime + 61 real ENet multiplayer + 60 save/load +
-23 walkability + 59 studio integration. Tests drive the real example scene for the menu, hidden-solo startup,
-Studio, pack-save server restart, creative hotbar paging and the data/column/biome/prefab
-generator pipeline (server mods profile + prefabs, biome selection/surface/tree density,
-columns, scatter filters/variants/markers, negative-Y chunks, translucent voxels, prefab
-buffer spill and eviction, threaded generation, multi-world ENet switching/save
-catalogue/selection/restore).
+`scripts/test.sh` runs the full suite — **935 assertions**:
+231 contract + 85 voxel slice + 34 occlusion + 58 streaming + 117 extensibility + 41 shared
+foundation + 44 visual entities + 101 generator + 18 script runtime + 61 real ENet multiplayer +
+60 save/load + 23 walkability + 62 studio integration. Tests drive the real example scene for
+the menu, hidden-solo startup, Studio (seven content pages, materials/collision/voxel editing),
+pack-save server restart, creative hotbar paging, voxel materials/flipbook/collision/tags/
+raycast/lights, torch content and the data/column/biome/prefab generator pipeline (server mods
+profile + prefabs, biome selection/surface/tree density, columns, scatter filters/variants/
+markers, negative-Y chunks, alpha_blend voxels, prefab buffer spill and eviction, threaded
+generation, multi-world ENet switching/save catalogue/selection/restore).

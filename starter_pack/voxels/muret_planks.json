@@ -1,18 +1,24 @@
 {
-  "fallback_color": [
-    0.620000004768372,
-    0.449999988079071,
-    0.270000010728836,
-    1.0
-  ],
+  "collision": {
+    "shape": "muret_collision"
+  },
   "id": "muret_planks",
+  "material": "starter",
   "name": "Muret en bois",
   "registry_id": 23.0,
-  "shape": "muret",
-  "slot_sprites": {
-    "bottom": 8.0,
-    "cut": 8.0,
-    "side": 8.0,
-    "top": 8.0
-  }
+  "render": {
+    "shape": "muret"
+  },
+  "slots": {
+    "bottom": {
+      "tile": 8.0
+    },
+    "side": {
+      "tile": 8.0
+    },
+    "top": {
+      "tile": 8.0
+    }
+  },
+  "tags": []
 }

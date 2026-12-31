@@ -18,6 +18,7 @@ var pack: VoxelContentPack
 var snapshot: Dictionary = {}
 var world: VoxelWorld
 var player: CharacterBody3D
+var _light_manager: VoxelLightManager
 var studio: VoxelStudio
 var showcase_root: Node3D
 var showcase_mesh_cache: Dictionary = {}
@@ -120,6 +121,13 @@ func _ready() -> void:
 	player.position = _spawn_position
 	add_child(player)
 	world.set_stream_target(player.get_path())
+	_light_manager = VoxelLightManager.new()
+	_light_manager.name = "VoxelLightManager"
+	add_child(_light_manager)
+	_light_manager.world = world
+	var player_camera = player.get("camera")
+	if player_camera is Camera3D:
+		_light_manager.camera = player_camera
 	_cutscene_director = MiniCutsceneDirector.new()
 	_cutscene_director.name = "CutsceneDirector"
 	add_child(_cutscene_director)
@@ -176,6 +184,9 @@ func _build_environment() -> void:
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	environment.ambient_light_energy = 0.75
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	environment.glow_enabled = true
+	environment.glow_intensity = 0.45
+	environment.glow_bloom = 0.08
 	environment.fog_enabled = true
 	environment.fog_light_color = Color("#9FB9D6")
 	environment.fog_density = 0.003
@@ -409,6 +420,8 @@ func _open_new_prefab_in_studio() -> void:
 
 func _on_studio_opened() -> void:
 	_state = "studio"
+	if _light_manager != null:
+		_light_manager.enabled = false
 	if _pause_menu != null:
 		_pause_menu.visible = false
 	if _hud != null:
@@ -419,6 +432,9 @@ func _on_studio_opened() -> void:
 
 func _on_studio_closed() -> void:
 	_state = "playing"
+	if _light_manager != null:
+		_light_manager.enabled = true
+		_light_manager.refresh()
 	if _hud != null:
 		_hud.visible = true
 	if _pause_menu != null:

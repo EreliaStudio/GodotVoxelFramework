@@ -1,18 +1,24 @@
 {
-  "fallback_color": [
-    0.469999998807907,
-    0.579999983310699,
-    0.479999989271164,
-    1.0
-  ],
+  "collision": {
+    "shape": "cube_collision"
+  },
   "id": "moss_stone",
+  "material": "starter",
   "name": "Pierre moussue",
   "registry_id": 9.0,
-  "shape": "cube",
-  "slot_sprites": {
-    "bottom": 10.0,
-    "cut": 10.0,
-    "side": 10.0,
-    "top": 10.0
-  }
+  "render": {
+    "shape": "cube"
+  },
+  "slots": {
+    "bottom": {
+      "tile": 10.0
+    },
+    "side": {
+      "tile": 10.0
+    },
+    "top": {
+      "tile": 10.0
+    }
+  },
+  "tags": []
 }

@@ -762,7 +762,8 @@ func _refresh_inventory() -> void:
 		button.focus_mode = Control.FOCUS_NONE
 		button.custom_minimum_size = Vector2(172, 58)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.tooltip_text = "%s (ID %d · forme %s)" % [str(def.get("name", "Voxel")), rid, str(def.get("shape", ""))]
+		var render_info: Dictionary = def.get("render", {}) if def.get("render", null) is Dictionary else {}
+		button.tooltip_text = "%s (ID %d · forme %s · matériau %s)" % [str(def.get("name", "Voxel")), rid, str(render_info.get("shape", "")), str(def.get("material", ""))]
 		button.pressed.connect(_on_inventory_item_pressed.bind(rid))
 		_fill_item_button(button, def)
 		_inventory_grid.add_child(button)
@@ -799,21 +800,28 @@ func _fill_item_button(button: Button, def: Dictionary) -> void:
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(name_label)
-	var sub := Ui.muted("%s · #%d" % [str(def.get("shape", "cube")), int(def.get("registry_id", 0))])
+	var render_info: Dictionary = def.get("render", {}) if def.get("render", null) is Dictionary else {}
+	var sub := Ui.muted("%s · #%d" % [str(render_info.get("shape", "cube")), int(def.get("registry_id", 0))])
 	sub.add_theme_font_size_override("font_size", 10)
 	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(sub)
 
 
 func _make_icon(def: Dictionary, icon_size: float) -> Control:
-	var sprite_index := _primary_sprite(def)
-	if pack != null and pack.atlas_texture != null and sprite_index >= 0 and pack.atlas_grid.x > 0 and pack.atlas_grid.y > 0:
-		var tile_w := float(pack.atlas_texture.get_width()) / float(pack.atlas_grid.x)
-		var tile_h := float(pack.atlas_texture.get_height()) / float(pack.atlas_grid.y)
-		var col := sprite_index % pack.atlas_grid.x
-		var row := sprite_index / pack.atlas_grid.x
+	var material_id := str(def.get("material", "")) if def.get("material", null) is String else ""
+	var tile := _primary_tile(def)
+	var material_def: Dictionary = pack.material_defs.get(material_id, {}) if pack != null else {}
+	var atlas_def: Dictionary = material_def.get("atlas", {}) if material_def.get("atlas", null) is Dictionary else {}
+	var columns := maxi(1, int(atlas_def.get("columns", 1)))
+	var rows := maxi(1, int(atlas_def.get("rows", 1)))
+	var texture: Texture2D = pack.material_texture(material_id) if pack != null and material_id != "" else null
+	if texture != null and tile >= 0:
+		var tile_w := float(texture.get_width()) / float(columns)
+		var tile_h := float(texture.get_height()) / float(rows)
+		var col := tile % columns
+		var row := tile / columns
 		var atlas_tex := AtlasTexture.new()
-		atlas_tex.atlas = pack.atlas_texture
+		atlas_tex.atlas = texture
 		atlas_tex.region = Rect2(col * tile_w, row * tile_h, tile_w, tile_h)
 		atlas_tex.filter_clip = true
 		var rect := TextureRect.new()
@@ -825,25 +833,35 @@ func _make_icon(def: Dictionary, icon_size: float) -> Control:
 		rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		return rect
 	var swatch := ColorRect.new()
-	swatch.color = VoxelContentPack.color_of(def.get("fallback_color", [0.7, 0.76, 0.86, 1.0]))
+	var tint: Array = material_def.get("tint", [0.7, 0.76, 0.86, 1.0]) if material_def.get("tint", null) is Array else [0.7, 0.76, 0.86, 1.0]
+	swatch.color = VoxelContentPack.color_of(tint)
 	swatch.custom_minimum_size = Vector2(icon_size, icon_size)
 	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return swatch
 
 
-func _primary_sprite(def: Dictionary) -> int:
-	var sprites: Dictionary = def.get("slot_sprites", {})
-	if sprites.is_empty():
+func _primary_tile(def: Dictionary) -> int:
+	if pack == null:
 		return -1
-	var shape: VoxelShape = pack.shape_resource(str(def.get("shape", ""))) if pack != null else null
+	var render_info: Dictionary = def.get("render", {}) if def.get("render", null) is Dictionary else {}
+	var shape_id := str(render_info.get("shape", ""))
+	var shape: VoxelShape = pack.shape_resource(shape_id)
+	var slots: Dictionary = def.get("slots", {}) if def.get("slots", null) is Dictionary else {}
+	var preferred: Array = []
 	if shape != null:
 		for slot in shape.get_slots():
-			if sprites.has(str(slot)):
-				return int(sprites[str(slot)])
-	for slot_key in sprites:
-		return int(sprites[slot_key])
+			preferred.append(str(slot))
+	if preferred.has("top"):
+		preferred.erase("top")
+		preferred.push_front("top")
+	if preferred.has("side"):
+		preferred.erase("side")
+		preferred.insert(1 if not preferred.is_empty() else 0, "side")
+	for slot in preferred:
+		var cfg = slots.get(str(slot), null)
+		if cfg is Dictionary and (cfg as Dictionary).has("tile"):
+			return int((cfg as Dictionary)["tile"])
 	return -1
-
 
 func _short_name(rid: int) -> String:
 	if HOTBAR_SHORT_NAMES.has(rid):

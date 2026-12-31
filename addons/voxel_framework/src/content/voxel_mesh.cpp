@@ -39,8 +39,9 @@ namespace vx
 		return QuadUvs;
 	}
 
-	void MeshSpec::finalize(ShapeDefinition fallback)
+	void MeshSpec::finalize(ShapeDefinition fallback, std::int32_t group_count)
 	{
+		render_group_count = std::max<std::int32_t>(0, group_count);
 		std::stable_sort(shapes.begin(), shapes.end(), [](const ShapeDefinition &a, const ShapeDefinition &b) {
 			return a.id < b.id;
 		});
@@ -55,6 +56,8 @@ namespace vx
 		}
 		fallback.id = 0;
 		fallback.index = static_cast<std::uint32_t>(shapes.size());
+		fallback.render_group = render_group_count;
+		fallback.alpha_blend = false;
 		shapes.push_back(std::move(fallback));
 		const std::size_t lookup_size = max_id >= 0
 											? std::min<std::size_t>(kFastLookupLimit, static_cast<std::size_t>(max_id) + 1)
@@ -145,39 +148,6 @@ namespace vx
 			}
 		}
 		return true;
-	}
-
-	MeshArrays build_convex_polygons_mesh(const std::vector<std::vector<Vector3>> &polygons)
-	{
-		MeshArrays arrays;
-		for (const auto &polygon : polygons)
-		{
-			if (polygon.size() < 3)
-			{
-				continue;
-			}
-			const Vector3 normal = polygon_normal(polygon);
-			for (std::size_t i = 1; i + 1 < polygon.size(); ++i)
-			{
-				// Clockwise winding (Godot front faces).
-				MeshVertex a;
-				a.position = polygon[0];
-				a.normal = normal;
-				a.color = Color(1, 1, 1, 1);
-				MeshVertex b;
-				b.position = polygon[i + 1];
-				b.normal = normal;
-				b.color = Color(1, 1, 1, 1);
-				MeshVertex c;
-				c.position = polygon[i];
-				c.normal = normal;
-				c.color = Color(1, 1, 1, 1);
-				arrays.vertices.push_back(a);
-				arrays.vertices.push_back(b);
-				arrays.vertices.push_back(c);
-			}
-		}
-		return arrays;
 	}
 
 	std::uint64_t volume_hash(const Volume &volume)

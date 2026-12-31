@@ -1,6 +1,6 @@
 # Godot Voxel Framework
 
-**v0.24.0 — generic voxel framework (addon) + separate example game layer: generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, translucent voxels), pure streaming/meshing `VoxelWorld` with an external chunk source (no built-in terrain generator), example biomes driving generated terrain surfaces and tree density, generic pass/column-pass interfaces + pipeline engine (column cache, prefab buffer/markers, threaded execution) with **no built-in generation algorithm** (Perlin, data profiles, terrain rules, caves/ores/scatter live in the example/game layer) + native C++ pass interface header, server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet transport (`VoxelServer`/`VoxelClient`, multi-world hosting/switching, per-player streaming, optional server-authoritative player states; solo/host/dedicated/menu orchestration stays in the example game layer), server-simulated FPS/TPS movement with client prediction/reconciliation in the example, generic data-only server script/timeline runner (`VoxelScriptRunner`, replicated to all clients; concrete actions like forced movement/cutscene camera live in the example), multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
+**v0.25.0 — generic voxel framework (addon) + separate example game layer: voxel vertical slice (per-voxel material atlases + fixed base voxel shader, slot flipbook tiles, one chunk mesh with one surface per material render group, render/collision shape split with geometry-only collision shapes + greedy collision cache, free voxel tags + callable raycast filter, pooled realistic lights), generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, alpha_blend materials), pure streaming/meshing `VoxelWorld` with an external chunk source (no built-in terrain generator), example biomes driving generated terrain surfaces and tree density, generic pass/column-pass interfaces + pipeline engine (column cache, prefab buffer/markers, threaded execution) with **no built-in generation algorithm** (Perlin, data profiles, terrain rules, caves/ores/scatter live in the example/game layer) + native C++ pass interface header, server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet transport (`VoxelServer`/`VoxelClient`, multi-world hosting/switching, per-player streaming, optional server-authoritative player states; solo/host/dedicated/menu orchestration stays in the example game layer), server-simulated FPS/TPS movement with client prediction/reconciliation in the example, generic data-only server script/timeline runner (`VoxelScriptRunner`, replicated to all clients; concrete actions like forced movement/cutscene camera live in the example), multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
 This repository separates **the framework from the game**:
 
 - **`addons/voxel_framework/`** — the reusable framework: data-only content packs, visual
@@ -15,10 +15,11 @@ This repository separates **the framework from the game**:
   data-only packs.
 
 A Godot 4.8 addon built on a C++23 GDExtension (`godot-cpp` 10.0.1-stable) plus runtime GDScript.
-Visual content is declared **before gameplay**, as data-only JSON + PNG in the pack: shapes,
-voxels, free-form parts (arms, legs, weapons...), models assembled through slots, rigid
-animations and pure visual entities (shared model + scale + animation roles; no gameplay, no
-attached effects). The **ready-made in-game Voxel Studio** edits all of it with an open-files
+Visual content is declared **before gameplay**, as data-only JSON + PNG in the pack: materials
+(atlas PNG + tile grid + render params), render shapes, geometry-only collision shapes, voxels
+(one material, slot tile/flipbook config, free tags, optional light profile), free-form parts
+(arms, legs, weapons...), models assembled through slots, rigid animations and pure visual
+entities (shared model + scale + animation roles; no gameplay, no attached effects). The **ready-made in-game Voxel Studio** edits all of it with an open-files
 bar, 3D previews and prefab documents (empty 1×1 grid at `y=0`, creative fly, inventory +
 shortcut bar, oriented blocks, tagged markers). Visual effects are **not part of the framework
 right now**; the intended future design (static/mobile effects, child effects, texture
@@ -122,12 +123,17 @@ paths in `MiniServerPlayers` and the client/host `MiniCutsceneDirector` (camera 
 control lock). See [docs/SCRIPTS.md](docs/SCRIPTS.md).
 
 Under the hood the world uses a **Sparkle-style occlusion mesher** (exact partial-face clipping,
-orientations, inner shells, neighbour-chunk occlusion, persistent template/cache reuse) and a
-**multi-observer streamer** (chunks streamed around the local player *and* networked players,
-with priorities and a remote chunk source for clients). See
-[docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
+orientations, inner shells, neighbour-chunk occlusion, persistent template/cache reuse, one
+mesh per chunk with one surface per material render group, per-vertex flipbook data consumed
+by the fixed base voxel shader), **greedy per-chunk collision** (`BoxShape3D` merged boxes +
+`ConcavePolygonShape3D` coplanar faces with a signature cache) and a **multi-observer streamer**
+(chunks streamed around the local player *and* networked players, with priorities and a remote
+chunk source for clients). `VoxelLightManager` pools voxel `light` profiles into
+`OmniLight3D`/`SpotLight3D` nodes (defaults 32 lights / 4 shadows / 64 m culling, deterministic
+flicker). See [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) and
+[docs/VOXELS_AND_MODELS.md](docs/VOXELS_AND_MODELS.md).
 
-The bundled starter pack (v1.1.0) is copied to `user://pack` on first launch. The content
+The bundled starter pack (format 2, v2.0.0) is copied to `user://pack` on first launch. The content
 document edits that copy; saving reloads the content **and restarts the authoritative server**
 (fresh hidden local server for Solo, or rebuilds the generated world in a player-hosted session)
 before the client reconnects. When the bundled starter pack version is newer than the working
@@ -138,9 +144,11 @@ copy, it replaces `user://pack` so new default shapes reach existing players. De
 
 ```text
 addons/voxel_framework/        THE FRAMEWORK (library, zero game rules, no imports from examples/)
-  src/                         C++ GDExtension: CSG shapes, occlusion mesher, volumes, models, animations, streaming world
+  src/                         C++ GDExtension: CSG render/collision shapes, materials, occlusion mesher, greedy collision, volumes, models, animations, streaming world
+  shaders/voxel_base.gdshader  fixed addon base voxel shader (atlas, flipbook UV substitution, alpha, emission)
   runtime/content_pack.gd      data-only pack (JSON + PNG), deterministic SHA-256, zip, custom content types
-  runtime/creator/             VoxelCreator + open VoxelCreatorPage / VoxelCreatorSchemaPage API
+  runtime/creator/             VoxelCreator (seven built-in pages: Matériaux, Forme, Collision, Voxel, Partie, Modèle, Animation) + open VoxelCreatorPage / VoxelCreatorSchemaPage API
+  runtime/lights/              VoxelLightManager: pooled OmniLight3D/SpotLight3D from voxel light profiles
   runtime/studio/              VoxelStudio open-files HUD: content document + prefab tabs
   runtime/prefab/              PrefabStore/Editor/Stage/FlyCamera + PrefabRuntime (blocks + markers)
   runtime/visual/              generic visual entity catalogue: entity content type/page, VoxelVisualEntity, VoxelVisualPreview
@@ -254,17 +262,20 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   to close with save/discard/cancel confirmation), **+ Prefab** for a new empty document, and
   **Fermer (Échap)**. Tabs keep their own stage/camera/hotbar/markers; reopening the studio
   restores open tabs and the last active document.
-- **Content document** — embedded `VoxelCreator` with the five pages **Forme**, **Voxel**,
-  **Partie**, **Modèle**, **Animation**, validation status and pack save (`pack_saved`).
+- **Content document** — embedded `VoxelCreator` with the seven pages **Matériaux**, **Forme**
+  (render shape), **Collision** (separate geometry-only editor), **Voxel**, **Partie**,
+  **Modèle**, **Animation**, validation status and pack save (`pack_saved`).
 - **Prefab document** (`PrefabEditor`, one per tab):
   - empty stage showing only a dark plane and a **1×1 grid at `y=0`** (48×48 cells, blocks in
     cells `y=0..47`), rendered with batched `MultiMesh`es; no terrain, no streaming, no console;
   - **creative fly camera** — ZQSD/WASD horizontal flight, Space up, Shift down, Ctrl fast, Alt
     slow; `Tab` toggles the UI cursor for panels/buttons;
   - **blocks** — right click places, left click breaks, `R` rotates 0/90/180/270°, `T` flips
-    vertically, translucent ghost preview of the oriented shape;
-  - **creative inventory + shortcut bar** (`E`) — every pack voxel with atlas icon, name, shape
-    and ID; 9-slot shortcut bar (`1`–`9`, mouse wheel) assigned by clicking inventory items,
+    vertically, translucent ghost preview of the oriented shape (voxel meshes use their
+    material's fixed-shader material);
+  - **creative inventory + shortcut bar** (`E`) — every pack voxel with material atlas icon
+    (slot `top`/`side` preferred), name, render shape, material and ID; 9-slot shortcut bar
+    (`1`–`9`, mouse wheel) assigned by clicking inventory items,
     clear-slot action;
   - **tagged ghost markers** (`M` mode) — placed on the grid or block faces (right click),
     edited or deleted in a dialog (left click near a marker or in the list): free tag with
@@ -344,10 +355,13 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   source), meshing/remesh worker pool (1–4 threads, default 2), **occlusion-aware meshing**
   ported from Sparkle's principle — boundary vs inner-shell classification, exact 2D clipping
   against neighbour boundary polygons (all 8 orientations: 4 horizontal turns + vertical flip),
-  full-face/cube shortcuts, isolated-cell fast path, neighbour-chunk occlusion, translucent
-  voxel surfaces and occlusion rules, persistent per-worker templates and a thread-safe
-  occlusion cache — shared render/collision triangles, `StaticBody3D` + concave collision, DDA
-  voxel raycast, oriented voxel placement (`set_voxel_oriented`), batch edits
+  full-face/cube shortcuts, isolated-cell fast path, neighbour-chunk occlusion, alpha_blend
+  surfaces and occlusion rules, per-vertex flipbook data, persistent per-worker templates and a
+  thread-safe occlusion cache; one multi-surface `MeshInstance3D` per chunk with surfaces
+  grouped by material render parameters, fixed base voxel shader; collision built only from
+  geometry-only collision shapes with greedy `BoxShape3D` + `ConcavePolygonShape3D` merging and
+  per-chunk signature cache; DDA voxel raycast with optional callable filter and
+  `get_voxel_tags`/`has_voxel_tag`; oriented voxel placement (`set_voxel_oriented`), batch edits
   (`apply_voxel_edits`) remeshing only touched/affected neighbour chunks, content reload.
 - **Per-player streaming + real multiplayer**: local observer (can be disabled on dedicated
   servers with `local_observer_enabled`) + extra observers around every networked player
@@ -479,16 +493,19 @@ scripts/build.sh
 GODOT=/path/to/godot scripts/test.sh
 ```
 
-The full suite currently runs **821 headless assertions** (207 contract + 32 occlusion + 58
-streaming + 117 extensibility + 41 shared foundation + 44 visual entities + 101 generator + 18
-script runtime + 61 real ENet multiplayer + 60 save/load + 23 walkability + 59 studio integration).
+The full suite currently runs **935 headless assertions** (231 contract + 85 voxel slice +
+34 occlusion + 58 streaming + 117 extensibility + 41 shared foundation + 44 visual entities +
+101 generator + 18 script runtime + 61 real ENet multiplayer + 60 save/load + 23 walkability +
+62 studio integration).
 
 ## Repository layout
 
 ```text
 addons/voxel_framework/
   src/geometry/voxel_csg.*        BSP CSG, prism/box builders, shell analysis
-  src/content/voxel_content.*     VoxelShape, VoxelDefinition, VoxelRegistry, orientation meshes
+  src/content/voxel_content.*     VoxelShape, VoxelMaterial, VoxelDefinition, VoxelRegistry, orientation meshes
+  src/content/voxel_collision.*   VoxelCollisionShape + greedy chunk collision builder/cache
+  shaders/voxel_base.gdshader     fixed addon base voxel shader (atlas/flipbook/alpha/emission)
   src/content/voxel_mesh.*        Volume (ids + orientations), baked MeshSpec shapes, buffers, hashes
   src/content/voxel_occlusion.*   exact 2D clipping, full-face test, thread-safe occlusion cache
   src/content/voxel_mesher.*      occlusion templates, neighbour-aware mesher, isolated fast path
@@ -515,12 +532,13 @@ examples/mini_minecraft/          separate example game layer built from the fra
   mini_world_generator.gd         example pipeline registering game-layer passes (no chunk algorithm in addon)
   generation/                     game-layer passes + data/profile loader (MiniGenerationData, MiniDataTerrainPass, MiniBiomePass, MiniPrefab*Pass, ...)
   mini_game_visuals.gd            example seeded pure visual entities
-  mini_game_content.gd            example custom content type (Biome, consumed by MiniBiomePass) + custom Biomes page
-mods/mini_minecraft/              server-only mods data: prefabs/ (spawn_room, physics_course, tree_oak, rock) + generation/mini_meadow.json
-starter_pack/                     bundled data-only content pack (v1.1.0)
+  mini_voxel_torch.gd             example torch content (atlas PNG, material, render/collision shapes, voxel with flipbook + light)
+  mini_game_content.gd            example custom content type (Biome, consumed by MiniBiomePass) + torch seeding + custom Biomes page
+mods/mini_minecraft/              server-only mods data: prefabs/ (spawn_room with torches, physics_course, tree_oak, rock) + generation/mini_meadow.json
+starter_pack/                     bundled data-only content pack (format 2, v2.0.0)
 tools/                            starter pack generator, Sparkle shape fixtures, validate, capture
-tests/                            tests.gd, occlusion_test.gd, world_streaming_test.gd, extensibility_test.gd, shared_foundation_test.gd, visual_test.gd, generator_test.gd, multiplayer_test.gd, save_load_test.gd, walk_test.gd, studio_test.gd, fixtures/
-docs/                             ARCHITECTURE.md, VOXELS_AND_MODELS.md, MINI_MINECRAFT.md, COMMON_FOUNDATION.md, CONTENT_PACK.md, STUDIO.md, MULTIPLAYER.md, GENERATION.md, SCRIPTS.md, PROJECT_SKELETON.md, VISUAL_CONTENT.md, EXTENDING_CONTENT.md, screenshots
+tests/                            tests.gd, voxel_slice_test.gd, occlusion_test.gd, world_streaming_test.gd, extensibility_test.gd, shared_foundation_test.gd, visual_test.gd, generator_test.gd, multiplayer_test.gd, save_load_test.gd, walk_test.gd, studio_test.gd, fixtures/
+docs/                             ARCHITECTURE.md, VOXELS_AND_MODELS.md, VOXEL_VERTICAL_SLICE.md, MINI_MINECRAFT.md, COMMON_FOUNDATION.md, CONTENT_PACK.md, STUDIO.md, MULTIPLAYER.md, GENERATION.md, SCRIPTS.md, PROJECT_SKELETON.md, VISUAL_CONTENT.md, EXTENDING_CONTENT.md, screenshots
 ```
 
 Start with **[docs/VOXELS_AND_MODELS.md](docs/VOXELS_AND_MODELS.md)** (base voxel/model

@@ -20,7 +20,7 @@ as tools, even though they ship visual behavior?
 **Recommendation:** Yes to the strict content boundary. Shader presets in addon code are
 allowed as generic tools; all concrete content stays in the games/examples.
 
-**Answer:** **DECIDED — No shader in the addon.** The addon only provides the shader registration mechanism by id; even generic presets (flipbook, fresnel, dissolve...) live game/example side. Exception clarified in Q40b: the single fixed, non-modifiable base render shader used for voxels and characters is part of the addon renderer.
+**Answer:** **DECIDED — No shader in the addon.** The addon only provides the shader registration mechanism by id; even generic presets (flipbook, fresnel, dissolve...) live game/example side. Exception clarified in Q40b (amended during voxel spec): two fixed, non-modifiable base render shaders (one for voxels, one for characters) are part of the addon renderer; the character shader comes in the character/entity chantier.
 
 ## Q3 — Existing tests and demo content
 

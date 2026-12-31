@@ -17,6 +17,8 @@ void initialize_voxel_framework_module(ModuleInitializationLevel p_level)
 		return;
 	}
 	ClassDB::register_class<vx::VoxelShape>();
+	ClassDB::register_class<vx::VoxelMaterial>();
+	ClassDB::register_class<vx::VoxelCollisionShape>();
 	ClassDB::register_class<vx::VoxelDefinition>();
 	ClassDB::register_class<vx::VoxelRegistry>();
 	ClassDB::register_class<vx::VoxelModelPart>();

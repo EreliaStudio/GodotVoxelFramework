@@ -35,6 +35,8 @@ namespace vx
 		std::uint64_t occlusion_local_hits = 0;
 		std::uint64_t template_builds = 0;
 		std::uint64_t triangles = 0;
+		std::uint64_t surfaces = 0;
+		std::uint64_t alpha_blend_triangles = 0;
 	};
 
 	[[nodiscard]] godot::Dictionary mesh_stats_to_dict(const MeshStats &stats);
@@ -72,7 +74,8 @@ namespace vx
 			bool isolated_built = false;
 			bool has_inner = false;
 			bool is_full_cube = false;
-			bool translucent = false;
+			bool alpha_blend = false;
+			std::int32_t render_group = 0;
 		};
 
 		MeshSpecPtr _spec;

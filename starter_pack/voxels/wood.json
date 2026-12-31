@@ -1,18 +1,24 @@
 {
-  "fallback_color": [
-    0.479999989271164,
-    0.349999994039536,
-    0.219999998807907,
-    1.0
-  ],
+  "collision": {
+    "shape": "cube_collision"
+  },
   "id": "wood",
+  "material": "starter",
   "name": "Bois",
   "registry_id": 4.0,
-  "shape": "cube",
-  "slot_sprites": {
-    "bottom": 5.0,
-    "cut": 4.0,
-    "side": 4.0,
-    "top": 5.0
-  }
+  "render": {
+    "shape": "cube"
+  },
+  "slots": {
+    "bottom": {
+      "tile": 5.0
+    },
+    "side": {
+      "tile": 4.0
+    },
+    "top": {
+      "tile": 5.0
+    }
+  },
+  "tags": []
 }

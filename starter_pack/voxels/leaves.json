@@ -1,18 +1,24 @@
 {
-  "fallback_color": [
-    0.219999998807907,
-    0.479999989271164,
-    0.270000010728836,
-    1.0
-  ],
+  "collision": {
+    "shape": "cube_collision"
+  },
   "id": "leaves",
+  "material": "starter",
   "name": "Feuilles",
   "registry_id": 5.0,
-  "shape": "cube",
-  "slot_sprites": {
-    "bottom": 6.0,
-    "cut": 6.0,
-    "side": 6.0,
-    "top": 6.0
-  }
+  "render": {
+    "shape": "cube"
+  },
+  "slots": {
+    "bottom": {
+      "tile": 6.0
+    },
+    "side": {
+      "tile": 6.0
+    },
+    "top": {
+      "tile": 6.0
+    }
+  },
+  "tags": []
 }

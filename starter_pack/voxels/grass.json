@@ -1,18 +1,24 @@
 {
-  "fallback_color": [
-    0.340000003576279,
-    0.579999983310699,
-    0.310000002384186,
-    1.0
-  ],
+  "collision": {
+    "shape": "cube_collision"
+  },
   "id": "grass",
+  "material": "starter",
   "name": "Herbe",
   "registry_id": 3.0,
-  "shape": "cube",
-  "slot_sprites": {
-    "bottom": 1.0,
-    "cut": 1.0,
-    "side": 3.0,
-    "top": 2.0
-  }
+  "render": {
+    "shape": "cube"
+  },
+  "slots": {
+    "bottom": {
+      "tile": 1.0
+    },
+    "side": {
+      "tile": 3.0
+    },
+    "top": {
+      "tile": 2.0
+    }
+  },
+  "tags": []
 }

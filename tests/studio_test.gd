@@ -110,7 +110,10 @@ func _run() -> void:
 	_check(not hud.visible and not bool(player.get("physics_enabled")), "opening the studio hides the game HUD and pauses the player")
 	_check(studio._tabs_box.get_child_count() == 1, "open-files bar starts with the content pack tab")
 	_check(studio.get_open_documents()[0]["title"].contains("Contenu"), "content tab shows the pack name")
-	_check(pack_editor.get_page("voxel") != null and pack_editor.get_page("model") != null and pack_editor.get_page("animation") != null, "content document embeds the five Voxel Creator pages")
+	_check(pack_editor.get_page("material") != null and pack_editor.get_page("shape") != null and pack_editor.get_page("collision_shape") != null and pack_editor.get_page("voxel") != null and pack_editor.get_page("model") != null and pack_editor.get_page("animation") != null, "content document embeds the seven Voxel Creator pages (Materials, Shape, Collision, Voxel, Part, Model, Animation)")
+	var light_manager: VoxelLightManager = main.get("_light_manager")
+	_check(light_manager != null and light_manager.max_lights == 32 and light_manager.max_shadow_lights == 4 and is_equal_approx(light_manager.max_distance, 64.0), "example wires a VoxelLightManager with default 32/4/64 budget")
+	_check(light_manager != null and not light_manager.enabled, "opening the studio pauses voxel light manager pooling")
 	_check(studio._masked_lights.size() > 0, "studio isolates its prefab lighting from the game lights while open")
 	main.call("_unhandled_input", _key(KEY_F7))
 	_check(studio.is_open() and str(main.get("_state")) == "studio", "gameplay shortcuts are ignored while the studio is open")
@@ -119,6 +122,7 @@ func _run() -> void:
 	_check(not studio.is_open() and str(main.get("_state")) == "playing", "Escape closes the studio and returns to gameplay")
 	_check(hud.visible and bool(player.get("physics_enabled")) and player.camera.current, "closing the studio restores HUD, player controls and camera")
 	_check(studio._masked_lights.is_empty(), "closing the studio restores game light masks")
+	_check(light_manager != null and light_manager.enabled, "closing the studio re-enables voxel lights")
 
 	# ---- F8 -> new prefab tab directly in the studio ----
 	main.call("_unhandled_input", _key(KEY_F8))
