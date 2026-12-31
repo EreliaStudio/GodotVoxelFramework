@@ -39,7 +39,7 @@ godot --path . -- --solo       # direct hidden-solo session
 | `examples/mini_minecraft/generation/` | Game-layer generation implementations (business logic): `MiniGenerationData`, `MiniDataTerrainPass`, `MiniBiomePass`, `MiniNoiseTerrainPass`, `MiniCavesPass`, `MiniOreVeinsPass`, `MiniReplacePass`, `MiniEmptyChunkPass`, `MiniPrefabPlacementPass`, `MiniPrefabScatterPass`. Nothing here is in the addon. |
 | `examples/mini_minecraft/mini_game_content.gd` | Custom `biome` content type + Biomes page, used by `MiniBiomePass` for generated surfaces and tree density. |
 | `examples/mini_minecraft/mini_game_visuals.gd` | Seeds pure visual entities for the pack. |
-| `mods/mini_minecraft/prefabs/` | Server-only data prefabs (never sent to clients): `spawn_room.json` (with `spawn` marker), `physics_course.json`, `tree_oak.json`, `rock.json`. `spawn_room` and `physics_course` are plain prefabs inserted at world origin; the player spawn comes from the `spawn` marker. |
+| `mods/mini_minecraft/prefabs/` | Server-only data prefabs (never sent to clients): `spawn_room.json` (with `spawn` marker), `physics_course.json`, `tree_oak.json`, `rock.json`. All carry an `origin` marker at cell `(0, 0, 0)` (`[0.5, 0.0, 0.5]`) as their placement anchor; `spawn_room` and `physics_course` are inserted at the target origin `(0, 0, 0)` and the player spawn comes from the `spawn` marker. |
 | `mods/mini_minecraft/generation/` | Server-only data-only generation profile `mini_meadow.json` (height + temperature/humidity climate fields, layers, flat spawn plateau). |
 | `examples/mini_minecraft/main.tscn` | Root scene. |
 
@@ -148,9 +148,9 @@ Suggested order (nothing here is implemented yet unless marked):
 
 ## Current validation
 
-`scripts/test.sh` runs the full suite — **791 assertions**:
+`scripts/test.sh` runs the full suite — **795 assertions**:
 207 contract + 32 occlusion + 58 streaming + 117 extensibility + 41 shared foundation +
-44 visual entities + 97 generator + 56 real ENet multiplayer + 57 save/load + 23 walkability +
+44 visual entities + 101 generator + 56 real ENet multiplayer + 57 save/load + 23 walkability +
 59 studio integration. Tests drive the real example scene for the menu, hidden-solo startup,
 Studio, pack-save server restart, creative hotbar paging and the data/column/biome/prefab
 generator pipeline (server mods profile + prefabs, biome selection/surface/tree density,

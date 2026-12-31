@@ -13,6 +13,9 @@ extends RefCounted
 ## (floor of the world position) for convenience.
 
 const DEFAULT_PREFAB_DIR := PrefabStore.DEFAULT_DIR
+## Markers with one of these tags anchor a prefab's placement: the marker's containing cell
+## is aligned to the requested placement cell (priority order: `origin`, then `anchor`).
+const DEFAULT_ANCHOR_TAGS := ["origin", "anchor"]
 
 
 static func normalize_turns(turns: int) -> int:
@@ -85,14 +88,75 @@ static func transform_marker(marker: Dictionary, turns: int = 0) -> Dictionary:
 	}
 
 
-## Builds world-space edits, markers and bounds for `data` placed at `origin` (cell) with
-## `turns` quarter-turns. Result:
+## Returns the anchor marker of a prefab (`markers`, raw prefab data): the first marker
+## matching `anchor_tags` in priority order (`origin` then `anchor` by default), or `{}`.
+static func find_anchor_marker(markers: Array, anchor_tags: Array = DEFAULT_ANCHOR_TAGS) -> Dictionary:
+	for tag_variant in anchor_tags:
+		var tag := str(tag_variant).strip_edges()
+		if tag == "":
+			continue
+		for marker_variant in markers:
+			if marker_variant is Dictionary and str((marker_variant as Dictionary).get("tag", "")).strip_edges() == tag:
+				return (marker_variant as Dictionary).duplicate(true)
+	return {}
+
+
+## Integer cell containing a marker point (`floor(position)`). Marker positions are points
+## (grid centres / block-face centres); this cell is what anchor placement aligns on the world
+## cell grid.
+static func anchor_cell(marker: Dictionary) -> Vector3i:
+	var local := _read_position(marker.get("position", Vector3.ZERO))
+	return Vector3i(floori(local.x), floori(local.y), floori(local.z))
+
+
+## Resolves where the prefab's local block origin must be placed so that its `origin`/`anchor`
+## marker lands on `target_origin` (integer cell). Without an anchor marker the prefab local
+## origin is placed directly at `target_origin`. Returns
+## `{origin, target_origin, anchor_found, anchor_tag, anchor_cell, anchor_rotated_cell,
+## anchor_marker}`.
+static func resolve_placement_origin(data: Dictionary, target_origin: Vector3i = Vector3i.ZERO, turns: int = 0, anchor_tags: Array = DEFAULT_ANCHOR_TAGS) -> Dictionary:
+	var normalized := normalize_turns(turns)
+	var markers_variant = data.get("markers", [])
+	var markers: Array = markers_variant if markers_variant is Array else []
+	var anchor := find_anchor_marker(markers, anchor_tags) if not anchor_tags.is_empty() else {}
+	if anchor.is_empty():
+		return {
+			"origin": target_origin,
+			"target_origin": target_origin,
+			"anchor_found": false,
+			"anchor_tag": "",
+			"anchor_cell": Vector3i.ZERO,
+			"anchor_rotated_cell": Vector3i.ZERO,
+			"anchor_marker": {},
+		}
+	var local_cell := anchor_cell(anchor)
+	var rotated_cell := transform_cell(local_cell, normalized)
+	return {
+		"origin": target_origin - rotated_cell,
+		"target_origin": target_origin,
+		"anchor_found": true,
+		"anchor_tag": str(anchor.get("tag", "")).strip_edges(),
+		"anchor_cell": local_cell,
+		"anchor_rotated_cell": rotated_cell,
+		"anchor_marker": anchor,
+	}
+
+
+## Builds world-space edits, markers and bounds for `data` placed at `origin` (target cell)
+## with `turns` quarter-turns. If the prefab has an `origin`/`anchor` marker, that marker's
+## containing cell is aligned to `origin` (so `origin` is the anchor target cell); pass an
+## empty `anchor_tags` array to disable anchor alignment.
+## Result:
 ## `{edits: [{cell, id, turns, flip}], markers: [{id, tag, text, position, local_position,
 ##   prefab_position, cell}], bounds: AABB (world), local_bounds: AABB (rotated prefab),
-##   origin, turns, block_count, marker_count}`.
-static func build_prefab(data: Dictionary, origin: Vector3i = Vector3i.ZERO, turns: int = 0) -> Dictionary:
+##   origin (effective local origin), target_origin (requested cell), anchor_found, anchor_tag,
+##   anchor_cell, anchor_rotated_cell, anchor_marker, anchor_world_cell, turns, block_count,
+##   marker_count}`.
+static func build_prefab(data: Dictionary, origin: Vector3i = Vector3i.ZERO, turns: int = 0, anchor_tags: Array = DEFAULT_ANCHOR_TAGS) -> Dictionary:
 	var normalized := normalize_turns(turns)
-	var origin_vec := Vector3(origin)
+	var placement := resolve_placement_origin(data, origin, normalized, anchor_tags)
+	var resolved_origin: Vector3i = placement.get("origin", origin)
+	var origin_vec := Vector3(resolved_origin)
 	var edits: Array = []
 	var markers: Array = []
 	var has_bounds := false
@@ -108,7 +172,7 @@ static func build_prefab(data: Dictionary, origin: Vector3i = Vector3i.ZERO, tur
 				continue
 			var pos: Array = rotated_block["pos"]
 			var local_cell := Vector3i(int(pos[0]), int(pos[1]), int(pos[2]))
-			var world_cell := origin + local_cell
+			var world_cell := resolved_origin + local_cell
 			edits.append({
 				"cell": world_cell,
 				"id": int(rotated_block["id"]),
@@ -151,12 +215,20 @@ static func build_prefab(data: Dictionary, origin: Vector3i = Vector3i.ZERO, tur
 	var local_size := max_point - min_point if has_bounds else Vector3.ZERO
 	var local_bounds := AABB(min_point, local_size)
 	var bounds := AABB(min_point + origin_vec, local_size) if has_bounds else AABB()
+	var anchor_found := bool(placement.get("anchor_found", false))
 	return {
 		"edits": edits,
 		"markers": markers,
 		"bounds": bounds,
 		"local_bounds": local_bounds,
-		"origin": origin,
+		"origin": resolved_origin,
+		"target_origin": origin,
+		"anchor_found": anchor_found,
+		"anchor_tag": str(placement.get("anchor_tag", "")),
+		"anchor_cell": placement.get("anchor_cell", Vector3i.ZERO),
+		"anchor_rotated_cell": placement.get("anchor_rotated_cell", Vector3i.ZERO),
+		"anchor_marker": placement.get("anchor_marker", {}),
+		"anchor_world_cell": origin if anchor_found else Vector3i.ZERO,
 		"turns": normalized,
 		"block_count": edits.size(),
 		"marker_count": markers.size(),
@@ -209,7 +281,8 @@ static func apply_to_world(
 		prefab,
 		origin: Vector3i = Vector3i.ZERO,
 		turns: int = 0,
-		prefab_dir: String = DEFAULT_PREFAB_DIR) -> Dictionary:
+		prefab_dir: String = DEFAULT_PREFAB_DIR,
+		anchor_tags: Array = DEFAULT_ANCHOR_TAGS) -> Dictionary:
 	var data: Dictionary
 	var loaded_path := ""
 	if prefab is Dictionary:
@@ -225,7 +298,7 @@ static func apply_to_world(
 	var errors := PrefabStore.validate(data)
 	if not errors.is_empty():
 		return {"ok": false, "error": " ; ".join(errors)}
-	var built := build_prefab(data, origin, turns)
+	var built := build_prefab(data, origin, turns, anchor_tags)
 	var edits: Array = built["edits"]
 	var applied := 0
 	if world == null:

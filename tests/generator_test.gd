@@ -374,6 +374,40 @@ func _run() -> void:
 	var placement_stats := placement_gen.prefab_buffer.stats()
 	_check(placement_gathered == placement_expected and int(placement_stats.placements) == 1 and int(placement_stats.multi_chunk_placements) == 1, "MiniPrefabPlacementPass writes explicit prefabs across chunks through the shared buffer (registered once)")
 
+	# Anchored prefabs: an `origin` or `anchor` marker cell drives placement at the target cell.
+	var anchor_prefab := {
+		"blocks": [
+			{"pos": [0, 0, 0], "id": 7, "turns": 0, "flip": false},
+			{"pos": [1, 0, 0], "id": 8, "turns": 0, "flip": false},
+		],
+		"markers": [
+			{"id": 1, "tag": "anchor", "text": "fallback", "position": [1.5, 1.0, 0.5]},
+			{"id": 2, "tag": "origin", "text": "prioritaire", "position": [5.5, 2.0, 3.5]},
+			{"id": 3, "tag": "spawn", "text": "", "position": [0.5, 0.0, 0.5]},
+		],
+	}
+	var anchor_built := PrefabRuntime.build_prefab(anchor_prefab, Vector3i(10, 4, 20), 1)
+	var anchor_built_cells := _edit_cell_map(anchor_built.get("edits", []))
+	var anchor_built_origin_marker := PrefabRuntime.find_marker(anchor_built.get("markers", []), "origin")
+	_check(bool(anchor_built.get("anchor_found", false)) and str(anchor_built.get("anchor_tag", "")) == "origin" and anchor_built.get("origin") == Vector3i(7, 2, 25) and anchor_built.get("target_origin") == Vector3i(10, 4, 20) and anchor_built_cells.has(Vector3i(7, 2, 25)) and anchor_built_cells.has(Vector3i(7, 2, 24)) and anchor_built_origin_marker.get("cell", Vector3i.ZERO) == Vector3i(10, 4, 20), "PrefabRuntime aligns the origin/anchor marker cell to the placement target (rotation applied, origin preferred over anchor)")
+	var anchor_only_prefab := {
+		"blocks": [{"pos": [0, 0, 0], "id": 7, "turns": 0, "flip": false}],
+		"markers": [{"id": 1, "tag": "anchor", "text": "", "position": [1.5, 1.0, 0.5]}],
+	}
+	var anchor_only_built := PrefabRuntime.build_prefab(anchor_only_prefab, Vector3i(5, 6, 7), 0)
+	var plain_built := PrefabRuntime.build_prefab(anchor_only_prefab, Vector3i(5, 6, 7), 0, [])
+	_check(bool(anchor_only_built.get("anchor_found", false)) and str(anchor_only_built.get("anchor_tag", "")) == "anchor" and anchor_only_built.get("origin") == Vector3i(4, 5, 7) and _edit_cell_map(anchor_only_built.get("edits", [])).has(Vector3i(4, 5, 7)) and not bool(plain_built.get("anchor_found", true)) and plain_built.get("origin") == Vector3i(5, 6, 7), "the anchor tag works when origin is absent and anchor alignment can be disabled explicitly")
+	var anchored_placement := MiniPrefabPlacementPass.new("anchored_placement")
+	anchored_placement.placements = [{"prefab_data": anchor_only_prefab, "origin": Vector3i(5, 6, 7), "turns": 0}]
+	var anchored_gen := VoxelGenerator.new()
+	anchored_gen.chunk_size = 8
+	anchored_gen.add_pass(MiniEmptyChunkPass.new())
+	anchored_gen.add_pass(anchored_placement)
+	var anchored_cells := _chunk_cells(anchored_gen.generate_chunk(Vector3i.ZERO), Vector3i.ZERO, 8)
+	var anchored_markers := anchored_gen.get_generated_markers("anchor")
+	_check(anchored_cells.has(Vector3i(4, 5, 7)) and anchored_markers.size() == 1 and anchored_markers[0].get("cell", Vector3i.ZERO) == Vector3i(5, 6, 7) and (anchored_markers[0].position as Vector3).distance_to(Vector3(5.5, 6.0, 7.5)) < 0.001, "MiniPrefabPlacementPass aligns prefab anchor markers to the placement target cell")
+	_check(MiniPrefabScatterPass._compute_reach(anchor_prefab) >= 6, "scatter reach accounts for the anchor marker offset when splitting prefabs across chunks")
+
 	# ------------------------------------------------------------------
 	# 5c. Generic noise/Perlin height pass + height-at integration.
 	# ------------------------------------------------------------------

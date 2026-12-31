@@ -2,6 +2,38 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.21.0] — 2026-12-31
+
+Tagged prefab markers become placement anchors (`origin` / `anchor`).
+
+### Added
+
+- `PrefabRuntime.DEFAULT_ANCHOR_TAGS = ["origin", "anchor"]`, `find_anchor_marker`,
+  `anchor_cell` and `resolve_placement_origin`: the anchor marker's containing cell
+  (`floor(position)`) is aligned to the requested placement target cell, with quarter-turn
+  rotation applied and `origin` preferred over `anchor`. Prefabs without an anchor marker keep
+  the legacy local-origin placement.
+- `PrefabRuntime.build_prefab` / `apply_to_world` accept `anchor_tags` (empty array disables
+  anchor alignment) and return effective `origin`, `target_origin`, `anchor_found`,
+  `anchor_tag`, `anchor_cell`, `anchor_rotated_cell`, `anchor_marker`, `anchor_world_cell`.
+- `VoxelPrefabBuffer.place` (and therefore `context.place_prefab`, `MiniPrefabPlacementPass`,
+  `MiniPrefabScatterPass`) resolves anchors automatically (`options.anchor_tags` override),
+  stores the effective origin/anchor metadata in placements, and scatter reach accounts for
+  the anchor offset so anchored prefabs remain seamless across chunk borders.
+- Prefab editor: `origin` suggestion chip/color and marker-dialog hint explaining that
+  `origin`/`anchor` markers define the placement cell; existing example prefabs
+  (`spawn_room`, `physics_course`, `tree_oak`, `rock`) carry an `origin` marker at
+  `[0.5, 0.0, 0.5]` (cell `(0, 0, 0)`).
+
+### Tests / docs
+
+- `tests/generator_test.gd`: 97 → 101 checks (anchor alignment with rotation and `origin`
+  priority, `anchor` fallback, explicit opt-out, `MiniPrefabPlacementPass` anchoring,
+  scatter reach with anchor offset).
+- Full suite 791 → 795 assertions (101 generator).
+- Docs updated (STUDIO, GENERATION, ARCHITECTURE, COMMON_FOUNDATION, MINI_MINECRAFT,
+  README); version 0.21.0.
+
 ## [0.20.0] — 2026-12-30
 
 Plain prefabs at world origin and pack biomes wired into world generation.

@@ -118,13 +118,16 @@ func prepare_generation(_p_seed: int) -> void:
 	_load_variants()
 
 
-## Maximum horizontal reach of the prefab over all four quarter turns (plus 1 cell margin).
+## Maximum horizontal reach of the prefab over all four quarter turns (plus 1 cell margin),
+## relative to its placement target cell (including any origin/anchor marker offset).
 static func _compute_reach(data: Dictionary) -> int:
 	var blocks_variant = data.get("blocks", [])
 	if not (blocks_variant is Array):
 		return 1
 	var reach := 1
 	for turns in 4:
+		var placement := PrefabRuntime.resolve_placement_origin(data, Vector3i.ZERO, turns)
+		var base_origin: Vector3i = placement.get("origin", Vector3i.ZERO)
 		for block_variant in blocks_variant:
 			if not (block_variant is Dictionary):
 				continue
@@ -133,7 +136,7 @@ static func _compute_reach(data: Dictionary) -> int:
 			if not (pos is Array) or pos.size() < 3:
 				continue
 			var cell := Vector3i(int(pos[0]), int(pos[1]), int(pos[2]))
-			var rotated := PrefabRuntime.transform_cell(cell, turns)
+			var rotated := PrefabRuntime.transform_cell(cell, turns) + base_origin
 			reach = maxi(reach, maxi(absi(rotated.x), absi(rotated.z)) + 1)
 	return reach
 

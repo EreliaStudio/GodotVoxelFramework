@@ -242,7 +242,11 @@ through `opened`/`closed` (the studio handles mouse capture and cameras itself).
   `{format: 1, id, name, blocks: [{pos:[x,y,z], id, turns, flip}], markers: [{id, tag, text,
   position:[x,y,z]}]}`. Blocks are sorted by cell; validation checks format, name, block
   positions/ids/turns/duplicates, marker tags/text/positions/ids. Markers are never rendered by
-  the game: they are metadata for the future game layer (spawns, anchors, connections, chests).
+  the game: they are metadata read by the game layer (spawns, anchors, connections, chests).
+  Tags `origin` / `anchor` are placement anchors: `PrefabRuntime` aligns the marker's
+  containing cell to the target cell (rotation applied; `origin` preferred over `anchor`);
+  `PrefabRuntime.build_prefab`/`apply_to_world`, `VoxelPrefabBuffer`,
+  `MiniPrefabPlacementPass` and `MiniPrefabScatterPass` all resolve anchors automatically.
 
 ## Threading
 
@@ -300,7 +304,7 @@ custom page registration and the demo "Biomes" page; `tests/shared_foundation_te
 checks) covers the Erelia/Vaylora shared base (two-game pack/model/animation sharing, model
 cache and snapshot spawning, prefab runtime transforms/placement/markers, game-layer
 data-driven terrain supplied through the external generator and removal of legacy VoxelWorld
-terrain APIs); `tests/visual_test.gd` (44 checks) covers the generic visual entity catalogue/pages/previews; `tests/generator_test.gd` (97 checks) covers the generic pass pipeline and example game passes (context, passes, column cache/eviction, example game-layer passes (`MiniDataTerrainPass` profiles/rules, `MiniBiomePass` biome selection/surface/tree density, `MiniPrefabPlacementPass`/`MiniPrefabScatterPass` filters/variants/jitter/markers + biome density chance, `MiniCavesPass`/`MiniOreVeinsPass`/`MiniReplacePass`), prefab buffer buckets/spill/eviction, negative-Y generation/streaming, attached streaming, demo pipeline using all pack biomes); `tests/multiplayer_test.gd` (56
+terrain APIs); `tests/visual_test.gd` (44 checks) covers the generic visual entity catalogue/pages/previews; `tests/generator_test.gd` (101 checks) covers the generic pass pipeline and example game passes (context, passes, column cache/eviction, example game-layer passes (`MiniDataTerrainPass` profiles/rules, `MiniBiomePass` biome selection/surface/tree density, `MiniPrefabPlacementPass`/`MiniPrefabScatterPass` filters/variants/jitter/markers + biome density chance + anchor markers, `MiniCavesPass`/`MiniOreVeinsPass`/`MiniReplacePass`), prefab buffer buckets/spill/eviction, anchor placement (rotation/priority/opt-out/placement pass/scatter reach), negative-Y generation/streaming, attached streaming, demo pipeline using all pack biomes); `tests/multiplayer_test.gd` (56
 checks) runs real ENet dedicated/listen-server integration with client subprocesses,
 including a multi-world dedicated server (parallel worlds, per-world journals/cells, client
 world switch with config/chunks/journal transfer);

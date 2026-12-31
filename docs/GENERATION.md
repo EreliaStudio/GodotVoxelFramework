@@ -202,14 +202,20 @@ iterate anchors on a world grid (see the example scatter pass).
 ## Prefab services (generic, no generation policy)
 
 - **`VoxelPrefabBuffer`** (`generator.prefab_buffer`): a pass calls `context.place_prefab()`
-  with its own prefab data/origin/turns; the prefab is expanded once and split into per-chunk
-  buckets. Prefabs larger than a chunk are generated across borders seamlessly; very large
+  with its own prefab data/origin/turns; `origin` is the target cell for the prefab's
+  `origin`/`anchor` marker when present (otherwise its local block origin). The prefab is
+  expanded once and split into per-chunk buckets. Prefabs larger than a chunk are generated across borders seamlessly; very large
   prefabs (`spill_chunk_threshold`/`spill_block_threshold`) spill to lazy buckets; bucket and
   placement caches are bounded (`max_cached_buckets`/`max_placements`) and evicted entries are
   recomputed deterministically. `stats()` reports placements/buckets/overflow/spill/evictions.
 - **Markers**: `PrefabRuntime` converts prefab markers to world space; the generator records
   them once per placement (`get_generated_markers(tag)`, `prefab_markers_generated`) with a
-  `placement_key`. Markers stay server-side with the prefabs.
+  `placement_key`. Markers stay server-side with the prefabs. Markers tagged `origin` or
+  `anchor` (priority `origin` then `anchor`) are placement anchors: their containing cell is
+  aligned to the placement target cell (rotation applied); `PrefabRuntime.build_prefab`,
+  `apply_to_world`, `VoxelPrefabBuffer`, `MiniPrefabPlacementPass` and
+  `MiniPrefabScatterPass` all use this rule (scatter reach accounts for the anchor offset;
+  `options.anchor_tags` / empty array disables or customizes tags).
 - **Distribution convention**: player pack (`starter_pack/` → `user://pack`, hashed) vs
   server-only `mods/` (prefabs, generation data, server gameplay data; not hashed, never sent
   to clients).
@@ -265,14 +271,15 @@ translucent cells cull shared faces. See
 
 ## Tests and limitations
 
-`tests/generator_test.gd` (97 checks) covers the generic script pass interface and engine
+`tests/generator_test.gd` (101 checks) covers the generic script pass interface and engine
 (context buffers/hashes/noise, pass ordering/callables/alias, column cache hits/eviction,
 prefab buffer buckets/spill/eviction, generated markers, negative-Y, `WorkerThreadPool`
 threaded generation) and exercises the example game passes (`MiniGenerationData`,
 `MiniDataTerrainPass`, `MiniBiomePass`, `MiniNoiseTerrainPass`, `MiniCavesPass`,
 `MiniOreVeinsPass`, `MiniReplacePass`, `MiniPrefabPlacementPass`, `MiniPrefabScatterPass`)
 through the same generic engine and demo pipeline (pack biomes select surfaces and tree
-density; editing a biome changes generated output).
+density; editing a biome changes generated output; anchored prefabs resolve their
+`origin`/`anchor` marker cell).
 
 The native C++ contract is header-only (`voxel_generation_pass.hpp`); there is no built-in
 native pass implementation in the addon. A public native plugin ABI/loader for third-party C++

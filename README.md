@@ -1,6 +1,6 @@
 # Godot Voxel Framework
 
-**v0.20.0 — generic voxel framework (addon) + separate example game layer: generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, translucent voxels), pure streaming/meshing `VoxelWorld` with an external chunk source (no built-in terrain generator), example biomes driving generated terrain surfaces and tree density, generic pass/column-pass interfaces + pipeline engine (column cache, prefab buffer/markers, threaded execution) with **no built-in generation algorithm** (Perlin, data profiles, terrain rules, caves/ores/scatter live in the example/game layer) + native C++ pass interface header, server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet multiplayer (hosted by player or dedicated program, solo = hidden local server, multi-world hosting/switching), per-player streaming, multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
+**v0.21.0 — generic voxel framework (addon) + separate example game layer: generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, translucent voxels), pure streaming/meshing `VoxelWorld` with an external chunk source (no built-in terrain generator), example biomes driving generated terrain surfaces and tree density, generic pass/column-pass interfaces + pipeline engine (column cache, prefab buffer/markers, threaded execution) with **no built-in generation algorithm** (Perlin, data profiles, terrain rules, caves/ores/scatter live in the example/game layer) + native C++ pass interface header, server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet multiplayer (hosted by player or dedicated program, solo = hidden local server, multi-world hosting/switching), per-player streaming, multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
 This repository separates **the framework from the game**:
 
 - **`addons/voxel_framework/`** — the reusable framework: data-only content packs, visual
@@ -249,11 +249,14 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   - **creative inventory + shortcut bar** (`E`) — every pack voxel with atlas icon, name, shape
     and ID; 9-slot shortcut bar (`1`–`9`, mouse wheel) assigned by clicking inventory items,
     clear-slot action;
-  - **tagged markers** (`M` mode) — placed on the grid or block faces (right click), edited or
-    deleted in a dialog (left click near a marker or in the list): free tag with suggestion
-    chips (`anchor`, `connection`, `spawnA`, `ChestA`) and a hidden text note. In the editor
-    they are colored gizmos + billboard labels; in game they are pure metadata, never rendered
-    to the player;
+  - **tagged ghost markers** (`M` mode) — placed on the grid or block faces (right click),
+    edited or deleted in a dialog (left click near a marker or in the list): free tag with
+    suggestion chips (`origin`, `anchor`, `connection`, `spawnA`, `ChestA`) and a hidden text
+    note. In the editor they are colored gizmos + billboard labels; in game they are pure
+    metadata, never rendered to the player. A marker tagged `origin` or `anchor` is the
+    **placement anchor**: its containing cell (`floor(position)`) is aligned to the target
+    cell when the prefab is inserted (`PrefabRuntime`, `VoxelPrefabBuffer`,
+    `MiniPrefabPlacementPass`, `MiniPrefabScatterPass`), with rotation applied;
   - **data-only prefabs** — saved as JSON under `user://prefabs/<id>.json` (blocks sorted with
     orientation + markers with tag/text/position), listed in the left panel; clicking a saved
     prefab opens its tab (or activates it if already open). No console: just editors.
@@ -412,7 +415,7 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   data-only save/reload/hash, pure `VoxelVisualEntity` (roles, velocity mapping/fallbacks,
   shared cache, subclass hook, no attached effect nodes/fields), 3D preview, Studio page CRUD
   and the example entities.
-- `tests/generator_test.gd` — **97 assertions** on the framework pass interface/engine and the example game-layer passes: context buffers/hashes/noise, pass ordering/callables/alias, column cache hits/bounded eviction, prefab buffer buckets/spill/eviction and markers, runtime `WorkerThreadPool` threaded generation, negative-Y generation/streaming, demo pipeline, and the example passes (`MiniDataTerrainPass` layers/flat regions/rules, `MiniBiomePass` biome selection/surface/tree-density scaling, `MiniPrefabPlacementPass`/`MiniPrefabScatterPass` filters/variants/jitter/markers, `MiniCavesPass`/`MiniOreVeinsPass`/`MiniReplacePass`).
+- `tests/generator_test.gd` — **101 assertions** on the framework pass interface/engine and the example game-layer passes: context buffers/hashes/noise, pass ordering/callables/alias, column cache hits/bounded eviction, prefab buffer buckets/spill/eviction and markers, anchor/origin marker placement (rotation, priority, fallback, opt-out, placement pass, scatter reach), runtime `WorkerThreadPool` threaded generation, negative-Y generation/streaming, demo pipeline, and the example passes (`MiniDataTerrainPass` layers/flat regions/rules, `MiniBiomePass` biome selection/surface/tree-density scaling, `MiniPrefabPlacementPass`/`MiniPrefabScatterPass` filters/variants/jitter/markers, `MiniCavesPass`/`MiniOreVeinsPass`/`MiniReplacePass`).
 - `tests/multiplayer_test.gd` — **56 real ENet assertions**: dedicated server subprocess +
   two client subprocesses at different areas (handshake/game_ready, 30-chunk per-player
   streaming union + remote-player auto observers, bidirectional edits, events, player table,
@@ -449,8 +452,8 @@ scripts/build.sh
 GODOT=/path/to/godot scripts/test.sh
 ```
 
-The full suite currently runs **791 headless assertions** (207 contract + 32 occlusion + 58
-streaming + 117 extensibility + 41 shared foundation + 44 visual entities + 97 generator + 56
+The full suite currently runs **795 headless assertions** (207 contract + 32 occlusion + 58
+streaming + 117 extensibility + 41 shared foundation + 44 visual entities + 101 generator + 56
 real ENet multiplayer + 57 save/load + 23 walkability + 59 studio integration).
 
 ## Repository layout

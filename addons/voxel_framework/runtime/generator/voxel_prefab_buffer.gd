@@ -16,6 +16,8 @@ extends RefCounted
 ##
 ## The buffer is only a cache: output is always the deterministic result of
 ## `PrefabRuntime.build_prefab(prefab, origin, turns)` clipped to the requested chunk.
+## `origin` is the target placement cell; if the prefab has an `origin`/`anchor` marker,
+## `PrefabRuntime` aligns that marker's cell to `origin` (override with `options.anchor_tags`).
 
 var chunk_size: int = 16
 ## A placement touching more chunks than this is spilled (lazy buckets).
@@ -111,7 +113,10 @@ func _place_unlocked(prefab: Dictionary, origin: Vector3i, turns: int, options: 
 	if _placements.has(key):
 		return key
 	var normalized_turns := posmod(turns, 4)
-	var built := PrefabRuntime.build_prefab(prefab, origin, normalized_turns)
+	var anchor_tags = options.get("anchor_tags", PrefabRuntime.DEFAULT_ANCHOR_TAGS)
+	if not (anchor_tags is Array):
+		anchor_tags = PrefabRuntime.DEFAULT_ANCHOR_TAGS
+	var built := PrefabRuntime.build_prefab(prefab, origin, normalized_turns, anchor_tags)
 	var edits: Array = built.get("edits", [])
 	var markers: Array = built.get("markers", [])
 	var touched: Dictionary = {}
@@ -122,7 +127,12 @@ func _place_unlocked(prefab: Dictionary, origin: Vector3i, turns: int, options: 
 	var spilled := touched.size() > spill_chunk_threshold or edits.size() > spill_block_threshold
 	var record := {
 		"key": key,
-		"origin": origin,
+		"origin": built.get("origin", origin),
+		"target_origin": origin,
+		"anchor_found": bool(built.get("anchor_found", false)),
+		"anchor_tag": str(built.get("anchor_tag", "")),
+		"anchor_cell": built.get("anchor_cell", Vector3i.ZERO),
+		"anchor_world_cell": built.get("anchor_world_cell", Vector3i.ZERO),
 		"turns": normalized_turns,
 		"edits": edits,
 		"markers": markers,
@@ -277,6 +287,11 @@ func _get_placement_unlocked(placement_key: String) -> Dictionary:
 	return {
 		"key": placement_key,
 		"origin": record.get("origin", Vector3i.ZERO),
+		"target_origin": record.get("target_origin", Vector3i.ZERO),
+		"anchor_found": bool(record.get("anchor_found", false)),
+		"anchor_tag": str(record.get("anchor_tag", "")),
+		"anchor_cell": record.get("anchor_cell", Vector3i.ZERO),
+		"anchor_world_cell": record.get("anchor_world_cell", Vector3i.ZERO),
 		"turns": int(record.get("turns", 0)),
 		"blocks": int(record.get("blocks", 0)),
 		"markers": (record.get("markers", []) as Array).size(),

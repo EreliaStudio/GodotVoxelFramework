@@ -25,7 +25,7 @@ const HOTBAR_SHORT_NAMES := {
 const DEFAULT_VIEW_POSITION := Vector3(9.0, 7.0, 12.0)
 const DEFAULT_VIEW_YAW := 35.0
 const DEFAULT_VIEW_PITCH := -27.0
-const SUGGESTED_TAGS := ["anchor", "connection", "spawnA", "ChestA"]
+const SUGGESTED_TAGS := ["origin", "anchor", "connection", "spawnA", "ChestA"]
 
 var pack: VoxelContentPack
 var snapshot: Dictionary = {}
@@ -1544,9 +1544,10 @@ func _build_marker_dialog() -> void:
 	box.add_child(_marker_dialog_title)
 	_marker_dialog_pos = Ui.muted("Position : —")
 	box.add_child(_marker_dialog_pos)
+	box.add_child(Ui.wrapped_muted("Marqueur fantôme : un tag origin ou anchor définit la cellule utilisée pour placer le prefab dans le monde (les autres tags sont des métadonnées de jeu)."))
 	box.add_child(Ui.divider())
 	box.add_child(Ui.section("TAG"))
-	_marker_tag_edit = Ui.line_edit("", "anchor, connection, spawnA, ChestA…")
+	_marker_tag_edit = Ui.line_edit("", "origin, anchor, connection, spawnA, ChestA…")
 	_marker_tag_edit.custom_minimum_size.y = 34
 	box.add_child(_marker_tag_edit)
 	var chips := Ui.hbox(6)

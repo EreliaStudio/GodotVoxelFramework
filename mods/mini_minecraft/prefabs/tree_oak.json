@@ -594,5 +594,16 @@
       "flip": false
     }
   ],
-  "markers": []
+  "markers": [
+    {
+      "id": 1,
+      "position": [
+        0.5,
+        0.0,
+        0.5
+      ],
+      "tag": "origin",
+      "text": "Origine du prefab (ancre de placement)"
+    }
+  ]
 }
