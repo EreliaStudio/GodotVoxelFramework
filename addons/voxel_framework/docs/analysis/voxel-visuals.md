@@ -165,7 +165,7 @@ Proposed voxel definition fields:
     "slot_materials": {"post": "torch_wood", "flame": "torch_flame"}
   },
   "collision": {
-    "shape": "torch_collision"          // simplified wood handle only; "none"/null = traversable
+    "shape": "torch_collision"          // simplified wood handle only; omit collision = no collision mesh
   },
   "light": { "...": "..." },
   "render_parts": [
@@ -195,9 +195,10 @@ Proposed voxel definition fields:
   simple. Larger flames/plants use a model/entity or a dedicated cell voxel; later allow
   explicit cell bounds overflow if needed.
 - **Collision**: render parts **never** contribute to physics collision. Collision is a
-  completely separate `collision.shape` asset (see §4.3), or `"none"`/null for traversable
-  voxels. Render parts may be generated helpers that live in the render shape; they are
-  purely visual and never feed physics.
+  completely separate `collision.shape` asset (see §4.3); a voxel **without a collision
+  shape has no collision mesh** and is traversable (simplest model — no special flag).
+  Render parts may be generated helpers that live in the render shape; they are purely
+  visual and never feed physics.
 - **Occlusion/culling**:
   - render parts are non-boundary/inner-like geometry; they must not occlude neighbouring
     voxel faces (a flame doesn't hide blocks) and should be emitted even when the main
@@ -226,11 +227,12 @@ definition; they can be identical in concept but are modeled/edited separately:
   but **without slots/UVs/materials** (the collision editor hides/disables those; files need
   only polygons). It can be much simpler than the render shape, or absent.
   - `"collision": {"shape": "torch_collision"}` → obstacle using that collision shape;
-  - `"collision": {"shape": "none"}` or `null` / `"collision": "none"` → traversable
-    (vines, grass, flowers, flames, fluids, decorative props).
+  - **`collision` omitted / null** → the voxel simply has **no collision mesh** → traversable
+    (vines, grass, flowers, flames, fluids, decorative props). No `"none"` id or special
+    flag needed; absence of a collision shape is the whole rule.
 - **No runtime link, no automatic derivation**: the collision shape is an independent asset.
-  Voxel definitions explicitly reference both (`render.shape`, `collision.shape`), and the
-  collision builder only reads collision shapes.
+  Voxel definitions reference `render.shape`, and optionally `collision.shape`; the
+  collision builder only reads collision shapes (and skips voxels without one).
 
 #### Importing a render shape into a collision shape (authoring workflow)
 
@@ -275,10 +277,61 @@ definition; they can be identical in concept but are modeled/edited separately:
   aiming.
 - **Gameplay effects of traversable voxels** are game-layer: vines can slow/climb via code
   querying voxel id/tags; physics uses `collision.shape` only.
-- **Fluids/vegetation**: water/flames/vines declare `collision: "none"` (or null); no
+- **Fluids/vegetation**: water/flames/vines simply omit `collision` (no collision mesh); no
   collision derived from translucency/render geometry.
 
-### 4.4 Torch example (two shapes, cross-plane flame)
+### 4.4 Greedy collision meshing
+
+Because collision is built **only** from collision shapes — no slots/UVs/materials,
+render parts or decorative polygons — the chunk collision builder can optimize aggressively
+with greedy merging, drastically reducing chunk collision complexity:
+
+- **Full-cube / box collider cells**: merge into larger axis-aligned boxes per chunk (3D
+  greedy box merging: greedy rectangles per Y layer, then vertical extrusion; or slab/greedy
+  face merging). This turns large solid regions into a handful of `BoxShape3D` or a compact
+  merged mesh instead of one voxel per cell.
+- **Partial/general collision shapes** (slopes, stairs, custom convex pieces): bake oriented
+  collision polygons per cell, then greedy-merge coplanar touching faces/quads sharing the
+  same plane/normal and compatible collision key; skip internal/hidden contact faces where
+  solid collision volumes touch. Non-mergeable pieces fall back to convex polygons/trimesh.
+- **Merge key** includes collision shape id/orientation and any future collision layer/flags
+  so geometry with different physics semantics is never merged. Merging is chunk-local
+  (chunks stream independently); cross-chunk merging can be considered later.
+- **Physics representation per chunk**: `StaticBody3D` with a list of merged
+  `BoxShape3D`/`ConvexPolygonShape3D` shapes or a compact `ConcavePolygonShape3D` built from
+  greedy faces; choose per collider type after benchmarks. Deterministic output order for
+  tests.
+- **Updates**: collision is rebuilt/cached per chunk when voxel ids/orientations change or
+  chunk loads; render remesh/material/texture changes do not touch collision at all.
+- **Benefits**: far fewer triangles/shapes for collision, faster physics broadphase/character
+  movement, lower memory; collision optimization is free to diverge from render geometry.
+- **Validation**: automated tests compare greedy collision against naive per-cell collision
+  (walkability, raycasts, slopes/stairs/corners, no holes/overlaps/leaks) on sample worlds;
+  debug stats expose collider shape/triangle counts before/after greedy.
+
+### 4.5 Voxel tags and targeting
+
+Voxel definitions get generic data-only **tags** (`"tags": ["plant", "decorative",
+"non_targetable"]`) to handle targeting/interaction independently from physics:
+
+- Tags are stored on `VoxelDefinition`/registry snapshot (validated strings, Studio tag
+  chips in the Voxel page). They have **no implicit engine rule** in the addon; games choose
+  their tags/conventions (`non_targetable`, `decorative`, `breakable`, `interactable`,
+  `fluid`, `plant`, etc.).
+- **Targeting**: `VoxelWorld.raycast_voxel(from, direction, max_distance, options)` can
+  accept an ignore-tag list (or `raycast_voxel_filtered` helper) and skip cells whose voxel
+  definition carries an ignored tag (e.g. ignore `non_targetable` so crosshair passes
+  through vines/grass/flame decor while they remain visible and non-solid). C++ keeps tags
+  per definition for fast per-cell lookup; result includes voxel id/tags as needed.
+- **Decoupled from collision**: a traversable vine (no collision shape) can still be
+  targeted/breakable by default; add `non_targetable` if aiming should pass through. A solid
+  block can also be tagged non-targetable if a game wants; targeting never changes physics.
+- **Query helpers**: `VoxelWorld.get_voxel_tags(cell)` / `has_voxel_tag(cell, tag)` (or
+  registry lookup) let game code drive vines slow/climb, material sounds, interaction
+  prompts, effect triggers, etc. Later systems (material sounds, entity interactions) can
+  reuse tags rather than hardcoding voxel ids.
+
+### 4.6 Torch example (two shapes, cross-plane flame)
 
 - **Render shape `torch_render`**: small wooden handle/post in the lower cell + **two
   crossed quads above the handle** (cross planes) included as render polygons (or generated
@@ -294,8 +347,8 @@ definition; they can be identical in concept but are modeled/edited separately:
 - Optional torch smoke/flame particles can still be added as an effect/entity for extra
   richness, but the base animated flame is pure data-only voxel rendering (multi-frame
   material on crossed quads) with no node per torch.
-- Optional traversable variant: torch-like/grass/flower visuals with `collision: "none"`
-  if the game wants pass-through decoration.
+- Optional traversable variant: grass/flower/flame-only voxels simply omit `collision`
+  (no collision mesh) and can carry a `non_targetable` tag if aiming should skip them.
 
 ## 5. Glowing voxels and realistic lighting
 
@@ -454,14 +507,18 @@ rendering is a **first-class feature**, not an optional afterthought.
 
 ## 8. Proposed rollout
 
-**Phase V1 — Materials + render groups + per-slot/parts + two shapes**
-- Clean break: all voxels reference material(s) and declare `render.shape` + `collision`
-  (`collision.shape` or `none`); no global legacy atlas/special buckets.
+**Phase V1 — Materials + render groups + per-slot/parts + two shapes + tags**
+- Clean break: all voxels reference material(s) and declare `render.shape`; optional
+  `collision.shape` (omitted = no collision mesh/traversable); no global legacy atlas/special
+  buckets.
 - C++ render groups/surfaces per material, per-slot materials, render shapes may contain
   non-solid polygons/cross planes (`render_parts` optional helpers), updated stats/tests.
 - Separate collision shape assets (no slots/UV/materials) + Studio “import render shape into
-  collision shape” copy workflow; chunk collision built from collision shapes only; render
-  geometry no longer drives collision.
+  collision shape” copy workflow; chunk collision built from collision shapes only, with
+  greedy box/face merging for cubes/partial shapes; render geometry no longer drives
+  collision.
+- Voxel definition `tags` + Studio tag editor + `raycast_voxel` ignore-tag option/query
+  helpers.
 - Material content type + Studio Matériaux page + Shape page render/collision modes + voxel
   page updates; emission/glow fields.
 
@@ -492,9 +549,13 @@ rendering is a **first-class feature**, not an optional afterthought.
 - **Flipbook frame bleeding**: sheet padding/filtering; Studio validation.
 - **Material texture strategy**: standalone material textures (recommended) vs optional
   per-material atlas; no global atlas special case.
-- **Collision shape representation**: same convex-polygon geometry kernel used by render
-  shapes, stripped of slots/UVs/materials; decide whether boxes/convex pieces are optimized
-  to multiple `ConvexPolygonShape3D` or a trimesh per chunk, and how to validate simplified
-  collision shapes (closed/outward/winding). Import copy workflow ergonomics in Studio.
+- **Collision shape representation & greedy**: same convex-polygon geometry kernel used by
+  render shapes, stripped of slots/UVs/materials; decide merged `BoxShape3D`/convex pieces vs
+  compact greedy `ConcavePolygonShape3D`, per-chunk cache key and update strategy, and how to
+  validate simplified collision shapes (closed/outward/winding). Import copy workflow
+  ergonomics in Studio.
+- **Voxel tags**: tag naming conventions (`non_targetable`, `decorative`, etc.) are
+  game-defined; decide if any reserved generic tags are worth standardizing and how tag
+  filters are exposed on raycast (ignore list vs predicate).
 - **Animation texture timeline vs sheet**: runtime needs sheet+grid params; decide if Studio
   needs a sheet authoring/cropping tool later.

@@ -29,8 +29,8 @@ prediction.
 - `VoxelDefinition` has no `solid`/`fluid` flags. Collision is generated from **all** meshed
   geometry (`collision_from_arrays` combines opaque + translucent), so marking a voxel
   translucent does not make it non-solid. The voxel-visuals analysis proposes fully
-  decoupled render/collision shapes (`collision: "none"` or a separate collision shape), so
-  fluid voxels simply declare `collision: "none"`.
+  decoupled render/collision shapes (optional collision shape), so fluid voxels simply have
+  no collision shape (no collision mesh).
 - Mesher handles opaque/translucent faces with full-cube/slab/CSG shapes; no fluid-specific
   surface height merging (corner height interpolation between neighbors).
 - Edits/journal entries are voxel cells (`cell`, `id`, `turns`, `flip`), applied/saved as
@@ -221,9 +221,9 @@ Per fluid type parameters from profile:
 
 ### 7.1 Geometry
 
-- Fluids are **not solid**: fluid voxels declare `collision: "none"` (see
-  `voxel-visuals.md` §4.3); chunk collision is built from collision shapes only, never from
-  render geometry, so fluid meshes never collide.
+- Fluids are **not solid**: fluid voxels have no collision shape (see `voxel-visuals.md`
+  §4.3); chunk collision is built from collision shapes only, never from render geometry, so
+  fluid meshes never collide. Greedy collision merging benefits solid banks only.
 - Fluid surface shape:
   - **Simple V1**: fluid cells rendered as translucent blocks with level-based top height
     slabs/CSG-ish shape (`height = f(level)`), same face culling; not merged smoothly.

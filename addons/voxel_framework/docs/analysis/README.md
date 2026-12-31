@@ -55,7 +55,8 @@ game layer (`examples/`, Erelia, Vaylora, future projects).
 | Need | Current state | Proposal |
 | --- | --- | --- |
 | Rich voxel look (glow, torches, many materials/textures) | One `StandardMaterial3D` opaque + one translucent for the whole registry; single atlas | Material profiles (material-owned textures) + per-material render groups + per-slot materials + render parts + emissive/glow |
-| Voxel obstacles/collision decoupled from visuals | Collision derived from all rendered triangles; every non-air voxel is solid | Two independent shape assets per voxel: `render.shape` (slots/UV/materials/non-solid polygons/cross planes) and `collision.shape` (geometry only, no slots/UV/materials, can be imported from render then simplified) or `none` for traversable vines/grass/flames/fluids |
+| Voxel obstacles/collision decoupled from visuals | Collision derived from all rendered triangles; every non-air voxel is solid | Two independent shape assets per voxel: `render.shape` (slots/UV/materials/non-solid polygons/cross planes) and optional `collision.shape` (geometry only, no slots/UV/materials, imported from render then simplified); **no collision shape = no collision mesh = traversable**; greedy collision meshing/box merging reduces chunk collision complexity |
+| Voxel targeting/interaction metadata | None | Generic data-only voxel `tags` (Studio editor, C++ registry) + raycast ignore-tag option/query helpers; tags are decoupled from collision (traversable vines can be targetable or tagged `non_targetable`) |
 | Realistic voxel lighting | Sun/ambient hardcoded; no light emission | Emissive materials + data-driven pooled `OmniLight3D`/`SpotLight3D` with shadows/budget/culling derived from luminous voxels; Godot PBR/environment lighting; no voxel light propagation |
 | Animated voxel frames (torches, flames, panels) | None | First-class material flipbook/UV-scroll frames + voxel render parts (`cross_planes`, `quad`, `box`) with per-part materials and per-voxel phase; models/effects for moving geometry |
 | Generic entities/world objects | Pure visual entities only; placed by game code | Entity definitions/instances, components, streaming placement, replication, persistence |
@@ -113,8 +114,11 @@ game layer (`examples/`, Erelia, Vaylora, future projects).
   many render-part primitives in V1 (`quad`, `cross_planes`, `box`) and whether Studio needs
   sheet authoring/import tooling later.
 - Collision shapes: reuse the same shape geometry editor/kernel in collision mode (no
-  slots/UV/materials), import-from-render copy workflow, validation of simplified polygons
-  and chunk collision build/caching strategy (`ConvexPolygonShape3D` pieces vs trimesh).
+  slots/UV/materials), import-from-render copy workflow, validation of simplified polygons,
+  greedy box/face merging and chunk collision build/cache strategy (`BoxShape3D`/convex
+  pieces vs compact greedy trimesh).
+- Voxel tags: which tags (if any) should be standard conventions vs game-defined; raycast
+  filter API shape (ignore-tag list vs predicate).
 - Animation rigs: add an optional `articulation` name on model nodes (recommended), or a
   separate `rig` content type?
 - Entity extension: component composition (recommended) vs subclass-only, or both?
