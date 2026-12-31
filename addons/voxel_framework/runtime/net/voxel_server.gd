@@ -47,6 +47,11 @@ var server_name: String = "Voxel Server"
 var default_spawn: Vector3 = Vector3(8.5, 16.0, 8.5)
 var chunks_per_tick: int = 4
 var allow_remote_interest: bool = true
+## When true (default), the server owns player state: client `player_state` packets and
+## `hello.position` hints are ignored; the game pushes simulation results through
+## `set_player_state` (and `set_local_player_state` for a co-located player). Set false only
+## for legacy client-authoritative transport.
+var server_authoritative_players: bool = true
 var auto_apply_client_edits: bool = true
 ## Optional Callable(peer_id, edits) -> bool/Array to veto/filter client edit intents.
 var edit_validator: Callable = Callable()
@@ -657,13 +662,13 @@ func broadcast_event(event_name: String, data: Variant = null, sender_peer: int 
 	event_received.emit(event_name, data, sender_peer)
 
 
-func broadcast(kind: String, payload: Variant, except_peer: int = 0) -> void:
+func broadcast(kind: String, payload: Variant, except_peer: int = 0, reliable: bool = true) -> void:
 	if not _running or _channel == null:
 		return
 	for peer_id in _authenticated:
 		if int(peer_id) == LOCAL_PLAYER_ID or int(peer_id) == except_peer:
 			continue
-		VoxelNetworkChannel.send_to_peer(_channel, int(peer_id), kind, payload, true)
+		VoxelNetworkChannel.send_to_peer(_channel, int(peer_id), kind, payload, reliable)
 
 
 func _broadcast_world(world_id: String, kind: String, payload: Variant, except_peer: int = 0) -> void:
@@ -869,7 +874,7 @@ func _handle_hello(peer_id: int, payload: Dictionary) -> void:
 		clean_name = "Player %d" % peer_id
 	info["name"] = clean_name.substr(0, 48)
 	var position := _world_spawn(requested_world)
-	if info.has("position"):
+	if info.has("position") and not server_authoritative_players:
 		var p = info["position"]
 		if p is Vector3:
 			position = p
@@ -969,7 +974,38 @@ func _handle_edit_intent(peer_id: int, payload: Variant) -> void:
 			p_world.apply_voxel_edits(normalized)
 
 
+## Pushes a server-owned player state (movement simulation, respawn, teleport...). Merges
+## fields into the player table, moves their stream observer (except for the co-located
+## `LOCAL_PLAYER_ID`, whose world streaming is managed by the game), optionally broadcasts
+## `player_state` to every authenticated client (including the owner for reconciliation) and
+## emits `player_state_updated`. Returns false for unknown/invalid players.
+func set_player_state(peer_id: int, state: Dictionary, broadcast_state: bool = true, reliable: bool = false) -> bool:
+	if not _running or not _players.has(peer_id):
+		return false
+	var active_world := get_peer_world_id(peer_id)
+	var info: Dictionary = (_players[peer_id] as Dictionary).duplicate(true)
+	for key in state:
+		if key == "id" or key == "world_id":
+			continue
+		info[key] = state[key]
+	info["id"] = peer_id
+	info["world_id"] = active_world
+	if info.has("position") and not (info["position"] is Vector3):
+		info["position"] = (_players[peer_id] as Dictionary).get("position", _world_spawn(active_world))
+	_players[peer_id] = info
+	var position: Vector3 = info.get("position", _world_spawn(active_world))
+	var p_world := _state_world(active_world)
+	if p_world != null and peer_id != LOCAL_PLAYER_ID:
+		p_world.set_stream_observer(peer_id, position, -1, -1, 0)
+	if broadcast_state:
+		broadcast("player_state", info, 0, reliable)
+	player_state_updated.emit(peer_id, info.duplicate(true))
+	return true
+
+
 func _handle_player_state(peer_id: int, payload: Variant) -> void:
+	if server_authoritative_players:
+		return
 	if not (payload is Dictionary):
 		return
 	var incoming: Dictionary = payload

@@ -18,14 +18,14 @@ godot --path . -- --solo       # direct hidden-solo session
 | Data-only content pack | **Done** | `starter_pack/` seeded to `user://pack` (9 shapes, 25 voxels, 6 parts, 2 models, 2 animations). Studio edits shapes/voxels/parts/models/animations. |
 | Block world | **Done** | `VoxelWorld`: pure streaming/meshing/edits container (no built-in generation; chunks come from the attached `VoxelGenerator` via `chunk_requested` / `supply_chunk_volume`), 16³ chunks, C++ occlusion mesher, exact partial-face clipping, neighbour-aware remesh, collision, DDA raycast, oriented edits, meshing/remesh worker threads 1–4. |
 | Terrain & prefabs | **Done** | `MiniVoxelWorldGenerator extends VoxelGenerator` (generic framework engine); all concrete passes live in `examples/mini_minecraft/generation/` (game layer): `MiniDataTerrainPass` reading the data-only profile from `mods/mini_minecraft/generation/mini_meadow.json` (height + climate fields), `MiniBiomePass` selecting pack `biome` definitions per column (surface voxel + tree density), `MiniPrefabPlacementPass` inserting the plain `spawn_room`/`physics_course` prefabs at world origin, `MiniPrefabScatterPass` scattering trees (chance scaled by biome `tree_density`) and rocks. Framework provides only pass/column interfaces, column cache, prefab buffer/markers and WorkerThreadPool threading. |
-| Player & camera | **Done** | `player.gd`: FPS/TPS toggle `V`, WASD/ZQSD, jump, sprint, step-up, slope limit, `SpringArm3D` TPS camera with wall pull-in. |
+| Player & camera | **Done** | `player.gd`: FPS/TPS toggle `V`, WASD/ZQSD, jump, sprint, step-up, slope limit, `SpringArm3D` TPS camera with wall pull-in, local prediction + smooth server reconciliation. Movement is **server-authoritative**: `MiniPlayerMotion` shared step, `MiniServerPlayers` simulates every player body on the authoritative world from sanitized inputs and pushes state at 20 Hz; clients send inputs only. |
 | Break / place blocks | **Done (creative)** | Left click breaks, right click places the selected voxel, `R` rotates, `F` flips. Client sends edit intents; server validates/applies/journal/broadcasts. |
 | Creative hotbar | **Done (new)** | All pack voxels are paginated in the hotbar (10 per page, preferred blocks first); `1–0` selects, `Page↑/Page↓` cycles pages. A block added in Studio is placeable after pack reload without editing `main.gd`. |
 | Voxel Studio integration | **Done** | `F7` content pack document, `F8` new prefab document, pause menu link; pack save restarts the hidden local server (solo) or rebuilds host world. |
 | 3D models & animations | **Done** | `VoxelModelPart` CSG + slots + 512 PNG textures, `VoxelModel` hierarchy, rigid animations, `VoxelModelInstance` shared mesh/material cache. Showcase golem/statue use shared models and `VoxelVisualEntity` (pure visuals). |
 | Generic visual entities | **Done** | `VoxelVisualKit`: data-only `entity` content type + Studio **Entités** page with 3D preview; example seeds `golem_sentinel`/`statue_guardian`. No effect attachment. |
 | Custom content example | **Done** | `biome` data type + **Biomes** page (`mini_game_content.gd`), consumed by `MiniBiomePass`: `temperature`/`humidity` select the biome, `surface_voxel` sets the generated surface, `tree_density` scales tree scatter. Editing and saving a biome changes the generated world. |
-| Multiplayer | **Done** | Game-layer session orchestration: Solo = hidden `--voxel-server` subprocess (`MiniServerLauncher`) + real ENet client; host/join; dedicated `--voxel-server --port`; pack SHA-256 handshake; per-player streaming; `MiniRemotePlayerProxy` avatars; events/messages. |
+| Multiplayer | **Done** | Game-layer session orchestration: Solo = hidden `--voxel-server` subprocess (`MiniServerLauncher`) + real ENet client; host/join; dedicated `--voxel-server --port`; pack SHA-256 handshake; per-player streaming; `MiniRemotePlayerProxy` avatars; events/messages; server-authoritative player simulation (`server_authoritative_players`, input commands, 20 Hz states, prediction/reconciliation). |
 | Save / load | **Done** | Authoritative JSON slots (`user://saves`), multi-world schema (`worlds` per world id with config/spawn/journal/revision/game-ready meta, active/default ids, world summaries/selection, legacy normalization), world/journal/player/structure meta, hidden `--load-save` server, menu + pause controls. Saves journal only player edits: spawn prefabs, trees and rocks are regenerated deterministically. CLI `--world <id>` joins a specific world id on a multi-world server. |
 | Visual effects | **Not included (deferred)** | Removed pending redesign (see [VISUAL_CONTENT.md](VISUAL_CONTENT.md#visual-effects--removed-for-now-future-design-notes)). |
 
@@ -36,7 +36,9 @@ godot --path . -- --solo       # direct hidden-solo session
 | `examples/mini_minecraft/main.gd` | Main menu, session modes (solo/host/join/dedicated), HUD/hotbar, pause menu, save requests, Studio wiring, showcase entities. |
 | `examples/mini_minecraft/mini_server_launcher.gd` | Game-layer session helper: hidden dedicated server subprocess, free loopback port, ready-file wait, parent liveness, CLI arg helpers (`MiniServerLauncher`). |
 | `examples/mini_minecraft/mini_remote_player_proxy.gd` | Game-layer avatar proxy for networked players (`MiniRemotePlayerProxy`). |
-| `examples/mini_minecraft/player.gd` | CharacterBody3D controller, step-up, FPS/TPS camera. |
+| `examples/mini_minecraft/player.gd` | Client-side predicted CharacterBody3D controller, step-up, FPS/TPS camera, `apply_server_state` reconciliation. |
+| `examples/mini_minecraft/mini_player_motion.gd` | Shared sanitized input -> CharacterBody3D movement step (`MiniPlayerMotion`) used by prediction and server bodies. |
+| `examples/mini_minecraft/mini_server_player.gd` / `mini_server_players.gd` | Server-side authoritative player bodies and simulation manager (`MiniServerPlayers`): input validation, authoritative world collisions, 20 Hz `set_player_state` pushes. |
 | `examples/mini_minecraft/mini_world_generator.gd` | `VoxelGenerator` pipeline registering game-layer passes from `generation/` (`height`, `biomes`, `spawn_prefabs`, `trees`, `rocks`). |
 | `examples/mini_minecraft/generation/` | Game-layer generation implementations (business logic): `MiniGenerationData`, `MiniDataTerrainPass`, `MiniBiomePass`, `MiniNoiseTerrainPass`, `MiniCavesPass`, `MiniOreVeinsPass`, `MiniReplacePass`, `MiniEmptyChunkPass`, `MiniPrefabPlacementPass`, `MiniPrefabScatterPass`. Nothing here is in the addon. |
 | `examples/mini_minecraft/mini_game_content.gd` | Custom `biome` content type + Biomes page, used by `MiniBiomePass` for generated surfaces and tree density. |
@@ -61,7 +63,8 @@ server (host/dedicated):
   VoxelWorld + MiniVoxelWorldGenerator.attach(world) (external chunk source, worker_threads 2-4)
     height (data profile in mods/) → biomes (pack biome defs) → spawn_prefabs (plain prefabs at origin) → trees (biome density) / rocks prefab scatter
   local_observer_enabled=false, stream anchor at spawn (dedicated)
-  VoxelServer.start(port, pack_hash) → stream per-player observers
+  VoxelServer.start(port, pack_hash, server_authoritative_players=true) → stream per-player observers
+  MiniServerPlayers: bodies from server spawn, player_input → sanitized input → MiniPlayerMotion step on world collisions → set_player_state (20 Hz)
   spawn prefab chunks resident → mark_game_ready(meta) (no structure edits/journal)
 
 client:
@@ -70,6 +73,8 @@ client:
   welcome sets world config/spawn; client auto-observes remote players
   requested chunks → supply_chunk_volume → occlusion mesh/collision
   spawn prefab chunks loaded + game_ready → teleport spawn → enable controls
+  local prediction (player.gd + MiniPlayerMotion) + player_input command every 0.05 s
+  authoritative player_state (20 Hz) → apply_server_state (snap > 2.5 m, smooth correction otherwise)
   edit intents → server journal/revision → chunk_edits broadcast → apply on client
 ```
 
@@ -150,9 +155,9 @@ Suggested order (nothing here is implemented yet unless marked):
 
 ## Current validation
 
-`scripts/test.sh` runs the full suite — **795 assertions**:
+`scripts/test.sh` runs the full suite — **803 assertions**:
 207 contract + 32 occlusion + 58 streaming + 117 extensibility + 41 shared foundation +
-44 visual entities + 101 generator + 56 real ENet multiplayer + 57 save/load + 23 walkability +
+44 visual entities + 101 generator + 61 real ENet multiplayer + 60 save/load + 23 walkability +
 59 studio integration. Tests drive the real example scene for the menu, hidden-solo startup,
 Studio, pack-save server restart, creative hotbar paging and the data/column/biome/prefab
 generator pipeline (server mods profile + prefabs, biome selection/surface/tree density,

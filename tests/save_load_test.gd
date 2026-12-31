@@ -292,11 +292,20 @@ func _run() -> void:
 	var edit_seen := await _wait_until(func(): return world1.get_voxel(edit_cell) == 8, 10000)
 	_check(edit_seen, "player edit intent is applied on the hidden server and broadcast back")
 	var game_player: CharacterBody3D = main.get("player")
+	var spawn_before: Vector3 = game_player.global_position
 	game_player.teleport(Vector3(4.5, 11.2, 25.5))
+	await create_timer(0.7).timeout
+	_check(game_player.global_position.distance_to(spawn_before) < 1.6, "a client-side teleport is corrected back by the authoritative server (%.2f m from spawn)" % game_player.global_position.distance_to(spawn_before))
+	Input.action_press("ui_up")
+	for _i in 45:
+		await physics_frame
+	Input.action_release("ui_up")
+	await create_timer(0.5).timeout
+	var probe_pos: Vector3 = game_player.global_position
+	_check(probe_pos.distance_to(spawn_before) > 0.8, "real movement input moves the player on the authoritative server (moved %.2f m)" % probe_pos.distance_to(spawn_before))
 	game_player.set("yaw", 1.15)
 	game_player.call("apply_look")
-	await create_timer(0.8).timeout
-	_check(absf(game_player.global_position.x - 4.5) < 0.5 and absf(game_player.global_position.z - 25.5) < 0.5, "player moved to the save probe position before saving")
+	await create_timer(0.35).timeout
 	var save_requested: bool = main.call("request_save_game", DEMO_SLOT)
 	var saved_on_disk := await _wait_until(func(): return FileAccess.file_exists(demo_path), 10000)
 	_check(save_requested and saved_on_disk, "client save request reaches the hidden server which writes the save slot on disk")
@@ -308,7 +317,7 @@ func _run() -> void:
 	_check((saved.get("edits", []) as Array).size() == 1 and bool(saved.get("meta", {}).get("structure_built", false)), "save journals only authoritative player edits (spawn prefabs are generated, not journaled) and keeps the structure flag")
 	var saved_player := VoxelSaveStore.decode_player(saved.get("player", {}))
 	var saved_pos: Vector3 = saved_player.get("position", Vector3.ZERO)
-	_check(saved_pos.distance_to(Vector3(4.5, 11.1, 25.5)) < 0.8 and is_equal_approx(float(saved_player.get("yaw", 0.0)), 1.15), "save stores the replicated player position and yaw from the dedicated server (%s)" % str(saved_pos))
+	_check(saved_pos.distance_to(probe_pos) < 1.0 and saved_pos.distance_to(spawn_before) > 0.5 and is_equal_approx(float(saved_player.get("yaw", 0.0)), 1.15), "save stores the server-simulated player position and yaw from the dedicated server (%s)" % str(saved_pos))
 
 	var load_ok: bool = main.call("load_save_game", DEMO_SLOT)
 	_check(load_ok and not bool(main.get("_spawn_ready")), "load_save_game validates the slot and immediately resets the session")
@@ -368,15 +377,21 @@ func _run() -> void:
 	var host_save_path := ProjectSettings.globalize_path(VoxelSaveStore.DEFAULT_DIR.path_join(host_save_slot + ".json"))
 	if FileAccess.file_exists(host_save_path):
 		DirAccess.remove_absolute(host_save_path)
-	game_player.teleport(Vector3(4.5, 11.2, 25.5))
+	var host_auth_pos: Vector3 = host_server.get_player(1).get("position", Vector3.ZERO)
+	game_player.teleport(Vector3(60.0, 30.0, 60.0))
+	await create_timer(0.7).timeout
+	_check(game_player.global_position.distance_to(host_auth_pos) < 1.6, "host client-side teleport is corrected by the in-process authoritative server (%.2f m from authoritative)" % game_player.global_position.distance_to(host_auth_pos))
+	var host_sim: MiniServerPlayers = main.get("_server_players")
+	var host_tp_ok := host_sim != null and host_sim.teleport_player(1, Vector3(4.5, 11.2, 25.5), 0.75)
 	game_player.set("yaw", 0.75)
 	game_player.call("apply_look")
-	await create_timer(0.2).timeout
+	await create_timer(0.7).timeout
+	_check(host_tp_ok and game_player.global_position.distance_to(Vector3(4.5, 11.1, 25.5)) < 1.0, "server-side teleport converges the predicted host player (pos %s)" % str(game_player.global_position))
 	var host_save_ok: bool = main.call("request_save_game", host_save_slot)
 	var host_saved := VoxelSaveStore.read_slot(host_save_slot)
 	var host_saved_player := VoxelSaveStore.decode_player(host_saved.get("player", {}))
 	var host_saved_pos: Vector3 = host_saved_player.get("position", Vector3.ZERO)
-	_check(host_save_ok and not host_saved.is_empty() and host_saved_pos.distance_to(Vector3(4.5, 11.1, 25.5)) < 0.8 and is_equal_approx(float(host_saved_player.get("yaw", 0.0)), 0.75), "player-hosted save writes locally with host world/config/player/journal (%s)" % str(host_saved_pos))
+	_check(host_save_ok and not host_saved.is_empty() and host_saved_pos.distance_to(Vector3(4.5, 11.1, 25.5)) < 0.8 and is_equal_approx(float(host_saved_player.get("yaw", 0.0)), 0.75), "player-hosted save writes locally from the server-side player state with host world/config/journal (%s)" % str(host_saved_pos))
 	_check(int(host_saved.get("format", 0)) == 1 and bool(host_saved.get("meta", {}).get("structure_built", false)) and (host_saved.get("edits", []) as Array).size() == 2 and host_saved.get("meta", {}).get("host_name", "") != "", "host save contains the host + client edit journal and host metadata (spawn prefabs stay generated)")
 	await create_timer(0.2).timeout
 	if carol_pid > 0 and OS.is_process_running(carol_pid):

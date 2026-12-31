@@ -85,6 +85,16 @@ Inside the game, **Échap** opens the pause menu: Studio, host/join controls, sa
 (`user://saves`), *Menu principal* and *Quitter*. Remote players are shown with lightweight
 `MiniRemotePlayerProxy` avatars (example game layer) and streaming follows every player.
 
+**Player movement is server-authoritative** in the skeleton: clients send sanitized input
+commands (`player_input`, unreliable custom message), `MiniServerPlayers` runs one
+`CharacterBody3D` per player on the authoritative world with the shared `MiniPlayerMotion` step
+and pushes states at 20 Hz via `VoxelServer.set_player_state`; the local `player.gd` predicts
+and reconciles (`apply_server_state`: snap above 2.5 m, smooth correction otherwise). Host
+sessions feed the local input directly to the in-process simulation. Copy this pattern for
+your own controller: the addon enables `server_authoritative_players` by default and gives
+`set_player_state` and `VoxelClient.local_player_state_updated`, while physics/gameplay stay
+in your game layer.
+
 ## Save/load
 
 - Saves are data-only JSON: primary world settings mirror, a **`worlds` map**
@@ -178,4 +188,6 @@ stay identical on both sides.
   non-pre-attached system (see design notes).
 - **Still planned platform pieces**: HTTP pack distribution/auto-update (handshake already
   rejects hash mismatches and reports `server_hash`), server-side GDScript mod loading/sandbox,
-  prediction/reconciliation, data-driven gameplay layer (entities/interactions/UI/effects).
+  client-side edit prediction/reconciliation + chunk divergence resync (movement
+  prediction/reconciliation is implemented in the example), data-driven gameplay layer
+  (entities/interactions/UI/effects).

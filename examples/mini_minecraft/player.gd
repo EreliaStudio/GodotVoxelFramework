@@ -3,18 +3,17 @@ extends CharacterBody3D
 ## voxel collisions and step-up. `V` (handled by main.gd) toggles FPS / TPS; in TPS a
 ## SpringArm3D keeps the camera behind the player and pulls it in when a wall is in the way.
 
-const WALK_SPEED := 5.2
-const SPRINT_SPEED := 7.8
-const JUMP_VELOCITY := 7.4
-const STEP_HEIGHT := 0.58
-const GRAVITY := 22.0
 const MOUSE_SENSITIVITY := 0.0022
-const PITCH_LIMIT := deg_to_rad(86.0)
+const PITCH_LIMIT := MiniPlayerMotion.PITCH_LIMIT
 const CAMERA_HEIGHT := 1.55
 const TPS_DEFAULT_DISTANCE := 4.2
 const TPS_MIN_DISTANCE := 2.0
 const TPS_MAX_DISTANCE := 7.0
 const TPS_MIN_BODY_VISIBLE := 0.9
+## Server reconciliation: errors below SNAP_DISTANCE are smoothed out progressively, larger
+## errors snap the predicted body to the authoritative position.
+const SNAP_DISTANCE := 2.5
+const CORRECTION_RATE := 12.0
 
 var controls_enabled := false
 var physics_enabled := false
@@ -27,16 +26,15 @@ var _camera_pivot: Node3D
 var _spring_arm: SpringArm3D
 var _body_visual: Node3D
 var _tps_distance := TPS_DEFAULT_DISTANCE
+var _correction_offset := Vector3.ZERO
 
 
 func _ready() -> void:
-	var collision := CollisionShape3D.new()
-	var capsule := CapsuleShape3D.new()
-	capsule.radius = 0.34
-	capsule.height = 1.7
-	collision.shape = capsule
-	collision.position = Vector3(0.0, 0.85, 0.0)
-	add_child(collision)
+	MiniPlayerMotion.setup_body(self)
+	# Actor layer 3 (value 4): client-predicted players collide with the world (layer 1) only,
+	# never with server-side player bodies (layer 2) that may live in the same host process.
+	collision_layer = 4
+	collision_mask = 1
 
 	_camera_pivot = Node3D.new()
 	_camera_pivot.name = "CameraPivot"
@@ -66,8 +64,6 @@ func _ready() -> void:
 	_body_visual.visible = false
 	add_child(_body_visual)
 
-	floor_max_angle = deg_to_rad(52.0)
-	floor_snap_length = 0.25
 	set_physics_process(false)
 
 
@@ -143,6 +139,7 @@ func _build_body_visual() -> Node3D:
 func teleport(pos: Vector3) -> void:
 	global_position = pos
 	velocity = Vector3.ZERO
+	_correction_offset = Vector3.ZERO
 
 
 func set_playing(enabled: bool) -> void:
@@ -207,9 +204,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 
-func _physics_process(delta: float) -> void:
-	if not physics_enabled:
-		return
+## Builds the current local input command from the keyboard/mouse state (sanitized).
+func get_input_state() -> Dictionary:
 	var input_2d := Vector2.ZERO
 	if Input.is_action_pressed("ui_up") or Input.is_physical_key_pressed(KEY_W):
 		input_2d.y -= 1.0
@@ -221,49 +217,56 @@ func _physics_process(delta: float) -> void:
 		input_2d.x += 1.0
 	if input_2d.length_squared() > 1.0:
 		input_2d = input_2d.normalized()
-	var wish := Basis(Vector3.UP, yaw) * Vector3(input_2d.x, 0.0, input_2d.y)
-	var speed := SPRINT_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else WALK_SPEED
-	var target := wish * speed
-	var horizontal := Vector2(velocity.x, velocity.z).move_toward(Vector2(target.x, target.z), (42.0 if is_on_floor() else 10.0) * delta)
-	velocity.x = horizontal.x
-	velocity.z = horizontal.y
-	if not is_on_floor():
-		velocity.y -= GRAVITY * delta
-	elif Input.is_physical_key_pressed(KEY_SPACE) or Input.is_action_pressed("ui_accept"):
-		velocity.y = JUMP_VELOCITY
+	return MiniPlayerMotion.sanitize_input({
+		"move_x": input_2d.x,
+		"move_z": input_2d.y,
+		"jump": Input.is_physical_key_pressed(KEY_SPACE) or Input.is_action_pressed("ui_accept"),
+		"sprint": Input.is_physical_key_pressed(KEY_SHIFT),
+		"yaw": yaw,
+		"pitch": pitch,
+		"third_person": third_person,
+	})
+
+
+## Applies an authoritative server snapshot to the locally predicted body. Small errors are
+## smoothed out over the next frames (prediction continues locally); large errors snap.
+func apply_server_state(state: Dictionary, snap: bool = false) -> void:
+	var pos_value = state.get("position", null)
+	if not (pos_value is Vector3):
+		return
+	var auth_pos: Vector3 = pos_value
+	var error: Vector3 = auth_pos - global_position
+	if snap or error.length_squared() > SNAP_DISTANCE * SNAP_DISTANCE:
+		teleport(auth_pos)
+		var vel_value = state.get("velocity", null)
+		if vel_value is Vector3:
+			velocity = vel_value
+		return
+	if error.length_squared() < 0.0004:
+		_correction_offset = Vector3.ZERO
 	else:
-		velocity.y = 0.0
-	var wanted_direction := wish * speed
-	move_and_slide()
-	if input_2d.length_squared() > 0.01 and is_on_floor():
-		_try_step_up(wanted_direction.normalized() * maxf(speed, WALK_SPEED) * delta)
+		_correction_offset = error
+
+
+func _apply_server_correction(delta: float) -> void:
+	if _correction_offset.length_squared() <= 0.000001:
+		return
+	var weight := clampf(CORRECTION_RATE * delta, 0.0, 1.0)
+	var step := _correction_offset * weight
+	global_position += step
+	_correction_offset -= step
+	if _correction_offset.length_squared() < 0.0001:
+		_correction_offset = Vector3.ZERO
+
+
+func _physics_process(delta: float) -> void:
+	if not physics_enabled:
+		return
+	_apply_server_correction(delta)
+	var input := get_input_state()
+	MiniPlayerMotion.apply_movement(self, input, delta)
 	if _body_visual != null:
 		_body_visual.visible = third_person and get_camera_distance() > TPS_MIN_BODY_VISIBLE
-
-
-func _try_step_up(motion: Vector3) -> bool:
-	if motion.length_squared() < 1.0e-8:
-		return false
-	var collision := KinematicCollision3D.new()
-	if not test_move(global_transform, motion, collision):
-		return false
-	if collision.get_normal().y > 0.55:
-		return false
-	var up := Vector3(0.0, STEP_HEIGHT + 0.02, 0.0)
-	if test_move(global_transform, up):
-		return false
-	var raised := global_transform.translated(up)
-	if test_move(raised, motion):
-		return false
-	var forward := raised.translated(motion)
-	var down_col := KinematicCollision3D.new()
-	if not test_move(forward, Vector3(0.0, -(STEP_HEIGHT + 0.06), 0.0), down_col):
-		return false
-	if down_col.get_normal().y < 0.55:
-		return false
-	global_position = forward.origin + down_col.get_travel()
-	velocity.y = 0.0
-	return true
 
 
 func get_look_basis() -> Basis:

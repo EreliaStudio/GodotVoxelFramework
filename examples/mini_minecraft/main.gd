@@ -45,7 +45,7 @@ var _mesher_ready := false
 # ---- Multiplayer/session state (default: hidden solo = local dedicated server) ----
 const DEFAULT_HOST_PORT := 7777
 const SERVER_ANCHOR_OBSERVER_ID := 1000000
-const PLAYER_STATE_INTERVAL := 0.05
+const PLAYER_INPUT_INTERVAL := 0.05
 
 var _cli_args: PackedStringArray = PackedStringArray()
 var _session_mode := "solo"
@@ -59,6 +59,7 @@ var _ready_file_written := false
 var _net_client: VoxelClient
 var _net_server: VoxelServer
 var _server_launcher: MiniServerLauncher
+var _server_players: MiniServerPlayers
 var _world_generator: MiniVoxelWorldGenerator
 var _server_ready := false
 var _spawn_position: Vector3 = Vector3.ZERO
@@ -69,7 +70,7 @@ var _join_host := "127.0.0.1"
 var _join_port := 7777
 var _join_world_id := "default"
 var _host_port := DEFAULT_HOST_PORT
-var _player_state_timer := 0.0
+var _player_input_timer := 0.0
 var _remote_players_root: Node3D
 var _remote_proxies: Dictionary = {}
 var _pause_address_edit: LineEdit
@@ -687,7 +688,7 @@ func _process(delta: float) -> void:
 		_toast_time -= delta
 		if _toast_time < 0.8:
 			_toast_label.modulate.a = clampf(_toast_time / 0.8, 0.0, 1.0)
-	_update_player_replication(delta)
+	_update_player_input(delta)
 	if not _spawn_ready and world != null and player != null:
 		if _session_mode == "host":
 			if _host_refresh_delay > 0:
@@ -703,8 +704,6 @@ func _process(delta: float) -> void:
 			_spawn_ready = true
 			if _state == "playing":
 				player.set_playing(true)
-			if _net_client != null and _net_client.is_joined():
-				_net_client.send_player_state({"position": player.global_position, "yaw": player.yaw, "pitch": player.pitch, "third_person": player.is_third_person()}, true)
 			if _session_mode == "client":
 				_show_toast("Connecté à %s:%d · salle et parcours prêts" % [_join_host, _join_port])
 			else:
@@ -943,9 +942,11 @@ func _run_dedicated() -> void:
 	_net_server.pack_hash = _pack_hash
 	_net_server.default_spawn = spawn
 	_net_server.server_name = "Godot Voxel Framework — serveur dédié" if load_slot == "" else "Godot Voxel Framework — sauvegarde %s" % load_slot
+	_net_server.server_authoritative_players = true
 	add_child(_net_server)
 	_net_server.event_received.connect(_on_network_event)
 	_net_server.message_received.connect(_on_server_client_message)
+	_ensure_server_players()
 	var started := _net_server.start(_dedicated_port, {"pack_hash": _pack_hash, "chunks_per_tick": 4, "allow_remote_interest": true})
 	if not started:
 		print("[voxel-server] failed to listen on UDP %d" % _dedicated_port)
@@ -996,15 +997,8 @@ func _on_server_client_message(peer_id: int, kind: String, data: Variant) -> voi
 		var primary := _net_server.get_player(peer_id)
 		if primary.is_empty():
 			primary = VoxelSaveStore.decode_player(VoxelSaveStore.read_slot(_load_slot).get("player", {})) if _load_slot != "" else {"name": "Joueur", "position": _spawn_position}
-		# The save request carries the requester's current state snapshot (position can be
-		# fresher than the last unreliable movement packet); merge it into the server record.
-		if data is Dictionary and data.get("player") is Dictionary:
-			var snapshot: Dictionary = data["player"]
-			for key in ["position", "yaw", "pitch", "third_person"]:
-				if snapshot.has(key):
-					primary[key] = snapshot[key]
-			if not (primary.get("position") is Vector3):
-				primary["position"] = _spawn_position
+		if not (primary.get("position") is Vector3):
+			primary["position"] = _spawn_position
 		var result := _write_authoritative_save(slot, primary, {"structure_built": _structure_built})
 		print("[voxel-server] save '%s' requested by peer %d: %s edits, player %s at %s" % [slot, peer_id, str(result.get("edits", 0)), str(primary.get("name", "?")), str(primary.get("position", "?"))])
 		_net_server.broadcast_event("save_result", {"ok": bool(result.get("ok", false)), "slot": slot, "error": str(result.get("error", "")), "edits": int(result.get("edits", 0))}, 0)
@@ -1033,6 +1027,8 @@ func _server_build_structure() -> bool:
 	if not _is_dedicated and player != null:
 		player.teleport(_spawn_position)
 		player.velocity = Vector3.ZERO
+		if _server_players != null:
+			_server_players.teleport_player(VoxelServer.LOCAL_PLAYER_ID, _spawn_position, 0.0)
 		_spawn_ready = true
 		_teleported_once = true
 		if _state == "playing":
@@ -1059,7 +1055,7 @@ func _reset_session_state() -> void:
 	_host_refresh_delay = 0
 	_spawn_chunks_cache.clear()
 	_client_spawn = _spawn_position
-	_player_state_timer = 0.0
+	_player_input_timer = 0.0
 	_clear_remote_proxies()
 	if player != null:
 		player.set_playing(false)
@@ -1074,6 +1070,8 @@ func _shutdown_network_session() -> void:
 		_server_launcher.stop()
 	if _net_server != null:
 		_net_server.stop()
+	if _server_players != null:
+		_server_players.clear()
 	_clear_remote_proxies()
 	if _world_generator != null and _world_generator.is_attached():
 		_world_generator.detach()
@@ -1139,6 +1137,7 @@ func _connect_client(host: String, port: int) -> void:
 		_net_client.player_joined.connect(func(_info): _sync_remote_proxies_from_network())
 		_net_client.player_left.connect(func(_id): _sync_remote_proxies_from_network())
 		_net_client.player_updated.connect(func(_info): _sync_remote_proxies_from_network())
+		_net_client.local_player_state_updated.connect(_on_local_player_state_updated)
 	_net_client.stop()
 	world.set_local_observer_enabled(true)
 	world.clear_stream_observers()
@@ -1155,7 +1154,7 @@ func _connect_client(host: String, port: int) -> void:
 	var started: bool = _net_client.start(host, port, {
 		"pack_hash": _pack_hash,
 		"name": _player_name,
-		"join_data": {"position": _spawn_position, "yaw": 0.0, "world_id": _join_world_id},
+		"join_data": {"yaw": 0.0, "world_id": _join_world_id},
 	})
 	if not started:
 		_show_session_error("connexion impossible à %s:%d" % [host, port])
@@ -1185,17 +1184,21 @@ func _start_host(port: int) -> void:
 		_net_server.event_received.connect(_on_network_event)
 		_net_server.peer_joined.connect(func(_id, _info): _sync_remote_proxies_from_network())
 		_net_server.peer_left.connect(func(_id): _sync_remote_proxies_from_network())
-		_net_server.player_state_updated.connect(func(_id, _state): _sync_remote_proxies_from_network())
+		_net_server.player_state_updated.connect(_on_server_player_state_updated)
 		_net_server.message_received.connect(_on_server_client_message)
 	_net_server.world = world
 	_net_server.pack_hash = _pack_hash
 	_net_server.default_spawn = _spawn_position
 	_net_server.server_name = "%s — partie hébergée" % _player_name
+	_net_server.server_authoritative_players = true
+	_ensure_server_players()
 	var started: bool = _net_server.start(port, {"pack_hash": _pack_hash, "chunks_per_tick": 4, "allow_remote_interest": true})
 	if not started:
 		_show_session_error("port UDP %d indisponible pour l'hébergement" % port)
 		return
 	_net_server.register_local_player({"name": _player_name, "position": _spawn_position, "yaw": 0.0, "third_person": false})
+	if _server_players != null:
+		_server_players.add_player(VoxelServer.LOCAL_PLAYER_ID, _net_server.get_player(VoxelServer.LOCAL_PLAYER_ID))
 	_show_toast("Serveur hébergé sur le port %d · en attente de joueurs" % port)
 
 
@@ -1247,19 +1250,45 @@ func _on_network_event(event_name: String, data: Variant, sender_peer: int) -> v
 		_show_toast(str(data))
 
 
-func _update_player_replication(delta: float) -> void:
+func _ensure_server_players() -> MiniServerPlayers:
+	if _server_players == null:
+		_server_players = MiniServerPlayers.new()
+		_server_players.name = "ServerPlayers"
+		add_child(_server_players)
+	_server_players.setup(world, _net_server)
+	return _server_players
+
+
+## Sends the local player's input command (never its position) to the authoritative server.
+## Host sessions feed the in-process server simulation directly; clients use an unreliable
+## custom message handled by `MiniServerPlayers` on the server process.
+func _update_player_input(delta: float) -> void:
 	if player == null or world == null:
 		return
-	_player_state_timer -= delta
-	if _player_state_timer > 0.0:
+	_player_input_timer -= delta
+	if _player_input_timer > 0.0:
 		return
-	_player_state_timer = PLAYER_STATE_INTERVAL
-	if _session_mode == "host" and _net_server != null and _net_server.is_running():
-		_net_server.set_local_player_state({"name": _player_name, "position": player.global_position, "yaw": player.yaw, "pitch": player.pitch, "third_person": player.is_third_person()})
-		_sync_remote_proxies_from_network()
+	_player_input_timer = PLAYER_INPUT_INTERVAL
+	if not _spawn_ready:
+		return
+	var input: Dictionary = player.get_input_state()
+	if _session_mode == "host" and _net_server != null and _net_server.is_running() and _server_players != null:
+		_server_players.submit_input(VoxelServer.LOCAL_PLAYER_ID, input)
 	elif _net_client != null and _net_client.is_joined():
-		_net_client.send_player_state({"position": player.global_position, "yaw": player.yaw, "pitch": player.pitch, "third_person": player.is_third_person()})
-		_sync_remote_proxies_from_network()
+		_net_client.send_message("player_input", input, false)
+
+
+## Authoritative state pushed by the in-process server for the local host player.
+func _on_server_player_state_updated(peer_id: int, state: Dictionary) -> void:
+	_sync_remote_proxies_from_network()
+	if peer_id == VoxelServer.LOCAL_PLAYER_ID and player != null and _spawn_ready:
+		player.apply_server_state(state)
+
+
+## Authoritative state pushed by the server for this client's own player.
+func _on_local_player_state_updated(state: Dictionary) -> void:
+	if player != null and _spawn_ready:
+		player.apply_server_state(state)
 
 
 func _proxy_color(peer_id: int) -> Color:
@@ -1547,9 +1576,7 @@ func load_save_game(slot: String) -> bool:
 func request_save_game(slot: String) -> bool:
 	var clean := VoxelSaveStore.sanitize_slot(slot)
 	if _session_mode == "host" and _net_server != null and _net_server.is_running():
-		if player != null:
-			_net_server.set_local_player_state({"name": _player_name, "position": player.global_position, "yaw": player.yaw, "pitch": player.pitch, "third_person": player.is_third_person()})
-		var primary := _net_server.get_player(1)
+		var primary := _net_server.get_player(VoxelServer.LOCAL_PLAYER_ID)
 		var result := _write_authoritative_save(clean, primary, {"structure_built": _structure_built, "host_name": _player_name})
 		if bool(result.get("ok", false)):
 			_show_toast("Partie sauvegardée : « %s » (%d éditions)" % [clean, int(result.get("edits", 0))])
@@ -1557,10 +1584,7 @@ func request_save_game(slot: String) -> bool:
 			_show_session_error("sauvegarde impossible (%s)" % str(result.get("error", "?")))
 		return bool(result.get("ok", false))
 	if _net_client != null and _net_client.is_joined():
-		var snapshot := {}
-		if player != null:
-			snapshot = {"position": player.global_position, "yaw": player.yaw, "pitch": player.pitch, "third_person": player.is_third_person()}
-		if _net_client.send_message("save_game", {"slot": clean, "player": snapshot}):
+		if _net_client.send_message("save_game", {"slot": clean}):
 			_show_toast("Sauvegarde demandée au serveur : « %s »…" % clean)
 			return true
 	_show_session_error("aucun serveur autoritaire actif pour sauvegarder")

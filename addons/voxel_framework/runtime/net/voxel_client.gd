@@ -15,6 +15,9 @@ signal players_changed(players: Dictionary)
 signal player_joined(info: Dictionary)
 signal player_left(peer_id: int)
 signal player_updated(info: Dictionary)
+## Authoritative state of this client's own player, pushed by the server (used for
+## prediction reconciliation: compare with the locally predicted player, correct if needed).
+signal local_player_state_updated(state: Dictionary)
 signal game_ready(meta: Dictionary)
 signal event_received(event_name: String, data: Variant, sender_peer: int)
 signal message_received(kind: String, data: Variant)
@@ -56,6 +59,7 @@ var _last_revision: int = 0
 var _server_game_ready: bool = false
 var _world_bound: bool = false
 var _remote_observer_ids: Dictionary = {}
+var _local_player_state: Dictionary = {}
 var _chunks_received: int = 0
 var _edits_received: int = 0
 var _requests_sent: int = 0
@@ -109,6 +113,7 @@ func start(host: String, port: int, p_options: Dictionary = {}) -> bool:
 	_local_peer_id = 0
 	_welcome = {}
 	_players.clear()
+	_local_player_state = {}
 	_pending_requests.clear()
 	_pending_set.clear()
 	_edit_buffer.clear()
@@ -220,6 +225,11 @@ func get_player(peer_id: int) -> Dictionary:
 	return (_players.get(peer_id, {}) as Dictionary).duplicate(true)
 
 
+## Latest authoritative state sent by the server for this client's own player.
+func get_local_player_state() -> Dictionary:
+	return _local_player_state.duplicate(true)
+
+
 func get_last_revision() -> int:
 	return _last_revision
 
@@ -305,6 +315,9 @@ func request_voxel_edit(cell: Vector3i, id: int, turns: int = 0, flip: bool = fa
 
 ## Sends the local player state. Unreliable-ordered by default (movement at 20 Hz);
 ## pass `reliable = true` for critical transitions (respawn, teleport, save snapshots).
+## Sends a client-authored player state (legacy/client-authoritative games; ignored by
+## default because `VoxelServer.server_authoritative_players` is true). Unreliable-ordered
+## by default.
 func send_player_state(state: Dictionary, reliable: bool = false) -> bool:
 	if not _joined_flag:
 		return false
@@ -319,10 +332,12 @@ func send_event(event_name: String, data: Variant = null) -> bool:
 	return true
 
 
-func send_message(kind: String, data: Variant = null) -> bool:
+## Sends a custom application message to the server (`message_received` signal). Reliable by
+## default; pass `reliable = false` for high-frequency state such as movement inputs.
+func send_message(kind: String, data: Variant = null, reliable: bool = true) -> bool:
 	if not _joined_flag or kind.is_empty():
 		return false
-	VoxelNetworkChannel.send_to_server(_channel, "message", {"kind": kind, "data": data}, true)
+	VoxelNetworkChannel.send_to_server(_channel, "message", {"kind": kind, "data": data}, reliable)
 	return true
 
 
@@ -400,7 +415,12 @@ func _on_s2c(kind: String, payload: Variant) -> void:
 				_remove_remote_player(int(payload.get("id", 0)))
 		"player_state":
 			if _joined_flag and payload is Dictionary:
-				_update_remote_player(payload)
+				var state_payload: Dictionary = payload
+				if int(state_payload.get("id", 0)) == _local_peer_id:
+					_local_player_state = state_payload.duplicate(true)
+					local_player_state_updated.emit(state_payload.duplicate(true))
+				else:
+					_update_remote_player(state_payload)
 		"event":
 			if _joined_flag and payload is Dictionary:
 				event_received.emit(str(payload.get("name", "")), payload.get("data"), int(payload.get("sender", 0)))
@@ -495,6 +515,7 @@ func _handle_world_changed(payload: Dictionary) -> void:
 	_last_revision = int(payload.get("revision", 0))
 	_server_game_ready = bool(payload.get("game_ready", false))
 	_apply_world_config(world_info)
+	_local_player_state = {}
 	if world != null:
 		world.set_stream_center(_spawn)
 		world.reload_content()

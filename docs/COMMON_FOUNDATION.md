@@ -28,7 +28,7 @@ The demo game (`game/`) is only a thin consumer of the addon: nothing in
 | Visual effects (static/mobile, child effects, flipbook textures, shaders) | **Removed / planned redesign** | Removed in 0.12.0 (content type, Studio page, runtime, pre-attached aura) because the design was not generic yet. Future design notes only in [VISUAL_CONTENT.md](VISUAL_CONTENT.md#visual-effects--removed-for-now-future-design-notes). |
 | Custom creator pages per game | **Ready** | `VoxelCreator.register_page` / `VoxelStudio.register_content_page`, `VoxelCreatorPage` base, declarative `VoxelCreatorSchemaPage`. |
 | Studio HUD / open-files / prefabs / isolation | **Ready** | `VoxelStudio`, one open call for the game. |
-| Authoritative multiplayer transport (ENet, RPCs, per-player streaming, edit journal, multi-world) | **Ready** | Framework (`runtime/net/`): `VoxelNetworkChannel`, `VoxelServer`, `VoxelClient` — pack SHA-256 handshake (`pack_hash_mismatch` + `server_hash`), per-player chunk streaming with queues/throttle and client remote-player observers, edit intents/journal/revision broadcasts + replay on chunk load, player states, optional co-located local player, events, custom messages, game-ready, **multi-world hosting/switching** (`register_world`, per-world journals/streams/game-ready, `world_switch`/`world_changed`). **Session orchestration is game layer** (`examples/mini_minecraft/`): Solo hidden subprocess (`MiniServerLauncher`), listen host, dedicated `--voxel-server`, join menu, `MiniRemotePlayerProxy`. See [MULTIPLAYER.md](MULTIPLAYER.md). |
+| Authoritative multiplayer transport (ENet, RPCs, per-player streaming, edit journal, multi-world, server-authoritative player states) | **Ready** | Framework (`runtime/net/`): `VoxelNetworkChannel`, `VoxelServer`, `VoxelClient` — pack SHA-256 handshake (`pack_hash_mismatch` + `server_hash`), per-player chunk streaming with queues/throttle and client remote-player observers, edit intents/journal/revision broadcasts + replay on chunk load, player states plus optional server-authoritative mode (`server_authoritative_players`, ignores client positions/`player_state`, `set_player_state` push, `local_player_state_updated`), optional co-located local player, events, custom messages, game-ready, **multi-world hosting/switching** (`register_world`, per-world journals/streams/game-ready, `world_switch`/`world_changed`). **Session orchestration and player physics are game layer** (`examples/mini_minecraft/`): `MiniServerLauncher`, listen host, dedicated `--voxel-server`, join menu, `MiniRemotePlayerProxy`, and server-simulated FPS/TPS movement (`MiniPlayerMotion`, `MiniServerPlayer`, `MiniServerPlayers`) with client prediction/reconciliation. See [MULTIPLAYER.md](MULTIPLAYER.md). |
 | Save/load of authoritative worlds | **Ready** | `VoxelSaveStore` JSON slots + `VoxelServer.export/import_journal_edits`: per-world config/spawn/edits/revision/game-ready meta, `default_world_id`/`active_world_id`, world summaries/`select_world`, restore helpers; legacy single-world saves normalized and legacy `terrain_profile` fields stripped; primary player; pack hash compatibility; client `save_game` → server write → `save_result`; hidden/dedicated `--load-save`; main menu + pause save/load. See [PROJECT_SKELETON.md](PROJECT_SKELETON.md). |
 | Project skeleton cloneable (main menu, Solo/Multi/Custom pages/saves) | **Ready (new)** | Demo `game/` starts on a main menu (Solo, Host, Join, load saves, Quit), CLI `--solo/--host/--join/--load-save/--voxel-server`, pause host/join/save/load/main-menu controls; dedicated server contract documented for games cloned from this repo. |
 | Content distribution handshake (capabilities, `client_hash`, HTTP download/update) | **Partial / planned** | SHA-256 directory hash (`VoxelContentPack.hash_directory`, read-only) and zip export exist; handshake rejects mismatches and returns `server_hash`; HTTP requirement/download/update and capability manifest are still planned. |
@@ -99,9 +99,10 @@ games (in suggested priority order):
    layering (shared base pack + per-game packs). Hash handshake/rejection already exists.
 2. **Server-side mods** — trust/capability model to load game GDScript mods outside data-only
    packs on dedicated/host servers. Current dedicated programs execute the project main scene.
-3. **Multiplayer refinements** — client-side edit prediction/reconciliation, periodic chunk
+3. **Multiplayer refinements** — movement prediction/reconciliation exists in the example
+   (server-authoritative simulation); client-side edit prediction/rejection and periodic chunk
    hash resync, delta compression/batched interest push, bandwidth budgets, party/spectator
-   observer controls, chat/voice.
+   observer controls, chat/voice remain to do.
 4. **Generator refinements** — native/threaded pass ABI, dependency/mask graph, biome
    distribution helpers, generator descriptors in saves. Core pass pipeline is ready.
 5. **Gameplay data layer** — data-driven entities (partial: player table + events/messages),
@@ -115,6 +116,6 @@ Tests covering this audit live in `tests/shared_foundation_test.gd` (41 checks: 
 packs/models/animations/caches, prefab runtime transforms/placement/markers, game-layer
 data-driven terrain supplied through the external generator + generator swap/reload, absence
 of legacy `VoxelWorld` terrain APIs), `tests/visual_test.gd` (44), `tests/generator_test.gd`
-(101), `tests/multiplayer_test.gd` (56) and `tests/save_load_test.gd` (57). See
+(101), `tests/multiplayer_test.gd` (61) and `tests/save_load_test.gd` (60). See
 [PROJECT_SKELETON.md](PROJECT_SKELETON.md) for the cloneable skeleton and
 [MULTIPLAYER.md](MULTIPLAYER.md) for session/save details.

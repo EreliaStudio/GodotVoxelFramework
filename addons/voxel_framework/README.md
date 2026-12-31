@@ -19,7 +19,9 @@ It provides:
   profiles, rules, caves, prefabs) is implemented in the addon; games implement them.
 - `VoxelWorld` streaming/meshing container (per-player observers, external chunk source `chunk_requested` / `supply_chunk_volume`, edits signals; no built-in chunk generation);
 - authoritative ENet transport (`VoxelNetworkChannel`, `VoxelServer`, `VoxelClient`) with
-  multi-world hosting/switching, per-player chunk streaming, edit journals and player states.
+  multi-world hosting/switching, per-player chunk streaming, edit journals and player states,
+  including optional server-authoritative player state transport (`server_authoritative_players`,
+  `set_player_state`, `local_player_state_updated`). Player physics/simulation remains game-layer.
   Session orchestration (solo launch, listen host, dedicated menu, join, process launching,
   remote avatar proxies) is **game-layer code**, demonstrated in `examples/mini_minecraft/`;
 - data-only save slots + journal export/import (`VoxelSaveStore`);

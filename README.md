@@ -1,6 +1,6 @@
 # Godot Voxel Framework
 
-**v0.22.0 — generic voxel framework (addon) + separate example game layer: generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, translucent voxels), pure streaming/meshing `VoxelWorld` with an external chunk source (no built-in terrain generator), example biomes driving generated terrain surfaces and tree density, generic pass/column-pass interfaces + pipeline engine (column cache, prefab buffer/markers, threaded execution) with **no built-in generation algorithm** (Perlin, data profiles, terrain rules, caves/ores/scatter live in the example/game layer) + native C++ pass interface header, server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet transport (`VoxelServer`/`VoxelClient`, multi-world hosting/switching, per-player streaming; solo/host/dedicated/menu orchestration stays in the example game layer), multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
+**v0.23.0 — generic voxel framework (addon) + separate example game layer: generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, translucent voxels), pure streaming/meshing `VoxelWorld` with an external chunk source (no built-in terrain generator), example biomes driving generated terrain surfaces and tree density, generic pass/column-pass interfaces + pipeline engine (column cache, prefab buffer/markers, threaded execution) with **no built-in generation algorithm** (Perlin, data profiles, terrain rules, caves/ores/scatter live in the example/game layer) + native C++ pass interface header, server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet transport (`VoxelServer`/`VoxelClient`, multi-world hosting/switching, per-player streaming, optional server-authoritative player states; solo/host/dedicated/menu orchestration stays in the example game layer), server-simulated FPS/TPS movement with client prediction/reconciliation in the example, multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
 This repository separates **the framework from the game**:
 
 - **`addons/voxel_framework/`** — the reusable framework: data-only content packs, visual
@@ -145,6 +145,8 @@ examples/mini_minecraft/       EXAMPLE GAME LAYER (consumer, template to copy)
   main.gd / main.tscn          menu, solo/host/join/dedicated session orchestration, HUD, pause, saves
   mini_server_launcher.gd      example session helper: hidden `--voxel-server` subprocess launcher for solo
   mini_remote_player_proxy.gd  example remote-player avatar driven by replicated player state
+  mini_player_motion.gd        shared input -> CharacterBody3D movement step (prediction + server bodies)
+  mini_server_players.gd       example server-side player simulation (input validation, 20 Hz state push)
   mini_world_generator.gd      game pass pipeline (height + pack biomes + spawn prefabs at origin + biome-density trees/rocks)
   generation/                  game-layer passes (MiniGenerationData, MiniDataTerrainPass, MiniBiomePass, prefab/cave/ore/replace passes)
   mini_game_visuals.gd         game-seeded pure visual entities (golem sentinel, statue guardian)
@@ -421,24 +423,28 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   shared cache, subclass hook, no attached effect nodes/fields), 3D preview, Studio page CRUD
   and the example entities.
 - `tests/generator_test.gd` — **101 assertions** on the framework pass interface/engine and the example game-layer passes: context buffers/hashes/noise, pass ordering/callables/alias, column cache hits/bounded eviction, prefab buffer buckets/spill/eviction and markers, anchor marker placement (rotation, `origin` ignored, opt-out, placement pass, scatter reach), runtime `WorkerThreadPool` threaded generation, negative-Y generation/streaming, demo pipeline, and the example passes (`MiniDataTerrainPass` layers/flat regions/rules, `MiniBiomePass` biome selection/surface/tree-density scaling, `MiniPrefabPlacementPass`/`MiniPrefabScatterPass` filters/variants/jitter/markers, `MiniCavesPass`/`MiniOreVeinsPass`/`MiniReplacePass`).
-- `tests/multiplayer_test.gd` — **56 real ENet assertions**: dedicated server subprocess +
+- `tests/multiplayer_test.gd` — **61 real ENet assertions**: dedicated server subprocess +
   two client subprocesses at different areas (handshake/game_ready, 30-chunk per-player
   streaming union + remote-player auto observers, bidirectional edits, events, player table,
   live server stats/journal, pack hash mismatch, launcher kill); in-process server + local player
   (listen) server with remote client (host edits, client edits, host state, events, per-peer
-  observers, journal), and a multi-world dedicated server (parallel default/dungeon worlds,
+  observers, journal), a multi-world dedicated server (parallel default/dungeon worlds,
   isolated journals/cells, client world switch with target config/chunks/journal transfer and
-  post-switch authoritative edit, world_infos catalogue).
-- `tests/save_load_test.gd` — **57 assertions**: save store capture/JSON/list/delete/corrupt
+  post-switch authoritative edit, world_infos catalogue), and server-authoritative player-state
+  transport (client hello position/player_state ignored, `set_player_state` broadcast, owner
+  reconciliation signal).
+- `tests/save_load_test.gd` — **60 assertions**: save store capture/JSON/list/delete/corrupt
   handling/compatibility, multi-world capture (per-world config/spawn/edits/revision/ready
   meta/custom meta, active/default ids), world summaries/`select_world`, slot listing world
   ids, legacy single-world normalization (including legacy `terrain_profile` stripping),
   `restore_all_worlds_into_server` /
   `restore_world_into_server` with config-driven restored worlds, journal export/import into
-  loaded chunks and replay-on-load, full demo solo flow (edit + move → client-requested server save → `--load-save` fresh hidden
-  server → restored edits/player + regenerated spawn-room prefab blocks → return to main menu
-  with listed slot), and real player-hosted main + client subprocess (remote edit/geometry
-  replication, proxies, host local save with player/client edit journal).
+  loaded chunks and replay-on-load, full demo solo flow (edit + input-driven server-simulated
+  move + client-side teleport corrected by the server → client-requested server save →
+  `--load-save` fresh hidden server → restored edits/player + regenerated spawn-room prefab
+  blocks → return to main menu with listed slot), and real player-hosted main + client
+  subprocess (remote edit/geometry replication, proxies, server-side teleport/reconciliation,
+  host local save from the authoritative player state with player/client edit journal).
 - `tests/studio_test.gd` — **59 integration assertions** on the real game scene: main menu
   skeleton, Solo hidden local server + real ENet client startup, creative hotbar pagination
   over every pack voxel (Page↑/Page↓), F7/F8 and pause menu open calls, HUD/player pause/light
@@ -457,9 +463,9 @@ scripts/build.sh
 GODOT=/path/to/godot scripts/test.sh
 ```
 
-The full suite currently runs **795 headless assertions** (207 contract + 32 occlusion + 58
-streaming + 117 extensibility + 41 shared foundation + 44 visual entities + 101 generator + 56
-real ENet multiplayer + 57 save/load + 23 walkability + 59 studio integration).
+The full suite currently runs **803 headless assertions** (207 contract + 32 occlusion + 58
+streaming + 117 extensibility + 41 shared foundation + 44 visual entities + 101 generator + 61
+real ENet multiplayer + 60 save/load + 23 walkability + 59 studio integration).
 
 ## Repository layout
 

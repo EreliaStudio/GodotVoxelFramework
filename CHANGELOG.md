@@ -2,6 +2,42 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.23.0] — 2026-12-31
+
+Server-authoritative player movement with client-side prediction and reconciliation.
+
+### Added
+
+- Framework transport hooks: `VoxelServer.server_authoritative_players` (default **true**;
+  ignores client `hello.position` hints and client `player_state` packets; `false` opts into
+  legacy client-authoritative transport), `VoxelServer.set_player_state`
+  (merges server-owned state, updates the peer observer, broadcasts `player_state` to every
+  client including the owner, emits `player_state_updated`; `broadcast()` gained an optional
+  `reliable` flag), `VoxelClient.local_player_state_updated` / `get_local_player_state()` and
+  `VoxelClient.send_message(kind, data, reliable)` for unreliable input commands.
+- Example game-layer server simulation: `MiniPlayerMotion` (shared sanitized input ->
+  `CharacterBody3D` step), `MiniServerPlayer` (server body on dedicated actor layer 2,
+  world mask 1), `MiniServerPlayers` (one body per player, `player_input` validation, chunk
+  readiness guard, authoritative world collisions, 20 Hz `set_player_state` pushes,
+  server-side `teleport_player`). Solo/dedicated and host sessions enable
+  `server_authoritative_players = true`; host input feeds the in-process simulation directly.
+- `player.gd` keeps responsive local prediction and gains `get_input_state()` /
+  `apply_server_state()`: large divergence (> 2.5 m) snaps to the authoritative state, small
+  errors are smoothly corrected (12/s). Saves and host saves now read the server player record;
+  client save requests no longer send a trusted player snapshot and client join no longer
+  sends a position hint.
+
+### Tests / docs
+
+- `tests/multiplayer_test.gd`: 56 -> 61 checks (authoritative mode ignores client join
+  position/`player_state`, `set_player_state` updates table/observer, owner receives its
+  state via `local_player_state_updated`, not duplicated as remote).
+- `tests/save_load_test.gd`: 57 -> 60 checks (client teleport corrected by the server,
+  input-driven server-simulated movement, authoritative save/load, server-side host teleport
+  converging the predicted player).
+- Full suite 795 -> 803 assertions. Version 0.23.0; docs updated (README, ARCHITECTURE,
+  MULTIPLAYER, COMMON_FOUNDATION, MINI_MINECRAFT, PROJECT_SKELETON, addon README, CHANGELOG).
+
 ## [0.22.0] — 2026-12-31
 
 Keep only network transport in the framework; session orchestration belongs to the game layer.

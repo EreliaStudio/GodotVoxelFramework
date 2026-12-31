@@ -32,8 +32,8 @@ for the dedicated contract a game's main scene must implement.
 | Class | Role |
 | --- | --- |
 | `VoxelNetworkChannel` | Fixed-path RPC relay `/root/VoxelNetworkChannel`: reliable `_c2s`/`_s2c` (client→server any_peer / server→client authority) and unreliable-ordered `_c2s_fast`/`_s2c_fast`; emits `c2s_received(peer, kind, payload)` / `s2c_received(kind, payload)`. Both processes add it under the same root path so RPC paths match. |
-| `VoxelServer` | Authoritative server hosting one or more `VoxelWorld`s by `world_id`: handshake, peer table, optional co-located local player (`LOCAL_PLAYER_ID`), per-player observers, request queue/throttle, edit intent validation + per-world journal/revision + world-scoped broadcast, player states/world, events, custom messages, game-ready per world, world switching, save journal export/import. |
-| `VoxelClient` | Network client attached to an external-chunk `VoxelWorld`: handshake, pending request queue, chunk supply, buffered/loaded edit application, remote player table, automatic remote-player observers, events/messages, save requests. |
+| `VoxelServer` | Authoritative server hosting one or more `VoxelWorld`s by `world_id`: handshake, peer table, optional co-located local player (`LOCAL_PLAYER_ID`), per-player observers, request queue/throttle, edit intent validation + per-world journal/revision + world-scoped broadcast, player states/world, optional server-authoritative player state (`server_authoritative_players`, `set_player_state`), events, custom messages, game-ready per world, world switching, save journal export/import. |
+| `VoxelClient` | Network client attached to an external-chunk `VoxelWorld`: handshake, pending request queue, chunk supply, buffered/loaded edit application, remote player table, automatic remote-player observers, own authoritative state (`local_player_state_updated` / `get_local_player_state`), events/messages, save requests. |
 
 Example session-layer helpers (`examples/mini_minecraft/`, not in the addon):
 `MiniServerLauncher` (hidden server subprocess + CLI/ready-file helpers),
@@ -49,8 +49,8 @@ Reliable (default channel) except where noted:
 | C→S | `hello` | `{protocol, pack_hash, name, position, ...join_data}` |
 | S→C | `welcome` | `{protocol, peer_id, server_name, pack_hash, world: {seed, chunk_size, voxel_size, view_distance, vertical_radius, spawn}, players: [...], revision, game_ready, game_ready_meta}` |
 | S→C | `reject` | `{reason, ...details}`; `pack_hash_mismatch` includes `server_hash` and `client_hash`; connection is closed after a short delay. |
-| C→S | `player_state` (unreliable-ordered; reliable when requested) | `{position, yaw, pitch, third_person, ...extras}` — server updates observer + broadcasts to other peers; welcome/local-player state use same shape. |
-| S→C | `player_joined` / `player_left` / `player_state` | peer info / `{id}` / updated state. |
+| C→S | `player_state` (unreliable-ordered; reliable when requested) | `{position, yaw, pitch, third_person, ...extras}` — legacy/client-authoritative transport (`server_authoritative_players = false`): server updates observer + broadcasts to other peers; ignored by default (`server_authoritative_players = true`). |
+| S→C | `player_joined` / `player_left` / `player_state` | peer info / `{id}` / authoritative state (server simulation pushes `player_state` to every client including the owner for reconciliation). |
 | C→S | `chunk_request` | `Vector3i` coord. |
 | S→C | `chunk` | `{coord, ids, orientations, hash, revision}` from `VoxelWorld.export_chunk_volume`. |
 | C→S | `edit_intent` | `{edits: [{cell, id, turns, flip}]}` (validated, max 512/intent). |
@@ -159,7 +159,8 @@ server.mark_game_ready({"mode": "dungeon"}, "dungeon")
 
 1. Each authenticated peer gets an observer with id = ENet peer id via
    `world.set_stream_observer(peer_id, position, -1, -1, priority)` (position updated by
-   `player_state`). When the server process is embedded in a game with a local player it can
+   `set_player_state` in authoritative mode, or by client `player_state` in the legacy mode).
+   When the server process is embedded in a game with a local player it can
    also keep local observer `0`; a headless server usually keeps a low-priority persistent
    anchor observer (demo id `1000000` at spawn/lobby).
 2. The server world streams the **union** of all observers (own priority, hysteresis,
@@ -188,9 +189,47 @@ server.mark_game_ready({"mode": "dungeon"}, "dungeon")
    it on `player_left`. This streams chunks around **each player** on the client too (own
    local observer 0 + remote players), keeping remote areas loaded even when the server's
    interest differs.
-4. Client `send_player_state(state)` is unreliable-ordered by default; pass
-   `reliable = true` for critical transitions. Save requests carry a current state snapshot so
-   a save never lags behind an in-flight movement packet.
+4. Client `send_message(kind, data, reliable=false)` sends unreliable input commands to the
+   server's `message_received` signal; `send_player_state(state)` remains for
+   client-authoritative games. Save requests carry no trusted player snapshot: the server uses
+   its own player table.
+
+### Server-authoritative player movement
+
+The framework provides the transport hooks, not the physics (player rules stay in the game
+layer):
+
+- `VoxelServer.server_authoritative_players` (default `true`; set `false` only for legacy
+  client-authoritative transport) ignores client `hello.position` hints and client
+  `player_state` packets. The game owns each player's state and pushes it with
+  `set_player_state(peer_id, state, broadcast_state = true, reliable = false)`: it merges the
+  fields into the player table, moves the peer's stream observer (a co-located local player's
+  streaming stays game-managed), broadcasts `player_state` to all authenticated clients
+  including the owner and emits `player_state_updated`.
+- `VoxelClient` routes its own `player_state` to `local_player_state_updated` /
+  `get_local_player_state()` (never to the remote-player table or remote observers). Remote
+  players still arrive through `player_joined` / `player_updated`.
+- Input commands can use custom messages (`client.send_message("player_input", input, false)` →
+  `server.message_received`) or any game-specific channel; `set_player_state` remains the only
+  way to move an authoritative player.
+
+The example game implements the full loop:
+
+- `examples/mini_minecraft/mini_player_motion.gd`: shared sanitized input → `CharacterBody3D`
+  step (movement axes clamped to the unit disc, finite yaw, bounded pitch, jump/sprint/walk,
+  step-up, slopes, gravity). Local prediction and server bodies run the exact same step.
+- `mini_server_player.gd` / `mini_server_players.gd`: one server-side body per player (collision
+  layer 2, world mask 1) simulated in `_physics_process` on the authoritative `VoxelWorld`
+  collisions; inputs come from `player_input` messages (or direct calls for a host's local
+  player), are sanitized, and are ignored while the chunk under the body is not loaded.
+  Authoritative states (`position`, `velocity`, `on_floor`, `yaw`, `pitch`, `third_person`)
+  are pushed at 20 Hz through `set_player_state`. Server-side spawn/teleport/respawn uses
+  `MiniServerPlayers.teleport_player` or the player state API — never a client position.
+- `player.gd`: keeps responsive local prediction; `apply_server_state(state)` snaps on large
+  divergence (> 2.5 m) and smoothly corrects small prediction errors (12/s) while continuing
+  local simulation. The host process predicts the local player too and reconciles against the
+  authoritative body's snapshots. Save requests and host saves read the authoritative player
+  record, so client-side teleports/edits to the local player never reach a save.
 
 ### Events, players and game-ready
 
@@ -215,9 +254,10 @@ server.mark_game_ready({"mode": "dungeon"}, "dungeon")
 - `VoxelSaveStore` (see [PROJECT_SKELETON.md](PROJECT_SKELETON.md)) captures the server's
   world config, primary player, journal edits and game metadata into JSON slots. Saves are
   written on the **authoritative server's** filesystem.
-- Host: pause menu *Sauvegarder* writes locally. Remote client: sends `save_game` with its
-  current state snapshot; server merges it, writes the slot and broadcasts `save_result`
-  `{ok, slot, edits, error}`. Dedicated servers handle the same `save_game` message.
+- Host: pause menu *Sauvegarder* writes locally from the server player record. Remote client:
+  sends `save_game` `{slot}`; the server uses its own authoritative player state, writes the
+  slot and broadcasts `save_result` `{ok, slot, edits, error}`. Dedicated servers handle the
+  same `save_game` message.
 - Loading always launches a fresh hidden local server with `--load-save <slot>` (or a
   dedicated program can be started with `--load-save`). The server loads the slot before
   world creation: world seed/sizes from the save, journal imported silently,
@@ -230,8 +270,9 @@ server.mark_game_ready({"mode": "dungeon"}, "dungeon")
 
 - **Pack distribution**: HTTP requirement/download/update after `pack_hash_mismatch` with
   capability manifests, `client_hash`, zip transfer, atomic extraction, multi-pack layering.
-- **Prediction/reconciliation**: client-side edit prediction, rejection/correction messages;
-  periodic chunk hash checks for divergence resync.
+- **Prediction/reconciliation**: server-authoritative movement with local prediction +
+  reconciliation is implemented in the example game; client-side edit prediction/rejection
+  messages and periodic chunk hash checks for divergence resync remain to do.
 - **Server-side mods**: loading game GDScript outside data-only packs on dedicated servers
   with a capability/trust model. Current dedicated servers run the project's own main scene.
 - **Delta compression/chunk batching** (varint/zstd, interest-based push subscriptions instead
@@ -241,7 +282,7 @@ server.mark_game_ready({"mode": "dungeon"}, "dungeon")
 
 ## Tests
 
-- `tests/multiplayer_test.gd` (56 checks): real ENet dedicated subprocess launched with
+- `tests/multiplayer_test.gd` (61 checks): real ENet dedicated subprocess launched with
   `MiniServerLauncher` + two real client subprocesses at different positions (chunk streaming
   union + per-peer sets + remote-player auto observers, cross-player edit replication, events,
   player table, pack hash mismatch rejection, launcher cleanup); in-process server + local
@@ -249,10 +290,15 @@ server.mark_game_ready({"mode": "dungeon"}, "dungeon")
   player state, events, stats); world journal checks; multi-world dedicated server with default +
   dungeon worlds in parallel, per-world journal/cell isolation, and a client switching from
   dungeon to default (config, chunks, target journal transfer, post-switch edit) and the
-  client world catalogue (`world_infos`).
-- `tests/save_load_test.gd` (57 checks): addon save store/journal replay, multi-world
-  capture/selection/restore helpers, full demo solo
-  save→load→menu flow with hidden `--load-save` server, and player-hosted main + real client
-  subprocess (edit/geometry replication, remote proxies, host save).
+  client world catalogue (`world_infos`); server-authoritative player-state transport
+  (`server_authoritative_players` ignores hello position + client `player_state`,
+  `set_player_state` updates table/observer, owner receives its state via
+  `local_player_state_updated`, not duplicated as a remote player).
+- `tests/save_load_test.gd` (60 checks): addon save store/journal replay, multi-world
+  capture/selection/restore helpers, full demo solo flow (input-driven server-simulated
+  movement, client teleport corrected by the server, authoritative save/load) with hidden
+  `--load-save` server, and player-hosted main + real client subprocess (edit/geometry
+  replication, remote proxies, server-side teleport + prediction convergence, host save from
+  the authoritative player state).
 - `tests/studio_test.gd` (59 checks): default main menu, Solo hidden multiplayer startup and
   pack-save restart of the local server.

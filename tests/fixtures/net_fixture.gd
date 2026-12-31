@@ -109,6 +109,8 @@ func _start_dedicated() -> void:
 	_server.pack_hash = _content_hash()
 	_server.default_spawn = Vector3(8.5, 12.5, 20.5)
 	_server.server_name = "Fixture Dedicated"
+	# The transport fixture exercises legacy client-authored join positions/player_state.
+	_server.server_authoritative_players = false
 	add_child(_server)
 	_server.event_received.connect(func(_name, _data, _sender): pass)
 	if multi_world:
@@ -281,6 +283,7 @@ func _start_client() -> void:
 	var reject_info := [{}]
 	var client_events: Array = []
 	var client_messages: Array = []
+	var local_state_updates := [0]
 	client.joined.connect(func(_info): joined_flag[0] = true)
 	client.rejected.connect(func(info): rejected_flag[0] = true; reject_info[0] = info)
 	client.connection_failed.connect(func(): failed_flag[0] = true)
@@ -288,6 +291,7 @@ func _start_client() -> void:
 	client.game_ready.connect(func(_meta): pass)
 	client.event_received.connect(func(event_name, data, sender): client_events.append({"name": event_name, "data": data, "sender": sender}))
 	client.message_received.connect(func(kind, data): client_messages.append({"kind": kind, "data": data}))
+	client.local_player_state_updated.connect(func(_state): local_state_updates[0] += 1)
 	var started := client.start(host, port, {
 		"pack_hash": pack_hash,
 		"name": name,
@@ -424,6 +428,11 @@ func _start_client() -> void:
 	result["events"] = client_events
 	result["messages"] = client_messages
 	result["game_ready"] = bool(client.get_stats().get("game_ready", false))
+	var local_state: Dictionary = client.get_local_player_state()
+	result["local_state_updates"] = int(local_state_updates[0])
+	result["local_state_yaw"] = float(local_state.get("yaw", -999.0))
+	result["local_state_third_person"] = bool(local_state.get("third_person", false))
+	result["local_state_position"] = str(local_state.get("position", ""))
 	result["final_state"] = client.get_stats()
 	result["world_stats"] = _world.get_stats()
 	result["all_wanted_loaded"] = loaded_final.size() >= wanted_final.size() and wanted_final.size() > 0

@@ -243,6 +243,7 @@ func _run() -> void:
 	server.pack_hash = _starter_pack().content_hash()
 	server.default_spawn = ALICE_POS
 	server.server_name = "Listen Host"
+	server.server_authoritative_players = false
 	root.add_child(server)
 	var server_events: Array = []
 	server.event_received.connect(func(event_name, data, sender): server_events.append({"name": event_name, "data": data, "sender": sender}))
@@ -384,6 +385,75 @@ func _run() -> void:
 	await process_frame
 	for path in [multi_stats, alice_mw_file, bob_mw_file]:
 		_remove(path)
+
+	# ==================================================================
+	# D. Server-authoritative player state transport (`server_authoritative_players`):
+	#    client hello position + player_state packets are ignored; the game pushes states
+	#    through `set_player_state`, broadcast to all clients including the owner.
+	# ==================================================================
+	var auth_file := TMP_DIR.path_join("mp_auth_%s.json" % stamp)
+	_remove(auth_file)
+	var auth_world := VoxelWorld.new()
+	auth_world.name = "AuthWorld"
+	auth_world.set_seed(2026)
+	auth_world.set_chunk_size(16)
+	auth_world.set_view_distance(1)
+	auth_world.set_vertical_radius(1)
+	auth_world.set_worker_threads(1)
+	auth_world.set_stream_center(ALICE_POS)
+	auth_world.set_registry(_load_registry())
+	var auth_terrain: VoxelGenerator = TestTerrain.attach_flat(auth_world, _starter_pack(), 10)
+	root.add_child(auth_world)
+	var auth_chunks_ready := await _wait_until(func():
+		var wanted: Array = auth_world.get_wanted_chunks()
+		if wanted.is_empty():
+			return false
+		for coord in wanted:
+			if not auth_world.is_chunk_loaded(coord):
+				return false
+		return int(auth_world.get_stats().get("requested_chunks", 0)) == 0
+	, 20000)
+	_check(auth_chunks_ready, "authoritative player-state test world chunks are ready")
+	var auth_server := VoxelServer.new()
+	auth_server.name = "AuthServer"
+	auth_server.world = auth_world
+	auth_server.pack_hash = _starter_pack().content_hash()
+	auth_server.default_spawn = ALICE_POS
+	auth_server.server_authoritative_players = true
+	root.add_child(auth_server)
+	var auth_port := MiniServerLauncher.pick_free_udp_port()
+	var auth_started := auth_server.start(auth_port, {"pack_hash": auth_server.pack_hash, "chunks_per_tick": 4})
+	var auth_client_pid := _spawn_fixture([
+		"--role", "client", "--host", "127.0.0.1", "--port", auth_port, "--name", "AuthClient",
+		"--position", "10.5,12.5,22.5", "--out", auth_file, "--linger-ms", "2400",
+	])
+	var auth_peer_box := [0]
+	var auth_joined := await _wait_until(func():
+		for id in auth_server.get_peer_ids():
+			auth_peer_box[0] = int(id)
+		return int(auth_peer_box[0]) > 0 and int(auth_server.get_stats().get("chunks_sent", 0)) >= 10
+	, 20000)
+	var auth_peer := int(auth_peer_box[0])
+	await create_timer(0.9).timeout
+	var auth_info: Dictionary = auth_server.get_player(auth_peer)
+	var auth_pos = auth_info.get("position", Vector3.ZERO)
+	_check(auth_started and auth_joined and auth_pos is Vector3 and (auth_pos as Vector3).distance_to(ALICE_POS) < 0.01 and is_equal_approx(float(auth_info.get("yaw", -1.0)), 0.0), "authoritative server ignores client hello position and client player_state packets (spawn at world spawn, yaw 0)")
+	var auth_pushed := auth_server.set_player_state(auth_peer, {"position": Vector3(9.5, 12.5, 20.5), "yaw": 0.75, "pitch": -0.1, "third_person": true})
+	var auth_pushed_info: Dictionary = auth_server.get_player(auth_peer)
+	var auth_pushed_pos = auth_pushed_info.get("position", Vector3.ZERO)
+	_check(auth_pushed and auth_pushed_pos is Vector3 and (auth_pushed_pos as Vector3).distance_to(Vector3(9.5, 12.5, 20.5)) < 0.01 and is_equal_approx(float(auth_pushed_info.get("yaw", 0.0)), 0.75) and bool(auth_pushed_info.get("third_person", false)), "set_player_state updates the server player table and stream observer")
+	var auth_result: Dictionary = await _wait_json(auth_file, 30000)
+	var auth_local_pos_text := str(auth_result.get("local_state_position", ""))
+	_check(bool(auth_result.get("ok", false)) and int(auth_result.get("local_state_updates", 0)) >= 1 and is_equal_approx(float(auth_result.get("local_state_yaw", 0.0)), 0.75) and bool(auth_result.get("local_state_third_person", false)) and auth_local_pos_text.contains("9.5"), "client receives its own authoritative state via local_player_state_updated/get_local_player_state (position, yaw, third_person)")
+	var auth_players: Dictionary = auth_result.get("players", {})
+	_check(not auth_players.has(str(auth_peer)), "the local player's authoritative state is not registered as a remote player/observer on its own client")
+	_kill(auth_client_pid)
+	auth_server.stop()
+	auth_terrain.detach()
+	auth_world.queue_free()
+	await process_frame
+	await process_frame
+	_remove(auth_file)
 
 	print("[mp] RESULT passed=%d failed=%d" % [_passed, _failed])
 	print("[mp] %s" % ("PASS" if _failed == 0 else "FAIL"))
