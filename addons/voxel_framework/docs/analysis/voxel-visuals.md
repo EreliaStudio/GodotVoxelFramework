@@ -13,7 +13,8 @@ compatibility is required**; existing packs/animations/prefabs can be migrated o
 - The mesher (`voxel_mesher.cpp`) classifies each cell as opaque or translucent and writes
   vertices into `MeshArrays::vertices` or `MeshArrays::translucent_vertices`. A chunk gets at
   most two `MeshInstance3D` nodes (`Chunk`, `ChunkTranslucent`), each with a single
-  `ArrayMesh` surface. Collision is built from all faces of both buckets.
+  `ArrayMesh` surface. Collision is built from all faces of both buckets (one shape serves
+  both rendering and physics).
 - No emission/glow, no per-voxel/per-face tint/roughness/metalness, no per-voxel material or
   shader, no animated frame support, no non-solid render parts (cross-plane flames/plants),
   no voxel light emission.
@@ -159,11 +160,13 @@ Proposed voxel definition fields:
   "id": "torch",
   "name": "Torche",
   "render": {
-    "shape": "torch_post",
+    "shape": "torch_render",            // wood handle + two crossed flame quads above
     "default_material": "torch_wood",
-    "slot_materials": {"post": "torch_wood"}
+    "slot_materials": {"post": "torch_wood", "flame": "torch_flame"}
   },
-  "collision": "torch_collider",        // explicit collider id | "none" (no physics obstacle)
+  "collision": {
+    "shape": "torch_collision"          // simplified wood handle only; "none"/null = traversable
+  },
   "light": { "...": "..." },
   "render_parts": [
     {
@@ -192,9 +195,9 @@ Proposed voxel definition fields:
   simple. Larger flames/plants use a model/entity or a dedicated cell voxel; later allow
   explicit cell bounds overflow if needed.
 - **Collision**: render parts **never** contribute to physics collision. Collision is a
-  completely separate, explicit part of the voxel definition (see §4.3): `collision` is
-  either `"none"` (traversable) or a dedicated collider id. The voxel/world collision code
-  no longer derives collision from rendered triangles at all.
+  completely separate `collision.shape` asset (see §4.3), or `"none"`/null for traversable
+  voxels. Render parts may be generated helpers that live in the render shape; they are
+  purely visual and never feed physics.
 - **Occlusion/culling**:
   - render parts are non-boundary/inner-like geometry; they must not occlude neighbouring
     voxel faces (a flame doesn't hide blocks) and should be emitted even when the main
@@ -209,93 +212,90 @@ Proposed voxel definition fields:
   sheets/fps/phase), so a voxel can combine several frames/animations (e.g. flame cross +
   glowing embers plane).
 
-### 4.3 Separate render shape and collision shape (explicit colliders)
+### 4.3 Two shapes: render shape and collision shape
 
-Rendering and collision are **fully decoupled**:
+Rendering and collision are two independent **shape** assets referenced by the voxel
+definition; they can be identical in concept but are modeled/edited separately:
 
-- **Render side**: `render.shape` (slots, UVs, materials, render parts) only affects what is
-  drawn, shaded, occluded/culled and animated. Render parts/materials never make a voxel
-  solid.
-- **Collision side**: every voxel definition declares its collider explicitly:
-  - `"collision": "none"` → **traversable** (no physics obstacle): vines, grass, flowers,
-    flames, fluids, decorative models, etc. A voxel can still have a full rendered mesh or
-    model and be completely passable.
-  - `"collision": "collider_id"` → reference to a dedicated data-only **collider** definition
-    (`colliders/<id>.json`), authored without slots/UVs/materials: just collision geometry
-    for players/entities.
-- **No default coupling**: collision is not inferred from render geometry. Voxels declare
-  both sides explicitly (or `none` for collision).
+- **`render.shape`**: full visual geometry with slots, UVs, materials — can include
+  non-solid/decorative polygons (e.g. two crossed quads for a flame above a torch handle),
+  or optional `render_parts` helpers. Purely visual: affects meshing, materials, occlusion,
+  animation, lighting previews. Never feeds physics.
+- **`collision.shape`**: geometry used only for player/entity physics. It is a shape asset
+  authored with the same cell-space CSG polygon geometry model and orientation conventions
+  but **without slots/UVs/materials** (the collision editor hides/disables those; files need
+  only polygons). It can be much simpler than the render shape, or absent.
+  - `"collision": {"shape": "torch_collision"}` → obstacle using that collision shape;
+  - `"collision": {"shape": "none"}` or `null` / `"collision": "none"` → traversable
+    (vines, grass, flowers, flames, fluids, decorative props).
+- **No runtime link, no automatic derivation**: the collision shape is an independent asset.
+  Voxel definitions explicitly reference both (`render.shape`, `collision.shape`), and the
+  collision builder only reads collision shapes.
 
-Proposed collider content type (very lightweight, oriented like voxels):
+#### Importing a render shape into a collision shape (authoring workflow)
 
-```json
-{
-  "id": "stairs_collider",
-  "pieces": [
-    {"type": "box", "min": [0.0, 0.0, 0.0], "max": [1.0, 0.5, 1.0]},
-    {"type": "box", "min": [0.5, 0.5, 0.0], "max": [1.0, 1.0, 1.0]}
-  ]
-}
-```
+- Studio shape editor includes **“Importer depuis un render shape”** on a collision shape:
+  it copies the render shape's polygons into the collision shape (discarding/ignoring
+  slots/UV/materials), then the author simplifies it with the same shape tools (delete
+  flame quads/cutouts, merge/replace with simple boxes/polygons, simplify details).
+- The import is a **copy** (not a live link): editing the render shape later does not
+  silently change physics; the author can re-import/replace explicitly. This guarantees
+  visual iteration never breaks collision.
+- Example: import `torch_render` (handle + 2 crossed flame quads) into `torch_collision`,
+  delete the two flame quads and keep/simplify the wooden post only.
+- Studio shows collision wireframe overlay on the voxel preview; validation warns if a
+  collision shape is empty/non-convex pieces invalid or extends outside the unit cell.
 
-```json
-{
-  "id": "slope_collider",
-  "pieces": [
-    {"type": "convex", "polygons": [ ... no slots, no UVs ... ]}
-  ]
-}
-```
+#### Geometry primitives for collision shapes
 
-- **Collider primitives**: `box`/`boxes` (bounds inside `[0,1]^3`), `convex` polygon/prism
-  pieces (for slopes/wedges/custom shapes) and possibly simple `mesh`/`convex_hull` later.
-  No slots, UVs, textures, materials or render parts.
-- **Transform/orientation**: the voxel cell's `turns`/`flip` orientation applies to both
-  render geometry and collider geometry using the same convention (collider pieces are baked
-  per 8 orientations), so a rotated stairs/slope voxel collides exactly like it looks, while
-  a rotated vine has no collision.
-- **Simplified collision**: the collider can be much simpler than the render shape (e.g.
-  detailed CSG stairs render shape + 2-box collider; decorative cap on a muret render shape
-  + simple wall box collider). This gives clean movement and cheaper physics without
-  constraining art.
-- **Authoring**: Studio Collider page with wireframe/box/convex editing + overlay preview
-  of render shape and collider; voxel page picks `collision: none` or a collider id; warns
-  if empty collider or mismatched bounds.
-- **Chunk collision generation**:
-  - `VoxelWorld` builds chunk collision directly from collider definitions + cell
-    orientations + positions (`StaticBody3D`/`CollisionShape3D` per chunk as today, but
-    fed by colliders, independent from meshing).
-  - Render mesher no longer feeds `collision_from_arrays`; render-only geometry/render parts
-    are excluded by construction. Collision data does not participate in occlusion meshing.
-  - `VoxelWorld.collision_enabled=false` still disables physics; voxel edits/remesh and
-    chunks update collider geometry when voxel ids/orientations change.
-  - Collision generation can be cached per `(collider, orientation)` triangle/box template
-    and assembled per chunk; boxes could use multiple shapes or trimesh, convex pieces
-    trimesh/convex decomposition; optimize based on benchmarks.
-- **Targeting/interaction**: physics obstacle (`collision`) and block selection/breaking are
-  different concerns. The DDA `raycast_voxel` still returns non-air cells (so a vine can be
-  targeted/broken); games can filter selection by voxel tags/flags (or a future generic
-  `targetable`/interaction layer) if they want some traversable voxels ignored by aiming.
-- **Gameplay effects of traversable voxels** are game-layer: a vine can be non-solid but
-  slow movement or allow climbing via game code queries on the voxel id/tags; the engine
-  collider only decides physics blocking.
-- **Fluids/vegetation**: water/flames/vines declare `collision: "none"`; no special
-  `solid` flag or translucent collision hack needed.
+- Collision shapes share the convex-polygon CSG geometry kernel (`box`, extruded profiles,
+  add/subtract, etc.) but no UV/slot requirement; simplified boxes/convex pieces/prisms are
+  cheap and avoid high-poly collision.
+- The voxel cell's `turns`/`flip` orientation applies to both shapes with the same
+  convention: a rotated stairs/slopes voxel collides as it looks, while a traversable vine
+  has no collision at all.
+- V1 bounds keep shapes within `[0,1]^3`; collision shape polygons/convex pieces are baked
+  per orientation.
 
-### 4.4 Torch example
+#### Runtime chunk collision
 
-- Torch voxel: small post shape (`torch_post`), collision optional/full-cell or thin post;
-  wood material for post; `light` profile with warm color/energy/range/flicker; render part
-  `flame` = `cross_planes` at top of cell with `flame_sheet.png` flipbook material
-  (4×4, ~10–12 fps, alpha scissor/additive, unshaded or slight emission), double-sided,
-  no shadow/collision; `phase_mode: per_voxel_hash` so torches don't animate in lockstep.
-- The flame is visible from all sides and animates frames in the baked chunk mesh — no
-  separate entity/effect node needed per torch, which is exactly the multi-frame voxel
-  rendering requested.
-- Optional torch smoke/flame particles can still be added as a generic effect/entity if
-  extra richness is wanted; the base animated flame is data-only voxel rendering.
-- Light: see §5; a small post torch can still define an Omni light profile attached to the
-  cell or a render-part offset.
+- `VoxelWorld` builds chunk collision directly from `collision.shape` definitions + cell
+  orientations + positions (`StaticBody3D`/`CollisionShape3D` per chunk as today). The
+  collision builder never sees render geometry, meshes, render parts, materials or flowers;
+  render-only visuals are excluded by construction.
+- Render mesher no longer feeds `collision_from_arrays`; collision shapes are independent
+  geometry.
+- `VoxelWorld.collision_enabled=false` still disables physics; voxel edits/remesh update
+  collider geometry when voxel ids/orientations change.
+- Collision templates/cache per `(collision_shape, orientation)` can be assembled per chunk
+  (boxes/convex polygons -> trimesh or convex pieces); optimize after benchmarks.
+- **Targeting/interaction**: physics obstacle and block selection/breaking are separate. DDA
+  `raycast_voxel` still returns non-air cells (vines can be targeted/broken); games can
+  filter selection by voxel tags/flags if some traversable voxels should be ignored by
+  aiming.
+- **Gameplay effects of traversable voxels** are game-layer: vines can slow/climb via code
+  querying voxel id/tags; physics uses `collision.shape` only.
+- **Fluids/vegetation**: water/flames/vines declare `collision: "none"` (or null); no
+  collision derived from translucency/render geometry.
+
+### 4.4 Torch example (two shapes, cross-plane flame)
+
+- **Render shape `torch_render`**: small wooden handle/post in the lower cell + **two
+  crossed quads above the handle** (cross planes) included as render polygons (or generated
+  by the optional `cross_planes` render-part helper); slots map the handle to `torch_wood`
+  and the crossed quads to `torch_flame` (animated flipbook sheet, 4×4, ~10–12 fps, alpha
+  scissor/additive, unshaded/slight emission, double-sided, per-voxel phase). Both quads
+  are visible from all directions in the baked chunk mesh.
+- **Collision shape `torch_collision`**: copied/imported from `torch_render` in Studio and
+  simplified to the wooden handle/post only (or a small box around it); the two flame quads
+  are removed. Physics never collides with the flame.
+- **Light**: `light` profile (warm color/energy/range/flicker, optional shadow) on the voxel
+  or a torch-specific offset near the top of the handle; see §5.
+- Optional torch smoke/flame particles can still be added as an effect/entity for extra
+  richness, but the base animated flame is pure data-only voxel rendering (multi-frame
+  material on crossed quads) with no node per torch.
+- Optional traversable variant: torch-like/grass/flower visuals with `collision: "none"`
+  if the game wants pass-through decoration.
 
 ## 5. Glowing voxels and realistic lighting
 
@@ -379,8 +379,8 @@ Proposed clean model (no legacy buckets):
    - One `MeshInstance3D` per chunk is the default; if a group needs a different render
      layer/shadow-casting, split only that group into an extra `MeshInstance3D` or use
      per-surface/instance settings as supported.
-   - Collision: built independently from collider definitions (see §4.3), never from render
-     surfaces/groups; deterministic ordering for tests.
+   - Collision: built independently from `collision.shape` shapes (see §4.3), never from
+     render surfaces/groups/render parts; deterministic ordering for tests.
 6. Material cache keyed by material id/group in `VoxelRegistry`/`VoxelWorld`; rebuilt on
    `set_registry`/content reload.
 7. Stats expose `surfaces`, `groups`, per-group triangles/materials so tests/tools can
@@ -454,20 +454,22 @@ rendering is a **first-class feature**, not an optional afterthought.
 
 ## 8. Proposed rollout
 
-**Phase V1 — Materials + render groups + per-slot/parts + colliders**
-- Clean break: all voxels reference material(s) and declare `collision` (`none` or collider
-  id); no global legacy atlas/special buckets.
-- C++ render groups/surfaces per material, per-slot materials, `render_parts` primitives
-  (`quad`, `cross_planes`, `box`), updated stats/tests.
-- Dedicated collider content type/primitives + chunk collision built from colliders only;
-  render geometry no longer drives collision.
-- Material content type + Studio Matériaux page + Collider page + voxel page updates;
-  emission/glow fields.
+**Phase V1 — Materials + render groups + per-slot/parts + two shapes**
+- Clean break: all voxels reference material(s) and declare `render.shape` + `collision`
+  (`collision.shape` or `none`); no global legacy atlas/special buckets.
+- C++ render groups/surfaces per material, per-slot materials, render shapes may contain
+  non-solid polygons/cross planes (`render_parts` optional helpers), updated stats/tests.
+- Separate collision shape assets (no slots/UV/materials) + Studio “import render shape into
+  collision shape” copy workflow; chunk collision built from collision shapes only; render
+  geometry no longer drives collision.
+- Material content type + Studio Matériaux page + Shape page render/collision modes + voxel
+  page updates; emission/glow fields.
 
 **Phase V2 — Animated frames + torch**
 - Material `animation` flipbook/UV scroll/pulse presets; per-voxel phase; flipbook shader
   with padding; Studio animated preview.
-- Torch demo: voxel post + animated cross-plane flame render part + light profile.
+- Torch demo: `torch_render` handle + animated crossed quads, `torch_collision` handle only,
+  light profile.
 
 **Phase V3 — Realistic voxel lights**
 - `light` profiles on voxel/material/render parts; client `VoxelLightManager` pooling/culling/
@@ -490,8 +492,9 @@ rendering is a **first-class feature**, not an optional afterthought.
 - **Flipbook frame bleeding**: sheet padding/filtering; Studio validation.
 - **Material texture strategy**: standalone material textures (recommended) vs optional
   per-material atlas; no global atlas special case.
-- **Collider representation**: boxes + convex pieces/trimesh vs dedicated ConvexPolygonShape
-  per cell; per-chunk collision performance and shape-cache strategy; per-voxel simplified
-  colliders vs render shapes.
+- **Collision shape representation**: same convex-polygon geometry kernel used by render
+  shapes, stripped of slots/UVs/materials; decide whether boxes/convex pieces are optimized
+  to multiple `ConvexPolygonShape3D` or a trimesh per chunk, and how to validate simplified
+  collision shapes (closed/outward/winding). Import copy workflow ergonomics in Studio.
 - **Animation texture timeline vs sheet**: runtime needs sheet+grid params; decide if Studio
   needs a sheet authoring/cropping tool later.
