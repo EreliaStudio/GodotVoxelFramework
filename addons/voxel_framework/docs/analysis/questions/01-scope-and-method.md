@@ -7,7 +7,7 @@ torch + two shapes + greedy collision + voxel tags), then entities, then VFX, th
 
 **Recommendation:** Yes, in that order; one finished and tested chantier at a time.
 
-**Answer:**
+**Answer:** **DECIDED — Voxels only first.** Only the voxel vertical slice is approved and scoped for implementation now (materials/atlas, flipbook tiles, two shapes, greedy collision, tags/targeting, lights). Entities, VFX and fluids are scoped later; no work on them until their own spec is approved.
 
 ## Q2 — Pure-generic boundary
 
@@ -20,7 +20,7 @@ as tools, even though they ship visual behavior?
 **Recommendation:** Yes to the strict content boundary. Shader presets in addon code are
 allowed as generic tools; all concrete content stays in the games/examples.
 
-**Answer:**
+**Answer:** **DECIDED — No shader in the addon.** The addon only provides the shader registration mechanism by id; even generic presets (flipbook, fresnel, dissolve...) live game/example side. Exception clarified in Q40b: the single fixed, non-modifiable base render shader used for voxels and characters is part of the addon renderer.
 
 ## Q3 — Existing tests and demo content
 
@@ -30,7 +30,7 @@ step?
 
 **Recommendation:** Yes.
 
-**Answer:**
+**Answer:** **DECIDED — OK reco.** Demo packs, scenes and tests may be broken and rewritten as formats change (clean break, no backward compatibility), keeping the full suite green at every step.
 
 ## Q4 — Godot stack and test expectations
 
@@ -40,4 +40,4 @@ usable from GDScript and tested headless (plus Studio integration tests when UI 
 **Recommendation:** Yes. Visual/screenshot checks are optional extras; headless and Studio
 integration tests are mandatory.
 
-**Answer:**
+**Answer:** **DECIDED — OK reco.** Godot 4.8 / C++23 GDExtension + GDScript; every new feature is usable from GDScript and tested headless; Studio integration tests are mandatory when UI is involved; visual/screenshot checks are optional extras.

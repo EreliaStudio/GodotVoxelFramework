@@ -7,13 +7,13 @@ the **decision record** to fill in a second step.
 
 ## Rules
 
-- Every question has an id (`Q1`…`Q49`), a context, a **Recommendation** and an empty
-  **Answer** line.
+- Every question has an id (`Q1`…`Q49`) plus follow-ups (`Q9b`, `Q11b`, `Q19b`, `Q40b`,
+  `Q41b`), a context, a **Recommendation** and an **Answer** line.
 - Write the decision inline after `**Answer:**`. Examples: `OK reco`, `Option B`, or a
   detailed sentence. If a question has several sub-parts, answer each sub-part.
 - An **unanswered** question means **not approved for implementation**: do not code that
   feature until a decision is recorded here (or the implementation spec explicitly quotes an
-  approval).
+  approval). All questions are now answered; only the approved scope may be implemented.
 - When a decision changes the analyses, update the affected analysis document(s) and record
   the change in the commit/changelog.
 - No backward-compatibility work is required unless a decision explicitly asks for it.
@@ -39,10 +39,14 @@ Update this table as answers are recorded (or just fill the `Answer:` lines in t
 
 | Range | Status |
 | --- | --- |
-| Q1–Q4 | open |
-| Q5–Q20 | open |
-| Q21–Q27 | open |
-| Q28–Q34 | open |
-| Q35–Q42 | open |
-| Q43–Q46 | open |
-| Q47–Q49 | open |
+| Q1–Q4 | answered |
+| Q5–Q20 (+Q9b, Q11b, Q19b) | answered |
+| Q21–Q27 | answered |
+| Q28–Q34 | answered |
+| Q35–Q42 (+Q40b, Q41b) | answered |
+| Q43–Q46 | answered |
+| Q47–Q49 | answered |
+
+All 49 questions plus follow-ups are answered. Decisions are summarised in
+[`../README.md`](../README.md) and applied to the analysis documents. Only the voxel
+chantier (Q1) is approved for implementation now, pending a validated short spec (Q49).

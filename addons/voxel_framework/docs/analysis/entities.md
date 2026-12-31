@@ -2,6 +2,23 @@
 
 Status: **analysis / proposal — not implemented**.
 
+## Decisions applied (scope questionnaire, supersedes conflicting text below)
+
+- **Q21**: `entity` stays a **pure visual catalogue**; games define prototypes/rules.
+- **Q22**: use **Godot's native extension model** — scripts/subclasses on `VoxelEntity` with
+  virtual hooks and signals; **no custom component registry/factories** (the component
+  sections below are superseded).
+- **Q23**: the generic runtime owns plumbing only; **visual is optional**.
+- **Q24**: **authoritative replication ships from entity V1** (reliable spawn/despawn,
+  unreliable-ordered transform/state, no client authority, world/chunk interest, late-join
+  snapshot) — not deferred.
+- **Q25**: **persistence ships from entity V1** via per-world `world_state`; generated static
+  entities stay unsaved.
+- **Q26**: enriched prefab markers for logical points + data-only object placements.
+- **Q27**: placed lights/effect emitters/sound sources are generic placed entity/objects with
+  framework-provided native pieces in one unified placement/streaming system.
+
+
 ## 1. Current state
 
 - `VoxelVisualKit` declares a data-only **`entity`** content type: model, scale, role →

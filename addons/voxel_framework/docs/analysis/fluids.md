@@ -2,6 +2,23 @@
 
 Status: **analysis / proposal — not implemented**.
 
+## Decisions applied (scope questionnaire, supersedes conflicting text below)
+
+- **Q43**: fluids come after voxels/entities/VFX; first stage = static water voxel without
+  collision + animated tiles, then simulation.
+- **Q44**: **water and lava** are both required from the first fluid releases, with distinct
+  viscosity/flow speed (lava slower), driven by generic data-only profiles (no hardcoded
+  fluid in the addon). Per-cell optional fluid metadata is kept; no waterlogging initially.
+- **Q45**: generic simulation service in the framework (tick/queue/budget, profile-driven
+  speed), gameplay hooks in games; source/flow 0–7, falling, drain, optional infinite
+  sources, chunk-border propagation, slope preference if feasible.
+- **Q46**: **no `physics_hints` in fluid profiles** — density/drag/buoyancy constants live in
+  game controllers; the addon exposes fluid queries/events only; fluid voxels have no
+  collision.
+- **Q8/Q9b/Q11**: fluid rendering follows the decided voxel model — one material/atlas per
+  voxel, flipbook tiles declared on slots (no `uv_scroll`, no shader presets in the addon).
+
+
 ## 1. Goals and scope
 
 Goal: generic support for **fluids**, with water as the first and reference fluid, at a
@@ -107,24 +124,18 @@ New pack content type **`fluid`** (`fluids/<id>.json`) + Studio **Fluides** page
   "render": {
     "material": "water_surface",
     "surface_height_step": 0.125,
-    "flow_uv_scroll": [0.0, 0.15],
     "underwater_fog": {"color": [0.1, 0.3, 0.5, 1], "density": 0.08}
   },
-  "audio": {"enter_sound": "water_splash", "ambient_loop": "water_flow"},
-  "physics_hints": {
-    "density": 1.0,
-    "drag": 0.6,
-    "buoyancy": 1.0,
-    "swim_speed": 2.5
-  }
+  "audio": {"enter_sound": "water_splash", "ambient_loop": "water_flow"}
 }
 ```
 
 - **Simulation params** (`level`) define flow distance/timing/source rules.
-- **Render** references a material profile (`voxel-visuals.md`) or fluid shader preset and
-  surface height/animation/underwater overlay defaults.
-- **Physics hints** are optional data consumed by game-layer controllers; generic world
-  exposes fluid queries and volume properties, it does not force swimming rules.
+- **Render** references the voxel material/atlas model (`voxel-visuals.md`) and surface
+  height/underwater overlay defaults; tile animation uses the slot flipbook model (no
+  `uv_scroll`, no shader presets in the addon).
+- **No physics hints in the profile** (Q46): density/drag/buoyancy constants live in game
+  controllers; the generic world exposes fluid queries and cell data only.
 - **Audio** references sound definitions if audio system exists; game-layer chooses
   triggers.
 - Studio preview: water cell block preview / basin demo, flow distance/tick fields,

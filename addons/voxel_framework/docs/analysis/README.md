@@ -11,32 +11,88 @@ game layer (`examples/`, Erelia, Vaylora, future projects).
 
 ## Documents
 
-1. [Voxel visuals](voxel-visuals.md) — material profiles, glowing voxels/torches,
-   realistic voxel lights (no Minecraft light propagation), multi-frame/animated materials +
-   voxel render parts (cross-plane flames), per-slot materials, mesh/render grouping by
-   material, C++ mesher impact and authoring.
-2. [Entities](entities.md) — generic entity runtime, definitions vs instances, world objects,
-   open component/feature extension for games, authoritative replication, persistence and
-   projectiles/props boundaries.
+1. [Voxel visuals](voxel-visuals.md) — per-voxel atlases/materials (one material per voxel),
+   flipbook tiles declared on voxel slots with a fixed base render shader, crossed/non-solid
+   render geometry in the render shape, two independent shape editors (render + collision),
+   realistic voxel lights (no Minecraft light propagation), greedy collision meshing, free
+   voxel tags and callable raycast filtering, C++ mesher impact and authoring.
+2. [Entities](entities.md) — generic entity runtime, visual catalogue vs game prototypes,
+   native Godot extension (scripts/subclasses/hooks/signals), world objects, authoritative
+   replication and persistence from V1, projectiles/props boundaries.
 3. [Animation & audio](animation-audio.md) — Godot audio integration, sound catalogue and
-   runtime kit, sound cues/events inside animations, model-independent articulation/rig
-   names so animations are reusable across models.
-4. [Visual effects & particles](visual-effects.md) — data-only VFX system, layers, shaders,
-   timeline, child effects, runtime/pooling/replication, studio preview, concrete examples
-   (small explosion, protection dome, projectile flames, Dragon Ball aura, sword slash…) and
-   a research plan.
+   runtime kit, sound cues/events inside animations (sound + effect, open `type`), model-only
+   sound bindings, model-independent articulation names so animations are reusable across
+   models, ambience zones in V1.
+4. [Visual effects & particles](visual-effects.md) — data-only VFX system, layer types derived
+   from four concrete reference cases, native Godot nodes, shader registration by id (no
+   shaders in addon except the fixed base render shader), simple play-at-location API,
+   studio preview, research spikes, fire-and-forget unreliable network trigger; effects are
+   purely visual (no collision).
 5. [Projectiles & effect triggering](projectiles-and-effect-triggering.md) — why the four
    projectile moments (cast windup, action, projectile, impact) are game-layer composition
    and how the generic effect/audio/entity APIs stay unaware of them.
-6. [Fluids — water](fluids.md) — Minecraft-like water: data model, chunk/network/save impact,
-   server-side flow simulation, meshing/rendering, swimming/collision hooks, phases.
+6. [Fluids](fluids.md) — water **and lava** profile-driven fluids (distinct viscosity/flow
+   speed): per-cell optional fluid metadata, server-side generic flow simulation service,
+   fluid meshing/rendering, game-layer physics/hooks, saves/network, phases.
 
-## Open questions / decision checklist
+## Decisions recorded — scope questionnaire
 
-Before implementing any of this, fill the scope questionnaire in [`questions/`](questions/README.md):
-Q1–Q49 covering generic boundary, voxel materials/shapes/collision/tags, entities,
-animations/audio, VFX, fluids, out-of-scope areas and workflow. Unanswered questions are not
-approved for implementation.
+The complete decision record is in [`questions/`](questions/README.md): Q1–Q49 plus follow-ups
+Q9b, Q11b, Q19b, Q40b and Q41b, all answered.
+
+Summary of decisions that shape the design:
+
+- **Q1 Scope now = voxels only first.** Only the voxel vertical slice (materials/atlas,
+  flipbook tiles, two shapes, greedy collision, tags/targeting, realistic lights) is approved
+  for implementation now; entities, VFX and fluids come later with their own validated specs.
+- **Q2/Q40/Q40b Shaders**: no shader presets in the addon; the addon ships exactly one fixed,
+  non-modifiable base render shader for voxels and characters. Custom effect shaders are
+  registered by id from game code; packs store no shader code.
+- **Q8/Q9/Q9b/Q11/Q11b/Q12 Voxel rendering**: per-voxel atlas, shared when wanted; mesher
+  emits one mesh per atlas; one material per voxel; slots/tiles inside the atlas; flipbook
+  only (no uv_scroll, no phase) declared on the voxel slot (start tile, frame count,
+  duration, frame stride); UV substitution in the fixed base shader, no N meshes; no
+  `render_parts` — all non-solid geometry lives in the render shape.
+- **Q5/Q6/Q7/Q17/Q20 Shapes/collision**: render shape required; collision shape optional
+  (absent = no collision mesh = traversable, no flag); **separate editors** with a simplified
+  collision kernel (polygons/CSG + box/convex helpers) and a dedicated geometry-only file
+  format; import render→collision is an explicit copy simplified manually.
+- **Q15/Q16 Collision optimization**: greedy box merging + coplanar face merging, per-chunk
+  cache, comparative tests vs naive; mixed `BoxShape3D`/`ConvexPolygonShape3D`/
+  `ConcavePolygonShape3D` allowed; one static collision layer initially.
+- **Q13/Q14 Lights**: `emission` and `light` separate; pooled `OmniLight3D`/`SpotLight3D`
+  with budget, distance culling, deterministic flicker, default max 4–8 shadowed lights.
+- **Q18/Q19/Q19b Tags/targeting**: free data-only tags, no reserved tags, helpers
+  `get_voxel_tags`/`has_voxel_tag`; raycast filtering takes a GDScript **callable** returning
+  true/false (no tag list).
+- **Q21–Q27 Entities** (later): pure visual `entity` catalogue; native Godot extension
+  (scripts/subclasses/hooks/signals, no custom component registry); optional visual;
+  authoritative replication **and** persistence from V1; enriched prefab markers + data-only
+  object placements; placed lights/effect emitters/sound sources are generic objects with
+  framework-provided native pieces in one placement/streaming system.
+- **Q28–Q34 Animations/audio** (later): mandatory articulation names (free vocabulary, strict
+  validation); clean animation format break with events; runtime signal + optional binder;
+  bindings stored on the **model only**; event types sound + effect with open `type`;
+  ambience/music zones in V1; no default audio content in addon.
+- **Q35–Q42 VFX** (later): research spikes first; native Godot nodes; layer types derived from
+  4 concrete reference cases (caster cone energy, hex-scale protective dome, moving fireball,
+  pickaxe slash + rock sparks); simple “play this effect here” API, trails = replaying the
+  effect at successive positions, no child-effect rules; V1 Studio editor with layer list,
+  inspector, preview Play/Stop, scrubbable timeline, simple curve fields; effects purely
+  visual with zero collision; shaders registered by games for custom effects; fire-and-forget
+  effect broadcast with no server state, unreliable by default; zero projectile/moment logic
+  in addon.
+- **Q43–Q46 Fluids** (later): after voxels/entities/VFX; static water first then simulation;
+  water and lava required with distinct viscosity/flow speed driven by generic profiles;
+  per-cell metadata, no waterlogging initially; generic simulation service in framework;
+  physics constants (density/drag/buoyancy) stay game-side (no physics_hints in profile).
+- **Q47 Out of scope now** (docs only): world descriptors, environment profiles, server mods,
+  gameplay layer. **Pack data sync on player connection is in scope** (server supplies needed
+  pack data if the player does not already have it).
+- **Q48/Q49 Docs/process**: analyses stay in addon docs and are updated at each decision;
+  detailed specs go in repository `docs/`; one approved chantier at a time: validated short
+  spec → addon code → minimal example demo if useful → headless + Studio tests →
+  docs/changelog/version → commit. Demo/test rewrite allowed (Q3); no speculative code.
 
 ## Current baseline (what already exists)
 
@@ -59,79 +115,75 @@ approved for implementation.
 
 ## Main gaps this analysis addresses
 
-| Need | Current state | Proposal |
+| Need | Current state | Decided direction |
 | --- | --- | --- |
-| Rich voxel look (glow, torches, many materials/textures) | One `StandardMaterial3D` opaque + one translucent for the whole registry; single atlas | Material profiles (material-owned textures) + per-material render groups + per-slot materials + render parts + emissive/glow |
-| Voxel obstacles/collision decoupled from visuals | Collision derived from all rendered triangles; every non-air voxel is solid | Two independent shape assets per voxel: `render.shape` (slots/UV/materials/non-solid polygons/cross planes) and optional `collision.shape` (geometry only, no slots/UV/materials, imported from render then simplified); **no collision shape = no collision mesh = traversable**; greedy collision meshing/box merging reduces chunk collision complexity |
-| Voxel targeting/interaction metadata | None | Generic data-only voxel `tags` (Studio editor, C++ registry) + raycast ignore-tag option/query helpers; tags are decoupled from collision (traversable vines can be targetable or tagged `non_targetable`) |
-| Realistic voxel lighting | Sun/ambient hardcoded; no light emission | Emissive materials + data-driven pooled `OmniLight3D`/`SpotLight3D` with shadows/budget/culling derived from luminous voxels; Godot PBR/environment lighting; no voxel light propagation |
-| Animated voxel frames (torches, flames, panels) | None | First-class material flipbook/UV-scroll frames + voxel render parts (`cross_planes`, `quad`, `box`) with per-part materials and per-voxel phase; models/effects for moving geometry |
-| Generic entities/world objects | Pure visual entities only; placed by game code | Entity definitions/instances, components, streaming placement, replication, persistence |
-| Open game features on entities | Subclass `VoxelVisualEntity` | Registered component factories + server/client hooks + content types/pages |
-| Audio | None | Pack audio assets, sound definitions, playback kit, zones, material sounds |
-| Sound slots in animations | Animations only transform tracks, model-specific node/slot names | Generic animation event/cue tracks + sound bindings; articulation-name rigs |
-| Visual effects/particles | Removed/design notes | Full data-only VFX runtime/editor with research spikes and concrete examples |
-| Projectile effects | Game-specific | Projectile is game-layer; effects are reusable assets triggered at game-chosen anchors/moments |
-| Water/fluids | Translucent static voxels only; no fluid data/simulation | Fluid profiles, optional per-cell fluid metadata, server flow tick, fluid meshing/rendering |
-| World packaging/atmosphere | Environment hardcoded in example; single pack; no world descriptor | World descriptor, environment/lighting profiles, layered packs and distribution (planned separately) |
+| Rich voxel look (glow, torches, atlases) | One `StandardMaterial3D` opaque + one translucent for the whole registry; single atlas | Material asset per voxel owning/pointing to an atlas (shared when wanted), one material per voxel, slots/tiles, emission, one mesh per atlas |
+| Voxel collision decoupled from visuals | Collision derived from all rendered triangles | Two independent shape assets with **separate editors**: `render.shape` (slots/UVs, all non-solid geometry) + optional geometry-only `collision.shape`; absent = traversable; greedy box/face merging; mixed physics representation |
+| Voxel targeting/interaction metadata | None | Free data-only `tags` + `get_voxel_tags`/`has_voxel_tag`; `raycast_voxel` callable filter; decoupled from collision |
+| Realistic voxel lighting | Sun/ambient hardcoded; no light emission | Material `emission` (bloom) + voxel `light` profiles pooled into `OmniLight3D`/`SpotLight3D` with budget/culling/4–8 shadowed lights; Godot PBR/environment; no voxel light propagation |
+| Animated voxel frames | None | Flipbook tiles declared per voxel slot (start tile, frame count, duration, stride) using consecutive same-size atlas tiles; substitution in the fixed base render shader; no uv_scroll/phase |
+| Generic entities/world objects | Pure visual entities only; placed by game code | Pure visual entity catalogue + generic runtime (optional visual, transform, anchors, streaming, replication and persistence from V1); native Godot scripts/subclasses for gameplay |
+| Open game features on entities | Subclass `VoxelVisualEntity` | Native Godot extension via scripts/subclasses/hooks/signals (no custom component registry) |
+| Audio | None | Sound catalogue/kit/buses/3D fields + ambience/music zones (V1); animation sound events; model-only bindings; no default sounds |
+| Sound slots in animations | Animations only transform tracks, node/slot names | Clean break: mandatory articulation-name tracks + events (`sound`, `effect`, open `type`) |
+| Visual effects/particles | Removed/design notes | Spikes first, native Godot nodes, layers derived from 4 reference cases, simple play-at-location API, game-registered shaders, unr. fire-and-forget broadcast, purely visual |
+| Projectile effects | Game-specific | Projectile and four moments 100% game-layer; reusable effect assets triggered by game code |
+| Fluids | Translucent static voxels only | Water + lava profile-driven fluids: per-cell metadata, framework simulation service, separate fluid mesher, game-layer physics |
+| World packaging/atmosphere | Environment hardcoded in example; single pack | Pack data sync on player connection approved; world descriptors, environment profiles, server mods, gameplay layer stay docs-only for now |
 
 ## Cross-cutting design principles
 
-1. **Data-only packs**: JSON + binary assets (PNG; later OGG/WAV) contain no scripts. Custom
-   shader code lives in framework/game GDScript/C++ resources, referenced by registered id;
-   packs only store parameter values/textures.
+1. **Data-only packs**: JSON + binary assets (PNG; later OGG/WAV) contain no scripts. Shader
+   code lives in framework/game GDScript/C++ resources — for voxels/characters only the fixed
+   addon base shader; effect shaders registered by id from games. Packs store parameter
+   values/textures/ids only.
 2. **Explicit runtime**: effects, sounds, lights and scripts are played/triggered by game
    code; nothing is auto-attached to entities or voxels except intrinsic voxel properties
    (emission, light, collision, fluid).
 3. **Server authority where it matters**: voxels, fluids, entities, gameplay state, effect
    triggers are decided by the authoritative server; clients render and predict only what is
-   safe (player movement, local cosmetics).
+   safe (player movement, local cosmetics). Effect broadcasts are fire-and-forget and keep no
+   server state.
 4. **Generic engine + game semantics**: framework knows concepts (visual entity, material,
-   effect instance, fluid cell, sound cue), never rules ("torch burns", "water drowns",
-   "fireball deals damage"). Games plug behavior via registered components, custom content
-   types, pass callables and script actions.
+   effect instance, fluid cell, sound cue), never rules. Games plug behavior through Godot's
+   native mechanisms (scripts/subclasses/hooks/signals), custom content types, pass callables
+   and script actions — no custom component framework.
 5. **Clean break allowed (no backward compatibility)**: no legacy atlas special cases, no
    node/slot animation fallback, no deprecated formats kept working; schemas are versioned
-   and existing packs/demo content are migrated or rewritten when needed.
+   and existing packs/demo content are rewritten when needed.
 6. **Authoring first**: every new asset type gets pack validation, Studio page/fields, 2D/3D
    preview and tests; EreliaStudio should never need to hand-edit opaque IDs.
 
 ## Suggested implementation order
 
-1. **Voxel visual foundations**: material profiles, render-group meshing, emission/glow,
-   pooled voxel lights, material Studio page. (Unblocks atmosphere/art direction cheaply.)
-2. **Audio core + animation cues/rigs**: pack audio support, sound definitions/kit, generic
-   animation event tracks, articulation-name animation rigs. (Low risk, high reuse.)
-3. **Entities foundation**: world object/entity instances + visual placement + streaming;
-   then authoritative replication, then component extension and persistence.
-4. **Visual effects**: offline design spikes then V1 runtime (particles/meshes/light/timeline,
-   Studio preview, replicated events), then composition/children, ribbons/trails and shaders.
-5. **Fluids**: static fluid voxels/material/collision flags first, then generic fluid layer +
-   server flow tick + fluid mesher + saves/network.
-6. **Later**: world/environment descriptors, layered packs/distribution, generic camera/cutscene
-   assets, gameplay data layer.
+Per Q1 and Q49, **one approved chantier at a time**:
 
-## Open decisions for the team
+1. **Voxel chantier (approved scope now, awaiting validated short spec)**: per-voxel
+   atlases/material, slots + flipbook tiles, one mesh per atlas, fixed base render shader,
+   two separate shape editors (render + geometry-only collision), copy import render→
+   collision, greedy collision meshing, emission + pooled realistic lights, tags + callable
+   raycast filter, Studio pages/previews, torch demo + rewritten tests.
+2. **Pack data sync on player connection** (Q47) — spec to write; server supplies pack data
+   the player does not already have.
+3. **Entities** (when separately approved): visual catalogue + runtime, native Godot extension,
+   replication + persistence from V1, placements/markers, placed objects.
+4. **Animation/audio** (when approved): articulation rigs, clean animation format break with
+   sound/effect events, audio catalogue/kit + ambience zones.
+5. **VFX** (when approved): research spikes then V1 derived from the 4 reference cases, Studio
+   preview, network fire-and-forget broadcast.
+6. **Fluids** (when approved): static water voxel first, then generic water+lava profiles,
+   per-cell metadata, flow simulation, fluid mesher, saves/network.
+7. **Later docs-only**: world/environment descriptors, layered packs HTTP distribution, server
+   mods, gameplay data layer.
 
-- Material textures: material-owned standalone textures/sheets (recommended, no global
-  atlas). Optional per-material atlas only if later needed.
-- Realistic voxel lights: budget/shadow policy for pooled dynamic lights (no voxel light
-  propagation); which lights cast shadows, how many, fallback when over budget.
-- Animated frames: flipbook sheets + rows/cols/fps/loop/phase as material data; decide how
-  many render-part primitives in V1 (`quad`, `cross_planes`, `box`) and whether Studio needs
-  sheet authoring/import tooling later.
-- Collision shapes: reuse the same shape geometry editor/kernel in collision mode (no
-  slots/UV/materials), import-from-render copy workflow, validation of simplified polygons,
-  greedy box/face merging and chunk collision build/cache strategy (`BoxShape3D`/convex
-  pieces vs compact greedy trimesh).
-- Voxel tags: which tags (if any) should be standard conventions vs game-defined; raycast
-  filter API shape (ignore-tag list vs predicate).
-- Animation rigs: add an optional `articulation` name on model nodes (recommended), or a
-  separate `rig` content type?
-- Entity extension: component composition (recommended) vs subclass-only, or both?
-- Fluids: add per-cell fluid metadata to voxel chunks (recommended) vs separate fluid volume
-  layer?
-- Effects: native Godot nodes (`GPUParticles3D`/`MeshInstance3D`/lights) wrapped by a data
-  runtime (recommended first) vs a custom C++ particle engine.
-- Fluid simulation tick location: framework generic fluid service (recommended) vs
-  game-layer implementation using generic cell/update helpers.
+## Remaining open spec points (within decided directions)
+
+- Shared atlas with different render params: define whether materials sharing an atlas must
+  share shading params or how render groups are keyed.
+- Flipbook vertex data layout (frame count/stride/timing) and template cache in C++.
+- Light budget priority/shadow update policy details.
+- Exact greedy collision representation per collider type after benchmarks.
+- Collision shape editor kernel subset (CSG + box/convex helpers) V1.
+- Studio UX details (collision import copy, tile/animation picker).
+- Pack sync on connection details (delta/full, hashing, progress UI) when its spec is written.
+- VFX layer list derived from the 4 reference cases during spikes.

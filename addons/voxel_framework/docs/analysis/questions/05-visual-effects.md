@@ -8,7 +8,7 @@ before freezing the format and implementing the runtime?
 
 **Recommendation:** Yes: native spike → schema → 5-effect prototype → preview → V1.
 
-**Answer:**
+**Answer:** **DECIDED — OK reco.** Short research spikes first: native Godot capabilities, schema↔runtime prototype on concrete effects, Studio preview UX, anchors/network, performance/budgets; then freeze the format and build V1.
 
 ## Q36 — Runtime technology
 
@@ -17,7 +17,7 @@ before freezing the format and implementing the runtime?
 
 **Recommendation:** Yes, native Godot nodes wrapped by the data runtime.
 
-**Answer:**
+**Answer:** **DECIDED — OK reco.** Wrap native Godot nodes (`GPUParticles3D`, `CPUParticles3D`, `MeshInstance3D`, lights, shaders, audio nodes); no custom C++ particle engine.
 
 ## Q37 — V1 layer types
 
@@ -29,7 +29,11 @@ before freezing the format and implementing the runtime?
 **Recommendation:** Clarify whether the full proposed list is acceptable for V1 or a smaller
 subset is preferred.
 
-**Answer:**
+**Answer:** **DECIDED — Layer types derived from four concrete reference cases.** Do not freeze the V1 layer list yet; prototype and derive it from these cases:
+1. Cone of energy particles emitted around a spell caster (energy emanating from the character).
+2. Protective dome around a zone with a hexagonal scale pattern.
+3. Fireball leaving a mage and moving (straight line or curved).
+4. Pickaxe hit on a rock: a small white strip for the pickaxe motion and sparks appearing on the rock.
 
 ## Q38 — Composition and curves timing
 
@@ -38,7 +42,7 @@ subset is preferred.
 
 **Recommendation:** Curves/params in V1; child rules in V2.
 
-**Answer:**
+**Answer:** **DECIDED — Autonomous effects, minimal play API, no child rules.** The runtime only needs "play this effect at this location" (and stop). Trails are implemented by replaying the same effect at successive positions. No declarative child-effect rules (`on_start`, `at_end`, `every_seconds`, `every_meters`, `on_event`) and no composition logic in the addon; the game chains effects itself. Curves/parameters remain VFX properties for the editor (simple fields).
 
 ## Q39 — Effect editor depth
 
@@ -48,7 +52,7 @@ no image/sheet authoring tool yet?
 
 **Recommendation:** Yes; advanced curve editor and sheet tooling later.
 
-**Answer:**
+**Answer:** **DECIDED — OK reco + purely visual.** V1 editor: layer list + inspector + 3D preview Play/Stop + scrubbable timeline; curves edited through simple fields (no full graph editor); flipbook sheet configured by rows/cols/fps fields + preview (no image/sheet authoring tool). Effects are purely visual: no collision, no hitbox, no gameplay damage in the effect system.
 
 ## Q40 — Shader presets scope
 
@@ -60,7 +64,15 @@ game-side)?
 **Recommendation:** Mechanism + 3–4 base presets; additional presets can be added later or
 registered by games.
 
-**Answer:**
+**Answer:** **DECIDED — Confirm Q2.** No shader presets in the addon; only the shader registration mechanism by id. Effect shaders (hex dome, fresnel, dissolve...) live game/example side; data packs store shader ids only, never shader code. See Q40b for the fixed base render shader.
+
+## Q40b — Base voxel/character render shader
+
+**Question:** The voxel renderer needs a shader to implement flipbook UV substitution (Q11).
+With Q2 forbidding shader presets in the addon, can the addon still ship its base voxel render
+shader, or must even that be registered by the game?
+
+**Answer:** DECIDED — One fixed base render shader in the addon. Voxels and characters use a single fixed, non-modifiable render shader shipped in the addon (flipbook UV substitution, emission, alpha, standard parameters); shaders registered by games (id-based) are only for custom effects. Effects may later be homogenized onto the flipbook approach.
 
 ## Q41 — Effect network triggering
 
@@ -70,7 +82,14 @@ for gameplay play/stop, optional unreliable for purely cosmetic bursts?
 
 **Recommendation:** Yes to both.
 
-**Answer:**
+**Answer:** **DECIDED — Fire-and-forget broadcast, no server state.** The server asks all players to play an effect; each client plays it locally and the server retains no state (no replay for late joiners, no server-tracked stop). The generic payload/helper broadcasts the request.
+
+## Q41b — Reliability of effect events
+
+**Question:** The fire-and-forget "play this effect" message (no server state) is unreliable or
+reliable?
+
+**Answer:** DECIDED — Unreliable by default; the caller may opt into reliable delivery.
 
 ## Q42 — Projectile four moments
 
@@ -80,4 +99,4 @@ windup/action/trail/impact stay 100% example/game layer.
 
 **Recommendation:** Yes, confirmed.
 
-**Answer:**
+**Answer:** **DECIDED — OK reco.** Zero projectile/moment logic in the addon: only the reusable effect editor + "play this effect here" / anchor / sound APIs. Projectiles and the choice of effects at the four moments (windup, action, projectile, impact) stay 100% example/game layer.

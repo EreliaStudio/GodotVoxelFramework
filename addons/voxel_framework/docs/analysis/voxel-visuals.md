@@ -1,7 +1,9 @@
 # Voxel visuals — materials, glow, torches, animated frames and render groups
 
-Status: **analysis / proposal — not implemented**. This is a clean design: **no backward
-compatibility is required**; existing packs/animations/prefabs can be migrated or rewritten.
+Status: **analysis updated with the scope questionnaire decisions — not implemented**.
+This is a clean design: **no backward compatibility is required**; existing packs, scenes and
+tests can be broken and rewritten. Scope decisions come from
+[`questions/`](questions/README.md) (Q1–Q20, Q40b).
 
 ## 1. Current state
 
@@ -15,360 +17,235 @@ compatibility is required**; existing packs/animations/prefabs can be migrated o
   most two `MeshInstance3D` nodes (`Chunk`, `ChunkTranslucent`), each with a single
   `ArrayMesh` surface. Collision is built from all faces of both buckets (one shape serves
   both rendering and physics).
-- No emission/glow, no per-voxel/per-face tint/roughness/metalness, no per-voxel material or
-  shader, no animated frame support, no non-solid render parts (cross-plane flames/plants),
-  no voxel light emission.
+- No emission/glow, no per-voxel material or shader, no animated frame support, no non-solid
+  render geometry outside the render shape, no voxel light emission.
 
-This works for a single-atlas block game but limits art direction: every block shares one
-material, cannot glow differently, cannot use its own texture/shader, cannot animate frames,
-and cannot carry extra non-solid geometry.
+This works for a single-atlas block game but cannot express per-voxel atlases/materials,
+animated tiles, realistic emitters or independent collision shapes.
 
-## 2. Goals (generic, EreliaStudio-oriented)
+## 2. Decisions that drive this design
 
-1. Let voxels/faces/render parts reference **data-only material profiles** (texture,
-   tint, roughness, metalness, alpha mode, culling, emission/glow, shader preset params,
-   animated texture frames).
-2. Support **glowing voxels, torches and luminous blocks** with a clean separation between
-   *emissive surface* (bloom) and *realistic world illumination* (Godot lights/shadows,
-   environment, PBR), without a Minecraft-style voxel light-propagation system.
-3. Support **animated voxel rendering**: multi-frame/flipbook materials that work on faces
-   or extra render geometry, including **cross-plane flame parts** attached to a torch voxel.
-4. Support **multiple render materials/parts per voxel**: e.g. torch body (wood) + animated
-   cross planes (flame); a single voxel can own non-solid render-only geometry in addition to
-   its main shape/collision.
-5. Bake voxel geometry into **render groups by material** (not raw texture file), so a chunk
-   can contain multiple materials/textures/shaders cheaply.
-6. Keep pack data-only: JSON + PNG; shader code lives in addon/game resources, never in the
-   pack. The pack stores shader preset ids, frame parameters and parameter values.
-7. Authoring first: material and voxel Studio pages edit/validate the above with live 3D
-   previews.
+- **Scope now = voxel vertical slice only** (Q1). One material per voxel, per-voxel atlas
+  shared when wanted, flipbook tiles declared on voxel slots, two shapes, greedy collision,
+  tags/targeting, realistic lights.
+- **One material per voxel** (Q9). No `slot_materials`; parts are slots/tiles inside the
+  voxel's atlas. A voxel's material may define static tiles and animated tile groups in its
+  atlas, so the torch stays one voxel, one mesh and one material (Q9b: static handle tile +
+  animated flame tiles).
+- **Atlas per voxel, shared when wanted** (Q8). Each voxel can have its own atlas, potentially
+  shared with all or part of the other voxels. **The mesher produces one mesh per atlas**
+  (per chunk), not one mesh mixing unrelated atlases.
+- **Everything non-solid lives in the render shape** (Q10): crossed flame quads, grass,
+  vines… are render polygons; there is no `render_parts` helper.
+- **Flipbook only, driven by the voxel slot** (Q11/Q11b). No `uv_scroll`, no per-cell phase.
+  The shape defines slots (UVs on triangles); the voxel declares for each slot: start tile,
+  number of following frames, duration (seconds or ms), and for multi-tile slots the tile
+  offset/stride per frame. Frames must be consecutive in the atlas and the same size. The
+  fixed base render shader substitutes frame UVs directly (no N meshes).
+- **Two shapes, two editors** (Q5/Q6/Q7/Q17/Q20): `render.shape` required, `collision.shape`
+  optional (absent = no collision mesh = traversable, no flag). Separate render shape editor
+  and collision shape editor (simplified kernel, dedicated geometry-only file format, box and
+  convex helpers). Import render → collision is an explicit copy, simplified manually.
+- **No shader in the addon except one fixed base render shader** (Q2/Q40/Q40b): voxels and
+  characters use a single fixed, non-modifiable render shader shipped in the addon. Effect
+  shaders are registered by id by games; no shader presets in the addon, no shader code in
+  packs.
+- **Emission and dynamic light are separate** (Q13), pooled with budget/shadows (Q14).
+- **Tags are free-form** (Q18), **raycast filtering uses a callable** (Q19/Q19b).
+- **Greedy collision merging** with mixed final physics representation is accepted (Q15),
+  one static collision layer initially (Q16).
 
-## 3. Material profiles
+## 3. Material and atlas model
 
-### 3.1 Where they live
+### 3.1 Material asset
 
-Add a built-in data type **`material`** (`materials/<id>.json`) in the pack, editable in a
-new Studio **Matériaux** page. Every voxel (or shape slot / render part) references a
-material id explicitly; there is no implicit global-atlas material.
+Add a reusable data type **`material`** (`materials/<id>.json`) in the pack, editable in a
+Studio **Materials** page. Each voxel references **exactly one** material id. Many voxels can
+reference the same material, and several materials may share the same atlas asset if needed.
 
-Why profiles rather than fields on each voxel:
+A material owns:
 
-- many voxels (stone variants, ores, flames…) share a texture/shader configuration;
-- material profiles are reusable by voxels, faces, render parts, fluids and later models;
-- changing one profile updates every voxel using it after pack reload;
-- it gives the renderer a natural grouping key.
+- an **atlas** (texture PNG + tile grid definition: tile size, columns/rows, optional
+  per-tile metadata) and its filter/wrap settings;
+- shading parameters: tint, roughness, metalicity, alpha mode, cull mode, shading mode,
+  **emission** (visible glow/bloom);
+- **static tiles** and **animated tile groups** (flipbook definitions) — see §3.2;
+- surface/translucency flags used by render groups.
 
-### 3.2 Proposed fields
+No global pack atlas special case. No shader id or params on the material: the base render
+shader is fixed in the addon (Q40b).
 
-```json
-{
-  "id": "torch_flame",
-  "name": "Flamme de torche",
-  "texture": "textures/materials/flame_sheet.png",
-  "texture_filter": "nearest",
-  "tint": [1.0, 1.0, 1.0, 1.0],
-  "roughness": 0.9,
-  "metallic": 0.0,
-  "alpha_mode": "alpha_scissor",        // opaque | alpha | alpha_scissor
-  "cull_mode": "disabled",              // back | front | disabled
-  "unshaded": false,
-  "shading_mode": "lit",                // lit | unshaded | emission_only
-  "emission": {
-    "color": [1.0, 0.65, 0.2, 1.0],
-    "energy": 2.5,
-    "texture": null
-  },
-  "animation": {
-    "type": "flipbook",
-    "rows": 4,
-    "cols": 4,
-    "fps": 12.0,
-    "loop": true,
-    "phase_mode": "global",             // global | per_voxel_hash | fixed
-    "start_frame": 0
-  },
-  "shader": {
-    "preset": "flipbook",               // preset id (registry); params below
-    "params": {}
-  },
-  "surface": "translucent"              // opaque | translucent
-}
-```
-
-- **Texture ownership**: a material owns its texture (standalone PNG, or optionally its own
-  atlas with grid + tile references). There is no shared “pack atlas” special case. Static
-  textures and animated sheets are ordinary material textures.
-- **Animated frames** are a first-class material feature (`animation`), not only a raw shader
-  detail; shader presets implement the frame selection/sampling:
-  - `type: "flipbook"`: `rows x cols` sheet, `fps`, `loop`, start frame, optional
-    ping-pong; frame selected from world time or material phase;
-  - `type: "uv_scroll"`: direction/speed (for water/wind/panels) optionally combined with
-    `pulse`/`noise`;
-  - non-loop animation holds the last frame or hides/fades per material flags if needed.
-- **Per-voxel/per-face phase**: default global time (`TIME`); optional
-  `phase_mode: per_voxel_hash` offsets frame per cell (e.g. flames staggered naturally).
-  Implementation feeds phase via vertex attribute/UV2/custom data or shader hash of world
-  position (world position can be passed in shader; data stays simple).
-- **Shared shader presets**: the addon ships built-in `.gdshader`/material builders for
-  common presets (flipbook, UV scroll, pulsing emission, fresnel/rim, dissolve, unshaded,
-  depth fade). A game can register additional named presets
-  (`VoxelMaterialKit.register_shader_preset(id, callable)`), so custom shader code stays in
-  game code while packs reference the id + params. Unknown preset = Studio validation error.
-- **Colours/tint**: with material-owned textures, vertex colours are no longer needed as a
-  fallback; explicit `tint` (and optional biome/game tint hook later) controls colour.
-- **Surface**: `opaque` / `translucent`; culling, alpha mode, shadow casting, render layer
-  optional fields for render groups.
-
-### 3.3 Studio / authoring
-
-- New **Matériaux** page: CRUD, texture/sheet picker (pack PNG), tint/roughness/metalness,
-  alpha/cull/emission, animation frame grid/fps/loop/phase with an animated sheet preview
-  (play/pause/scrub), shader preset picker with generated parameter fields, live 3D preview
-  on a block/cross-plane sample with dark/light background and glow enabled.
-- Voxel page: main shape, per-slot material assignment, render parts list (see §4) with
-  material pickers and 3D preview.
-
-## 4. Voxel render parts and per-slot materials
-
-### 4.1 Multiple materials per voxel
-
-A voxel can have:
-
-- a **default material** for the main shape unless overridden;
-- **per-slot materials**: `slot_materials: {slot_name: material_id}` mapping shape polygon
-  slots to materials (e.g. `post`, `top`, `flame`);
-- **render parts**: extra explicit geometry attached to the cell with their own material.
-
-Why: the torch body and its flame do not share a material; per-slot materials also let a
-single shape use different textures/shaders on top/side/bottom without splitting voxels.
-Render groups are selected per face/piece, not only per voxel.
-
-### 4.2 Render parts (non-solid voxel geometry)
-
-Some voxel visuals need geometry that is not the collision shape and not a CSG volume:
-
-- **cross-plane flames/plants/flowers** (`cross_planes`: two perpendicular quads, double
-  sided, alpha-tested/flipbook);
-- flat **billboards/quads** (signs, decals inside a cell, flames facing fixed directions);
-- simple attached boxes/prisms for overhanging decorations;
-- later small parametric shapes.
-
-Proposed voxel definition fields:
+Sketch:
 
 ```json
 {
   "id": "torch",
-  "name": "Torche",
-  "render": {
-    "shape": "torch_render",            // wood handle + two crossed flame quads above
-    "default_material": "torch_wood",
-    "slot_materials": {"post": "torch_wood", "flame": "torch_flame"}
+  "name": "Torch",
+  "atlas": {
+    "texture": "textures/materials/torch_atlas.png",
+    "tile_size": 16,
+    "columns": 4,
+    "rows": 4
   },
-  "collision": {
-    "shape": "torch_collision"          // simplified wood handle only; omit collision = no collision mesh
-  },
-  "light": { "...": "..." },
-  "render_parts": [
-    {
-      "id": "flame",
-      "primitive": "cross_planes",
-      "size": [0.55, 0.55, 0.55],
-      "offset": [0.5, 0.72, 0.5],
-      "anchor": "cell_center",          // local cell coordinates [0,1]^3
-      "material": "torch_flame",
-      "double_sided": true,
-      "cast_shadow": false,
-      "collision": false,
-      "render_layer": 0
-    }
-  ]
+  "tint": [1.0, 1.0, 1.0, 1.0],
+  "roughness": 0.9,
+  "metallic": 0.0,
+  "alpha_mode": "alpha_scissor",
+  "cull_mode": "disabled",
+  "emission": { "color": [1.0, 0.65, 0.2, 1.0], "energy": 2.5 },
+  "surface": "opaque"
 }
 ```
 
-- **Primitive types V1**: `quad` (plane orientation/size), `cross_planes` (two crossed
-  quads centered on vertical axis), maybe `box`; geometry generated in `MeshSpec` baking
-  from data (no external model file needed). Later: custom mesh/model reference.
-- **Coordinates/orientation**: offset/size expressed in cell space (`[0,1]^3` at voxel scale,
-  relative to cell origin); `turns`/`flip` orientation of the voxel rotates the whole cell
-  including render parts unless a part opts out (e.g. `billboard`/no rotation).
-- **Bounds**: V1 keeps render parts inside the unit cell so chunk ownership/remeshing stays
-  simple. Larger flames/plants use a model/entity or a dedicated cell voxel; later allow
-  explicit cell bounds overflow if needed.
-- **Collision**: render parts **never** contribute to physics collision. Collision is a
-  completely separate `collision.shape` asset (see §4.3); a voxel **without a collision
-  shape has no collision mesh** and is traversable (simplest model — no special flag).
-  Render parts may be generated helpers that live in the render shape; they are purely
-  visual and never feed physics.
-- **Occlusion/culling**:
-  - render parts are non-boundary/inner-like geometry; they must not occlude neighbouring
-    voxel faces (a flame doesn't hide blocks) and should be emitted even when the main
-    shape's boundary faces are clipped; if the cell is fully enclosed/wrapped by full
-    occluders, inner geometry can be skipped as today (or keep configurable).
-  - translucent/flame parts use their material group's blend/cull; depth write off for
-    alpha-blended flames, alpha scissor/dither for most particle-like flames.
-- **Meshing**: `MeshSpec` bakes render parts per shape/orientation into templates with their
-  material group. They are copied into chunk surfaces like other geometry, but not into
-  collision arrays.
-- **Multiple animated parts**: each part has its own material (can use different flipbook
-  sheets/fps/phase), so a voxel can combine several frames/animations (e.g. flame cross +
-  glowing embers plane).
+(Exact field names/schema are fixed by the implementation spec; the above is illustrative.)
 
-### 4.3 Two shapes: render shape and collision shape
+### 3.2 Tiles and flipbook animation
 
-Rendering and collision are two independent **shape** assets referenced by the voxel
-definition; they can be identical in concept but are modeled/edited separately:
+- The atlas is a grid of equally sized **tiles**. A shape slot's UVs and the voxel's slot
+  configuration select tiles in that atlas.
+- **Only `flipbook` exists** (Q11). Frames are consecutive tiles in the atlas with the same
+  tile size; no `uv_scroll`, no pulse preset, no per-cell phase.
+- **Animation is declared on the voxel slot, not in the shape and not on the material
+  globally** (Q11/Q12):
 
-- **`render.shape`**: full visual geometry with slots, UVs, materials — can include
-  non-solid/decorative polygons (e.g. two crossed quads for a flame above a torch handle),
-  or optional `render_parts` helpers. Purely visual: affects meshing, materials, occlusion,
-  animation, lighting previews. Never feeds physics.
-- **`collision.shape`**: geometry used only for player/entity physics. It is a shape asset
-  authored with the same cell-space CSG polygon geometry model and orientation conventions
-  but **without slots/UVs/materials** (the collision editor hides/disables those; files need
-  only polygons). It can be much simpler than the render shape, or absent.
-  - `"collision": {"shape": "torch_collision"}` → obstacle using that collision shape;
-  - **`collision` omitted / null** → the voxel simply has **no collision mesh** → traversable
-    (vines, grass, flowers, flames, fluids, decorative props). No `"none"` id or special
-    flag needed; absence of a collision shape is the whole rule.
-- **No runtime link, no automatic derivation**: the collision shape is an independent asset.
-  Voxel definitions reference `render.shape`, and optionally `collision.shape`; the
-  collision builder only reads collision shapes (and skips voxels without one).
+  ```json
+  {
+    "id": "torch",
+    "render": { "shape": "torch_render" },
+    "material": "torch",
+    "slots": {
+      "post":  { "tile": 0 },
+      "flame": {
+        "tile": 4,
+        "animation": {
+          "frame_count": 8,
+          "duration_ms": 700,
+          "frame_stride": 1
+        }
+      }
+    }
+  }
+  ```
 
-#### Importing a render shape into a collision shape (authoring workflow)
+  - `tile`: start tile index in the material atlas.
+  - `animation.frame_count`: number of following frames after the start tile.
+  - `animation.duration_ms`: total duration of the loop (seconds or milliseconds accepted
+    by the schema, one canonical representation in runtime data).
+  - `animation.frame_stride`: tiles to skip per frame for multi-tile slots (e.g. a 2×2-tile
+    voxel uses stride 2 so each frame samples the next 2 consecutive tiles); default 1.
+- **Shader-side substitution, no N meshes**: the fixed base render shader computes the
+  current frame from time and replaces the tile UVs directly. Per-triangle vertex data
+  carries the frame count and offset/stride to apply per frame; the shape UVs stay the base
+  UVs. No CPU mesh rebuild per frame.
+- **No phase**: all instances of the same voxel animate synchronously (Q11b).
 
-- Studio shape editor includes **“Importer depuis un render shape”** on a collision shape:
-  it copies the render shape's polygons into the collision shape (discarding/ignoring
-  slots/UV/materials), then the author simplifies it with the same shape tools (delete
-  flame quads/cutouts, merge/replace with simple boxes/polygons, simplify details).
-- The import is a **copy** (not a live link): editing the render shape later does not
-  silently change physics; the author can re-import/replace explicitly. This guarantees
-  visual iteration never breaks collision.
-- Example: import `torch_render` (handle + 2 crossed flame quads) into `torch_collision`,
-  delete the two flame quads and keep/simplify the wooden post only.
-- Studio shows collision wireframe overlay on the voxel preview; validation warns if a
-  collision shape is empty/non-convex pieces invalid or extends outside the unit cell.
+### 3.3 Studio / authoring
 
-#### Geometry primitives for collision shapes
+- **Materials page**: CRUD, atlas texture picker + tile grid, tint/roughness/metalness,
+  alpha/cull/emission, live 3D preview with a selectable preview environment so
+  emission/bloom/roughness are judged realistically.
+- **Voxel page**: pick the single material, map shape slots to tiles and flipbook parameters
+  (start tile, frame count, duration, stride) with an animated slot preview, edit tags.
+- **Shape pages**: separate render shape editor (slots/UVs) and collision shape editor
+  (geometry-only kernel, box/convex helpers, import from render shape copy action).
+- Packs stay data-only: JSON + PNG; shader code is never stored in packs.
 
-- Collision shapes share the convex-polygon CSG geometry kernel (`box`, extruded profiles,
-  add/subtract, etc.) but no UV/slot requirement; simplified boxes/convex pieces/prisms are
-  cheap and avoid high-poly collision.
-- The voxel cell's `turns`/`flip` orientation applies to both shapes with the same
-  convention: a rotated stairs/slopes voxel collides as it looks, while a traversable vine
-  has no collision at all.
-- V1 bounds keep shapes within `[0,1]^3`; collision shape polygons/convex pieces are baked
-  per orientation.
+## 4. Shapes, slots and collision
 
-#### Runtime chunk collision
+### 4.1 Render shape
 
-- `VoxelWorld` builds chunk collision directly from `collision.shape` definitions + cell
-  orientations + positions (`StaticBody3D`/`CollisionShape3D` per chunk as today). The
-  collision builder never sees render geometry, meshes, render parts, materials or flowers;
-  render-only visuals are excluded by construction.
-- Render mesher no longer feeds `collision_from_arrays`; collision shapes are independent
-  geometry.
-- `VoxelWorld.collision_enabled=false` still disables physics; voxel edits/remesh update
-  collider geometry when voxel ids/orientations change.
-- Collision templates/cache per `(collision_shape, orientation)` can be assembled per chunk
-  (boxes/convex polygons -> trimesh or convex pieces); optimize after benchmarks.
-- **Targeting/interaction**: physics obstacle and block selection/breaking are separate. DDA
-  `raycast_voxel` still returns non-air cells (vines can be targeted/broken); games can
-  filter selection by voxel tags/flags if some traversable voxels should be ignored by
-  aiming.
-- **Gameplay effects of traversable voxels** are game-layer: vines can slow/climb via code
-  querying voxel id/tags; physics uses `collision.shape` only.
-- **Fluids/vegetation**: water/flames/vines simply omit `collision` (no collision mesh); no
-  collision derived from translucency/render geometry.
+- `render.shape` is required and holds **all** visual geometry of the cell: solid-looking
+  faces and non-solid geometry alike (crossed flame quads, grass, vines, flowers…). There is
+  no `render_parts` feature (Q10).
+- Polygons carry slots and UVs. Slots are just named regions; the voxel's single material
+  provides the atlas, and the voxel's `slots` map chooses tiles/flipbook per slot.
+- The render shape editor authors slots/UVs; the collision shape editor never sees them.
 
-### 4.4 Greedy collision meshing
+### 4.2 Collision shape
 
-Because collision is built **only** from collision shapes — no slots/UVs/materials,
-render parts or decorative polygons — the chunk collision builder can optimize aggressively
-with greedy merging, drastically reducing chunk collision complexity:
+- `collision.shape` is optional. **Absent = no collision mesh = traversable** (vines, grass,
+  flowers, flames, fluids, decorative props). No `"none"` id, no `solid`/`obstacle` flag
+  (Q17).
+- **Separate editor and simplified kernel** (Q5): the collision shape editor is distinct from
+  the render shape editor and works on a simpler geometry kernel; it supports polygons/CSG
+  plus dedicated **box** and **convex** helpers (Q7).
+- **Dedicated collision file format** (Q20): geometry only, no slots, UVs or materials.
+- **Import render → collision = explicit copy** (Q6): a Studio action “Import from render
+  shape” copies geometry only into the collision shape; the author simplifies it manually
+  (delete flame quads, replace with a box, etc.). No runtime link; visual edits never change
+  physics silently; explicit re-import/replace is possible.
+- `turns`/`flip` cell orientation applies to both shapes with the same convention. V1 shapes
+  stay inside the unit cell.
 
-- **Full-cube / box collider cells**: merge into larger axis-aligned boxes per chunk (3D
-  greedy box merging: greedy rectangles per Y layer, then vertical extrusion; or slab/greedy
-  face merging). This turns large solid regions into a handful of `BoxShape3D` or a compact
-  merged mesh instead of one voxel per cell.
-- **Partial/general collision shapes** (slopes, stairs, custom convex pieces): bake oriented
-  collision polygons per cell, then greedy-merge coplanar touching faces/quads sharing the
-  same plane/normal and compatible collision key; skip internal/hidden contact faces where
-  solid collision volumes touch. Non-mergeable pieces fall back to convex polygons/trimesh.
-- **Merge key** includes collision shape id/orientation and any future collision layer/flags
-  so geometry with different physics semantics is never merged. Merging is chunk-local
-  (chunks stream independently); cross-chunk merging can be considered later.
-- **Physics representation per chunk**: `StaticBody3D` with a list of merged
-  `BoxShape3D`/`ConvexPolygonShape3D` shapes or a compact `ConcavePolygonShape3D` built from
-  greedy faces; choose per collider type after benchmarks. Deterministic output order for
-  tests.
-- **Updates**: collision is rebuilt/cached per chunk when voxel ids/orientations change or
-  chunk loads; render remesh/material/texture changes do not touch collision at all.
-- **Benefits**: far fewer triangles/shapes for collision, faster physics broadphase/character
-  movement, lower memory; collision optimization is free to diverge from render geometry.
-- **Validation**: automated tests compare greedy collision against naive per-cell collision
-  (walkability, raycasts, slopes/stairs/corners, no holes/overlaps/leaks) on sample worlds;
-  debug stats expose collider shape/triangle counts before/after greedy.
+### 4.3 Runtime chunk collision and greedy meshing
 
-### 4.5 Voxel tags and targeting
+- The collision builder reads **only** collision shapes + cell orientations + positions; it
+  never sees render geometry, meshes, slots, materials or decorative polygons.
+- **Greedy merging** (Q15):
+  - full-cube/box collider cells are merged into larger boxes per chunk (3D greedy box
+    merging: rectangles per layer then vertical extrusion);
+  - partial shapes (slopes, stairs, convex pieces) bake oriented polygons then greedily merge
+    coplanar touching faces sharing the same plane/normal and **merge key**; skip internal
+    contact faces; non-mergeable pieces fall back to convex/trimesh;
+  - the merge key includes collision shape id + orientation + optional future collision
+    layer/flags (one static layer initially, Q16);
+  - merging is chunk-local (chunks stream independently);
+  - physics representation per chunk: `StaticBody3D` with merged `BoxShape3D` /
+    `ConvexPolygonShape3D` shapes or a compact `ConcavePolygonShape3D` built from greedy
+    faces — mixed representation allowed (Q15), chosen per collider type after benchmarks;
+  - deterministic output order for tests; collision cached/rebuilt per chunk on voxel
+    id/orientation changes and chunk loads; render/material/texture changes never touch it;
+  - tests compare greedy collision against naive per-cell collision (walkability, raycasts,
+    slopes/stairs/corners, no holes/overlaps) and expose collider shape/triangle stats.
+- `VoxelWorld.collision_enabled=false` still disables physics.
 
-Voxel definitions get generic data-only **tags** (`"tags": ["plant", "decorative",
-"non_targetable"]`) to handle targeting/interaction independently from physics:
+### 4.4 Voxel tags and targeting
 
-- Tags are stored on `VoxelDefinition`/registry snapshot (validated strings, Studio tag
-  chips in the Voxel page). They have **no implicit engine rule** in the addon; games choose
-  their tags/conventions (`non_targetable`, `decorative`, `breakable`, `interactable`,
-  `fluid`, `plant`, etc.).
-- **Targeting**: `VoxelWorld.raycast_voxel(from, direction, max_distance, options)` can
-  accept an ignore-tag list (or `raycast_voxel_filtered` helper) and skip cells whose voxel
-  definition carries an ignored tag (e.g. ignore `non_targetable` so crosshair passes
-  through vines/grass/flame decor while they remain visible and non-solid). C++ keeps tags
-  per definition for fast per-cell lookup; result includes voxel id/tags as needed.
-- **Decoupled from collision**: a traversable vine (no collision shape) can still be
-  targeted/breakable by default; add `non_targetable` if aiming should pass through. A solid
-  block can also be tagged non-targetable if a game wants; targeting never changes physics.
-- **Query helpers**: `VoxelWorld.get_voxel_tags(cell)` / `has_voxel_tag(cell, tag)` (or
-  registry lookup) let game code drive vines slow/climb, material sounds, interaction
-  prompts, effect triggers, etc. Later systems (material sounds, entity interactions) can
-  reuse tags rather than hardcoding voxel ids.
+- Voxel definitions carry generic data-only **tags** (`"tags": ["plant", "decorative"]`),
+  stored in the registry snapshot, edited in Studio (tag chips on the Voxel page). No
+  reserved tags and no implicit engine semantics; games own their conventions (Q18).
+- **Helpers**: `get_voxel_tags(cell)` / `has_voxel_tag(cell, tag)` let game code drive
+  gameplay (slow/climb, sounds, interactions, effect triggers…).
+- **Targeting filter is a callable** (Q19/Q19b): `raycast_voxel` accepts a callable that
+  returns `true`/`false` for a candidate voxel (e.g. accept only voxels carrying a tag the
+  game cares about). No tag-list option in the raycast API. Exact callable arguments are
+  fixed in the implementation spec.
+- **Decoupled from collision**: a traversable vine can still be targeted by default; a solid
+  block can be rejected by the game's callable. Targeting never changes physics.
 
-### 4.6 Torch example (two shapes, cross-plane flame)
+### 4.5 Torch example
 
-- **Render shape `torch_render`**: small wooden handle/post in the lower cell + **two
-  crossed quads above the handle** (cross planes) included as render polygons (or generated
-  by the optional `cross_planes` render-part helper); slots map the handle to `torch_wood`
-  and the crossed quads to `torch_flame` (animated flipbook sheet, 4×4, ~10–12 fps, alpha
-  scissor/additive, unshaded/slight emission, double-sided, per-voxel phase). Both quads
-  are visible from all directions in the baked chunk mesh.
-- **Collision shape `torch_collision`**: copied/imported from `torch_render` in Studio and
-  simplified to the wooden handle/post only (or a small box around it); the two flame quads
-  are removed. Physics never collides with the flame.
-- **Light**: `light` profile (warm color/energy/range/flicker, optional shadow) on the voxel
-  or a torch-specific offset near the top of the handle; see §5.
-- Optional torch smoke/flame particles can still be added as an effect/entity for extra
-  richness, but the base animated flame is pure data-only voxel rendering (multi-frame
-  material on crossed quads) with no node per torch.
-- Optional traversable variant: grass/flower/flame-only voxels simply omit `collision`
-  (no collision mesh) and can carry a `non_targetable` tag if aiming should skip them.
+- **Material `torch`**: one atlas with a static handle tile and consecutive flame tiles.
+- **Render shape `torch_render`**: wooden post faces + two crossed quads above it as render
+  polygons with slots `post` and `flame`; one material `torch`.
+- **Voxel `torch`**: `render.shape = torch_render`, `material = torch`,
+  `slots.post.tile = handle`, `slots.flame = {tile: first flame frame, animation: {frame_count,
+  duration_ms, frame_stride: 1}}`, optional `light` profile; no `collision` field in the
+  traversable variant, or `collision.shape = torch_collision` (wooden post only) for the
+  solid variant.
+- **Collision shape `torch_collision`**: created in the collision editor, optionally by
+  importing `torch_render` and deleting the flame quads / replacing with a box. Physics
+  never collides with the flame.
+- One mesh group per atlas; the flame is part of the same mesh/material as the handle, with
+  shader-side tile substitution.
 
 ## 5. Glowing voxels and realistic lighting
 
 No Minecraft-style light propagation (no skylight/blocklight flood fill, no per-cell light
-levels, no remeshing on light changes). Lighting should rely on Godot’s realistic rendering
-features plus data-driven light emitters.
+levels, no remeshing on light changes). Lighting relies on Godot’s realistic rendering
+(sun/ambient/PBR/shadows/glow) plus data-driven dynamic lights.
 
-### 5.1 Emissive surfaces (what you see)
+### 5.1 Emissive surfaces
 
-- `emission.color` / `emission.energy` / optional emission texture/shader on material
-  profiles.
-- Enabled bloom/glow comes from the environment profile (`Environment.glow_enabled`,
-  HDR/tonemap/exposure), configured for game/preview; not a voxel property.
-- Works on any voxel face/slot/render part using that material: torches, glowing runes, lava,
-  neon, crystals, screens.
-- Emissive surfaces don’t automatically illuminate neighbours; that is handled by lights.
+- `emission` (color/energy) on the material — **separate from dynamic light** (Q13).
+- Bloom/glow comes from the environment (`Environment.glow_enabled`, HDR/tonemap/exposure),
+  configured by the game/preview — not a voxel property.
+- Works on any voxel slot using that material: torches, glowing runes, lava, crystals.
+- Emissive surfaces do not illuminate neighbours by themselves.
 
 ### 5.2 Realistic voxel light emitters
 
-Data-driven `light` emission attached to a voxel/material/render part:
+`light` on the **voxel definition** (separate from material emission):
 
 ```json
 "light": {
@@ -379,183 +256,148 @@ Data-driven `light` emission attached to a voxel/material/render part:
   "attenuation": 1.2,
   "offset": [0.5, 0.65, 0.5],
   "shadow": true,                       // limited by budget
-  "flicker": {"amplitude": 0.08, "speed": 6.0}
+  "flicker": { "amplitude": 0.08, "speed": 6.0 }
 }
 ```
 
-- A client-side `VoxelLightManager` watches loaded chunks and edits, collects luminous cells
-  per profile, and manages pooled Godot `OmniLight3D`/`SpotLight3D` instances.
-- **Realistic rendering**: PBR materials, directional sun/moon shadows, sky/environment
-  lighting, ambient/fog/SSAO/glow from environment profiles; dynamic lights use physically
-  plausible attenuation/range/energy, soft shadows when enabled. No voxel light grid.
-- **Budget/culling**: max active dynamic lights (global and per-cell radius), distance
-  culling from camera/local observer, prioritise near/visible lights, shadow budget only for
-  closest/highest-priority; far lights can fall back to emissive-only/cheap fake glow.
-  Multiple luminous voxels can be clustered or deduplicated if needed.
-- **Deterministic flicker**: hash of cell coordinate/seed drives phase; no network traffic
-  (all clients derive lights from voxel data + registry material definitions).
-- **No gameplay light queries** from this system; gameplay rules remain game-side.
+- A client-side `VoxelLightManager` watches loaded chunks/edits, collects luminous cells per
+  profile, and maintains pooled Godot `OmniLight3D`/`SpotLight3D` instances.
+- **Budget/culling**: global budget and distance culling from the camera; nearest/highest
+  priority lights get shadows, default max **4–8 shadowed lights**, the rest unshadowed
+  (Q14); far lights can fall back to emission-only.
+- **Deterministic flicker**: cell hash/seed drives phase; no network traffic (all clients
+  derive lights from voxel data + registry).
+- No gameplay light queries; gameplay rules remain game-side.
 
 ### 5.3 Environment / realistic lighting note
 
-Realistic look also depends on the future **environment profiles** (sky, sun/moon, ambient,
-fog, glow, SSAO/GI/tonemap, exposure). Voxel/light docs assume those profiles exist; the
-Studio material preview should approximate them with a selectable preview environment so
-emission/bloom/roughness are judged realistically.
+Environment profiles (sky, sun/moon, ambient, fog, glow, SSAO/GI/tonemap) are outside the
+approved voxel scope (Q47 docs-only) but the Studio preview provides a selectable preview
+environment so material emission/roughness can be judged realistically.
 
 ## 6. Render groups & chunk mesh grouping
 
-### 6.1 What changes in C++
+### 6.1 One mesh per atlas
 
-Current structures assume one opaque + one translucent bucket:
+Decision Q8: **the mesher produces one mesh per atlas**. Clean model (no legacy opaque /
+translucent buckets):
 
-- `ShapeDefinition` has only `bool translucent`.
-- `OrientedShape`/`ShapePolygon` bake final UVs/colours at `make_mesh_spec()`.
-- `MeshArrays` has two vectors (`vertices`, `translucent_vertices`).
-- `VoxelWorld::_apply_mesh` builds at most two `MeshInstance3D`.
-
-Proposed clean model (no legacy buckets):
-
-1. **Render group id** resolved at `MeshSpec` build from material profile id + surface
-   flags; every face/polygon/render part knows its group.
-2. `ShapeDefinition`/`VoxelStyle`/`ShapePolygon` store the face/part material group, tint,
-   etc. Room is made for render parts baked into the same shape definition.
-3. `MeshSpec` owns a `groups` table (`{id, material_id, key, translucent, render_layer,
-   cast_shadow, sort_priority, ...}`) and templates keyed by `(shape, orientation, group)`
-   as needed.
-4. `MeshArrays` becomes `std::vector<SurfaceArrays>`:
-   `SurfaceArrays = {group_id, vertices}`. The mesher selects the output surface from the
-   cell/face/part group instead of a single cell translucency bool. Occlusion uses the
-   group's `translucent`/`occludes` flags.
-5. `VoxelWorld::_apply_mesh` builds **one `ArrayMesh` with one surface per non-empty group**
-   and assigns each cached material via `surface_set_material(i, mat)`.
-   - One `MeshInstance3D` per chunk is the default; if a group needs a different render
-     layer/shadow-casting, split only that group into an extra `MeshInstance3D` or use
-     per-surface/instance settings as supported.
-   - Collision: built independently from `collision.shape` shapes (see §4.3), never from
-     render surfaces/groups/render parts; deterministic ordering for tests.
-6. Material cache keyed by material id/group in `VoxelRegistry`/`VoxelWorld`; rebuilt on
-   `set_registry`/content reload.
-7. Stats expose `surfaces`, `groups`, per-group triangles/materials so tests/tools can
+1. Render group id = **atlas id** (material/atlas asset), resolved from the voxel's single
+   material. A voxel has exactly one material, hence one group.
+2. `ShapeDefinition`/`VoxelStyle`/`ShapePolygon` store slot names + slots map to tiles; the
+   voxel's slot animation data is carried into per-triangle attributes for the base shader.
+3. `MeshSpec` templates are keyed by `(shape, orientation, atlas, slot side)` as needed.
+4. `MeshArrays` becomes a set of `SurfaceArrays` keyed by atlas/group id; the mesher writes
+   each cell's faces into its atlas group. Occlusion uses the material's `translucent` /
+   `occludes` flags.
+5. `VoxelWorld::_apply_mesh` builds **one `ArrayMesh` with one surface per non-empty atlas**
+   per chunk (one `MeshInstance3D` per chunk; split into extra nodes only if a group needs a
+   different render layer/shadow setting), assigning the cached material per surface.
+6. Material/atlas cache keyed by material/atlas id in `VoxelRegistry`/`VoxelWorld`; rebuilt
+   on `set_registry`/content reload.
+7. Collision is built independently from `collision.shape` (§4.3), never from render
+   surfaces/groups.
+8. Stats expose `surfaces`, `atlases`, per-group triangles/materials so tests/tools can
    assert grouping.
 
-### 6.2 Why “by material” and not raw “by texture”
+### 6.2 Multiple materials sharing an atlas
 
-Two materials can share a texture but differ in shader/emission/alpha/blend (e.g. glowing
-version of the same texture). Grouping by material profile guarantees one material/surface
-per group and usually aligns with distinct textures. If two materials resolve to the same
-Godot material they may share the cached resource, but surfaces remain per material profile
-for deterministic sorting/parameters.
+Because the mesher groups by atlas, materials that reference the same atlas share the same
+atlas group/surface. Whether two materials with different shading parameters can share an
+atlas is constrained by that: either they are the same material/atlas, or the implementation
+spec resolves per-material parameter conflicts (e.g. require identical render parameters for
+a shared atlas, or key groups by (atlas, render-parameter set)). This is an implementation
+spec detail; the default authoring path is one material per atlas, shared by many voxels.
 
 ### 6.3 Performance considerations
 
-- More surfaces mean more draw calls per chunk, but grouping avoids one draw call per voxel
-  or per face. Typical packs use a handful of materials; fine.
-- Template cache memory grows by `(shape, orientation, group)` combinations actually used.
+- Surfaces/draw calls scale with the number of **atlases** used in a chunk, not voxels.
+- Template cache memory grows by `(shape, orientation, atlas/slot)` combinations used.
 - Transparent groups need correct sorting/depth settings; keep them separate from opaque
-  groups and possibly as separate objects if per-object sorting matters.
-- Render parts add triangles (e.g. 4 triangles for cross planes) in chunk meshes; cheap and
-  no per-torch nodes. Cross-plane flames can be numerous; use alpha-scissor/dither or
-  efficient additive shader to limit overdraw.
-- Existing occlusion tests must be updated to the new multi-surface model (no legacy
+  groups where needed.
+- Crossed quads add 4 triangles per voxel to chunk meshes; cheap, no per-torch nodes. Use
+  alpha-scissor/dither to limit overdraw.
+- Existing occlusion tests are rewritten to the new multi-atlas-surface model (no legacy
   two-bucket assertions).
 
-## 7. Animated voxel rendering (multi-frame materials)
+## 7. Animated voxel rendering (flipbook tiles)
 
-Confirmed requirement: torches need animated flame cross planes; therefore multi-frame
-rendering is a **first-class feature**, not an optional afterthought.
+Confirmed requirement: torches need animated flame quads, so flipbook tiles are a
+first-class feature.
 
 ### 7.1 Scope
 
-- Material `animation` flipbook/UV-scroll/pulse applies to:
-  - regular voxel faces and per-slot faces,
-  - render parts (cross planes, quads, boxes),
-  - fluids later.
-- Animated materials own their texture sheet; per-voxel phase optional; frame timing is
-  shader-side (no CPU mesh rebuild per frame).
-- Multiple animated materials/parts per voxel supported.
-- **Geometry animation** (moving flames, swinging doors, rotating gears) still belongs to
-  models/props/effects; voxel frames animate texture/UV/emission on baked geometry.
+- Only **flipbook** (Q11): consecutive same-size tiles in the voxel's atlas. No `uv_scroll`,
+  no phase, no per-cell stagger.
+- Applies to any slot of the render shape, including non-solid crossed quads.
+- Declared on the voxel slot (start tile, frame count, duration, frame stride); the shape
+  owns slots/UVs; the material/atlas owns the tiles.
+- Frame selection/UV replacement happens **in the fixed base render shader**; no CPU mesh
+  rebuild per frame and no N-frame meshes.
+- Geometry animation (moving flames, doors, gears) stays in models/props/effects; voxel
+  flipbook only swaps tiles.
 
 ### 7.2 Implementation approach
 
-1. **Material flipbook sampling**: shader preset `flipbook` computes current frame
-   `floor(TIME*fps + phase)`, maps UV into the frame rect with padding/bleed handling
-   (sheet authoring padding or `alpha_scissor`), wraps/clamps/loops, optional ping-pong.
-   Emissive variant multiplies emission; unshaded/alpha modes supported.
-2. **UV source**: since materials own standalone textures/sheets, mesh UVs are local
-   `0..1` per face/part; no atlas-tile UV conflict. Static materials can still use a
-   material atlas if desired, but animated materials use their own sheet (simplest and
-   recommended).
-3. **Render parts** provide geometry reusing the animated sheet (cross planes for flame).
-4. **Phase**: global time by default; per-voxel hash/phase via shader/world position or
-   per-vertex data when wanted (staggered flames). Provide deterministic seed option for
-   authored variation.
-5. **Validation/preview**: Studio material page shows sheet grid/frame animation; voxel page
-   preview shows animated torch cross plane on a 3D sample; frame grid padding/cropping
-   warnings; frame count/rows/cols validation.
-6. **No texture animation timeline required initially**: sheet + rows/cols/fps/loop/phase is
-   enough; a later flipbook editor can help create sheets, not required for runtime.
+1. **Per-triangle data**: shape UVs (base UVs) + frame count + frame offset/stride per frame
+   (for multi-tile slots), fed to the base shader; timing comes from the slot animation
+   (baked into per-triangle/vertex data or group uniforms as the spec decides).
+2. **Shader**: the single fixed base render shader of the addon computes current frame from
+   time and replaces the tile UVs directly; same shader handles emission, alpha modes and
+   standard PBR-ish params. No user shader presets for voxels/characters.
+3. **Validation/preview**: Studio validates consecutive tiles/same size/stride and previews
+   the flipbook on the voxel sample. No sheet authoring tool initially.
+4. **No phase** initially (all instances in sync).
 
 ### 7.3 Examples
 
-- Torch flame: `cross_planes` + 4×4 flipbook flame sheet, alpha scissor/additive, emission,
-  per-voxel phase; torch light profile.
-- Campfire/lantern/flower sway: animated cross planes; bigger flames as effects/models.
-- Water/portal/energy block faces: UV scroll/flipbook material on shape faces/slots.
-- Glowing runes/screens: flipbook or pulse emission material on a face.
+- Torch flame: crossed quads in `torch_render`, slot `flame` tile + frame_count/duration,
+  emission, light profile.
+- Campfire/lantern/portal: flipbook tiles on shape faces/slots.
+- Water/lava later: static first, animated tiles later per fluid plans, no collision.
 
-## 8. Proposed rollout
+## 8. Approved voxel chantier (only scope approved now)
 
-**Phase V1 — Materials + render groups + per-slot/parts + two shapes + tags**
-- Clean break: all voxels reference material(s) and declare `render.shape`; optional
-  `collision.shape` (omitted = no collision mesh/traversable); no global legacy atlas/special
-  buckets.
-- C++ render groups/surfaces per material, per-slot materials, render shapes may contain
-  non-solid polygons/cross planes (`render_parts` optional helpers), updated stats/tests.
-- Separate collision shape assets (no slots/UV/materials) + Studio “import render shape into
-  collision shape” copy workflow; chunk collision built from collision shapes only, with
-  greedy box/face merging for cubes/partial shapes; render geometry no longer drives
-  collision.
-- Voxel definition `tags` + Studio tag editor + `raycast_voxel` ignore-tag option/query
-  helpers.
-- Material content type + Studio Matériaux page + Shape page render/collision modes + voxel
-  page updates; emission/glow fields.
+Q1: **voxels only first** — entities, VFX and fluids are scoped later and need their own
+approved spec. Within the voxel chantier, the work covers:
 
-**Phase V2 — Animated frames + torch**
-- Material `animation` flipbook/UV scroll/pulse presets; per-voxel phase; flipbook shader
-  with padding; Studio animated preview.
-- Torch demo: `torch_render` handle + animated crossed quads, `torch_collision` handle only,
-  light profile.
+- **Data/model break**: materials with per-voxel atlases (shared when wanted), one material
+  per voxel, slots + slot flipbook params, emission vs light separation, tags; shapes carry
+  slots/UVs and all non-solid geometry; optional geometry-only collision shapes with a
+  separate editor/kernel and explicit render→collision copy import.
+- **C++ mesher/renderer**: one mesh/surface per atlas, per-triangle flipbook attributes,
+  fixed base shader, no legacy two-bucket/global-atlas paths; emission; occlusion updated.
+- **Collision**: chunk collision built only from collision shapes, greedy box merging +
+  coplanar face merging, mixed physics representation, per-chunk cache, comparative tests
+  and stats.
+- **Targeting/tags**: data-only tags, Studio tag editing, `get_voxel_tags` /
+  `has_voxel_tag`, `raycast_voxel` callable filter.
+- **Lights**: `light` profiles on voxels, pooled `OmniLight3D`/`SpotLight3D` manager with
+  budget, distance culling, 4–8 shadowed lights max, deterministic flicker.
+- **Studio**: materials page, voxel page updates (single material, slot tiles/flipbook,
+  tags, light), render shape editor (slots/UVs) and collision shape editor (separate,
+  simplified, box/convex helpers, import-from-render copy), previews.
+- **Demo/tests**: torch example in `examples/mini_minecraft/` (handle + crossed animated
+  flame quads + light; optional collision shape for the post), rewritten demo packs/tests,
+  headless + Studio tests, full suite green.
 
-**Phase V3 — Realistic voxel lights**
-- `light` profiles on voxel/material/render parts; client `VoxelLightManager` pooling/culling/
-  shadows/budget/flicker; chunk load/unload/edit updates; headless count tests + visual
-  checks; preview environment with glow.
+The detailed short implementation spec goes in the repository `docs/` and must be validated
+before coding (Q49). Entities (replication + persistence from V1), VFX (spikes then 4
+reference cases), fluids (water + lava profiles) are documented in their own analyses and
+questionnaire answers but are **not** part of the current implementation scope.
 
-**Later — realistic rendering extras**
-- Environment profiles (sky/sun/fog/glow/SSAO/GI/tonemap) in Studio/game; optional advanced
-  light clustering if many lights; no voxel light propagation planned.
+## 9. Risks / remaining spec questions
 
-## 9. Risks / open questions
-
-- **Per-slot/per-part material complexity**: mesher/template cache grows; keep group
-  selection simple and deterministic.
-- **Render parts bounds/culling**: keep inside unit cell V1; decide whether flames/plants
-  need to overflow cells later (models/effects alternative).
-- **Transparency sorting / overdraw** with many alpha flames and multiple translucent groups.
-- **Dynamic light budget/shadows**: realistic lights with shadows are expensive; define
-  budget policy, priority, fallback glow/fake light, and global settings.
-- **Flipbook frame bleeding**: sheet padding/filtering; Studio validation.
-- **Material texture strategy**: standalone material textures (recommended) vs optional
-  per-material atlas; no global atlas special case.
-- **Collision shape representation & greedy**: same convex-polygon geometry kernel used by
-  render shapes, stripped of slots/UVs/materials; decide merged `BoxShape3D`/convex pieces vs
-  compact greedy `ConcavePolygonShape3D`, per-chunk cache key and update strategy, and how to
-  validate simplified collision shapes (closed/outward/winding). Import copy workflow
-  ergonomics in Studio.
-- **Voxel tags**: tag naming conventions (`non_targetable`, `decorative`, etc.) are
-  game-defined; decide if any reserved generic tags are worth standardizing and how tag
-  filters are exposed on raycast (ignore list vs predicate).
-- **Animation texture timeline vs sheet**: runtime needs sheet+grid params; decide if Studio
-  needs a sheet authoring/cropping tool later.
+- **Shared atlas with different render params**: define whether materials sharing an atlas
+  must share shading params or how groups are keyed.
+- **Flipbook vertex data budget**: packing frame count/stride/timing per triangle/vertex and
+  caching templates; confirm attribute layout in the C++ mesh format.
+- **Transparency sorting/overdraw** with crossed quads and translucent atlas groups.
+- **Dynamic light budget/shadows** policy details (priority function, shadow update).
+- **Greedy collision**: exact merged representation (`BoxShape3D`/convex pieces vs compact
+  `ConcavePolygonShape3D`) per collider type after benchmarks; merge key details; validation
+  of simplified collision shapes.
+- **Collision shape editor kernel**: box/convex helpers, polygon/CSG subset supported V1.
+- **Studio ergonomics**: collision import copy workflow, tile/animation picker UX.
+- **Packs sync at connection** was approved in Q47 but concerns multiplayer/pack
+  distribution, not the voxel renderer; its own spec is needed later.

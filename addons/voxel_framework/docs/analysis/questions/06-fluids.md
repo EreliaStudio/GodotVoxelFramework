@@ -9,7 +9,7 @@ material, no simulation?
 **Recommendation:** After voxels/entities/VFX; first stage static water voxel (no collision),
 then simulation.
 
-**Answer:**
+**Answer:** **DECIDED — OK reco.** Fluids come after voxels/entities/VFX; first stage = static water voxel without collision shape + animated tiles, then simulation.
 
 ## Q44 — Fluid data model
 
@@ -20,7 +20,7 @@ types from the start? Waterlogging now or never in first phases?
 **Recommendation:** Per-cell metadata, generic profiles but only water exercised initially;
 no waterlogging initially.
 
-**Answer:**
+**Answer:** **DECIDED — Water and lava from the start, profile-driven.** Two fluids are required early: water and lava, with distinct viscosity / flow speed (lava flows slower), both driven by generic data-only fluid profiles (nothing hardcoded in the addon). Per-cell optional fluid metadata (level/falling byte + fluid voxel id → profile) is kept per recommendation; no waterlogging initially (recommendation kept, not contested — confirm if wanted).
 
 ## Q45 — Simulation ownership and rules
 
@@ -32,7 +32,7 @@ Should slope preference be included if feasible without complexity?
 **Recommendation:** Generic service in the framework (data + simulation), gameplay hooks in
 games; include slope preference if feasible without overcomplicating V1.
 
-**Answer:**
+**Answer:** **DECIDED — OK reco.** Generic simulation service in the framework (tick/queue/budget, speed driven by fluid profile), gameplay hooks in games. V1 behaviour: source/flow 0–7, falling, drain, optional infinite sources, chunk-border propagation, slope preference included if feasible without overcomplicating.
 
 ## Q46 — Fluid physics and hooks
 
@@ -44,4 +44,4 @@ constants?
 **Recommendation:** Hints in the fluid profile, read by game controllers; no gameplay rules
 in the addon.
 
-**Answer:**
+**Answer:** **DECIDED — Game constants.** No `physics_hints` in the fluid profile: density/drag/buoyancy constants live in game controllers. The addon exposes fluid queries/events only; swimming/buoyancy/damage/extinguishing/buckets stay game-layer; fluid voxels have no collision shape.

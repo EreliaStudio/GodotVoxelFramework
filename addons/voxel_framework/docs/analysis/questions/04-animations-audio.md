@@ -11,7 +11,7 @@ suggested vocabulary?
 **Recommendation:** Articulations mandatory and strict; vocabulary documented and free, not
 enforced.
 
-**Answer:**
+**Answer:** **DECIDED — OK reco.** Articulations are mandatory (every model node used by animations/anchors declares an articulation); animation tracks target articulation names only; strict validation errors for models without articulations and animations referencing missing articulations. Naming vocabulary is documented and free, not enforced.
 
 ## Q29 — Animation format break
 
@@ -20,7 +20,7 @@ add events; no runtime migration; rewrite demo animations.
 
 **Recommendation:** Yes.
 
-**Answer:**
+**Answer:** **DECIDED — OK reco.** Clean break of the animation format (articulation tracks + events), no runtime migration; demo animations are rewritten.
 
 ## Q30 — Sound cues in animations
 
@@ -31,7 +31,7 @@ only via signal?
 
 **Recommendation:** Signal + optional framework binder; the game decides/owns playback.
 
-**Answer:**
+**Answer:** **DECIDED — OK reco.** Runtime emits a signal for sound events; an optional framework-provided binder can play the resolved sound; the game decides and owns playback.
 
 ## Q31 — Sound binding storage
 
@@ -39,7 +39,7 @@ only via signal?
 
 **Recommendation:** Both; entity overrides model.
 
-**Answer:**
+**Answer:** **DECIDED — Model only.** Sound cue → sound bindings live on the model only; the entity visual definition does not carry or override bindings (changes the earlier recommendation).
 
 ## Q32 — Generic animation events beyond sound
 
@@ -49,7 +49,7 @@ generic signal are implemented initially.
 
 **Recommendation:** Yes.
 
-**Answer:**
+**Answer:** **DECIDED — Open `type`, at least sound + effect.** Animation events must support sound and visual-effect triggering. Keep the event `type` open so other types can be added later, forwarding unknown types to the game via a generic signal, as long as this stays low-complexity. Only `sound` is implemented natively at first.
 
 ## Q33 — Audio V1 scope
 
@@ -60,7 +60,7 @@ already be in V1?
 
 **Recommendation:** Base catalogue + kit + sound events in V1; zones/material sounds next.
 
-**Answer:**
+**Answer:** **DECIDED — Ambience zones in V1.** Audio V1 includes data-only sound definitions (OGG/WAV in packs), named buses, variants/pitch/volume/polyphony/3D fields, pooled playback kit, server→client events for discrete sounds, and ambience/music zones. Material sounds come later.
 
 ## Q34 — Default audio content
 
@@ -69,4 +69,4 @@ concrete sounds live in game packs/examples.
 
 **Recommendation:** Yes.
 
-**Answer:**
+**Answer:** **DECIDED — OK reco.** No default sounds in the addon: only schema, kit, buses and Studio preview. All concrete sounds live in game packs/examples.

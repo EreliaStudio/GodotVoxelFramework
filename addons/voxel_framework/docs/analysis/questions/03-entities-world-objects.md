@@ -8,7 +8,7 @@ reference a visual + components? No rule schema in the addon.
 
 **Recommendation:** Yes.
 
-**Answer:**
+**Answer:** **DECIDED — OK reco.** `entity` stays a purely visual catalogue (model, scale, animations); games define their own prototypes/rules (monster, projectile, pickup...) referencing a visual and behaviours. No rule schema in the addon.
 
 ## Q22 — Entity extension model
 
@@ -18,7 +18,7 @@ server/client hooks + serializable state; optional replication), with subclassin
 
 **Recommendation:** Components first; subclassing allowed.
 
-**Answer:**
+**Answer:** **DECIDED — Native Godot mechanisms.** Use Godot's native extension model: scripts/subclasses on `VoxelEntity` with virtual hooks and signals; no custom component registry or factory system. `VoxelEntity` carries optional visual + base state and exposes hooks (e.g. save/load, replication) the game can override.
 
 ## Q23 — Generic entity runtime responsibilities
 
@@ -29,7 +29,7 @@ be a visual entity?
 
 **Recommendation:** Visual optional + components; generic runtime owns plumbing only.
 
-**Answer:**
+**Answer:** **DECIDED — OK reco.** The generic runtime owns plumbing only: instance id, definition/visual reference, transform, anchors, lifecycle, streaming/loading, and later replication/persistence. Visual is optional (an entity can exist without a mesh).
 
 ## Q24 — Entity replication timing
 
@@ -39,7 +39,7 @@ transform/state, no client authority, world/chunk interest, late-join snapshot.
 
 **Recommendation:** Yes; local/static placement first, then replication.
 
-**Answer:**
+**Answer:** **DECIDED — Replication from V1.** Entity placement and authoritative replication ship together in entity V1: reliable spawn/despawn, unreliable-ordered transform/state, no client authority, world/chunk interest, late-join snapshot.
 
 ## Q25 — Entity persistence
 
@@ -48,7 +48,7 @@ per-world `world_state` module with component state. Later after base runtime?
 
 **Recommendation:** Yes, after the base runtime.
 
-**Answer:**
+**Answer:** **DECIDED — Persistence from V1.** Dynamic entities are persisted in a per-world `world_state` module (with their serialized script/entity state) starting with entity V1; generated static entities remain unsaved.
 
 ## Q26 — Prefab markers and object placement
 
@@ -59,7 +59,7 @@ Or only one of the two?
 **Recommendation:** Both: enriched markers for logical points, object placements for spawned
 objects.
 
-**Answer:**
+**Answer:** **DECIDED — OK reco.** Enriched prefab markers (`rotation`, `scale`, `params`, stable id) for logical points, plus data-only object placements for props/entities/lights/effects/sounds.
 
 ## Q27 — Placed lights/effects/sounds model
 
@@ -70,4 +70,4 @@ using one placement/streaming system? Or separate systems?
 **Recommendation:** Generic entity objects with framework components, one unified placement
 and streaming system.
 
-**Answer:**
+**Answer:** **DECIDED — OK reco.** Placed lights, effect emitters and sound sources are generic placed entity/objects carrying framework-provided native pieces (visual, light, effect emitter, sound source), using one unified placement/streaming system.

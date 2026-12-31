@@ -9,7 +9,7 @@ outside the "pure generic" implementation to do now.
 
 **Recommendation:** Yes, leave them as documentation only for now.
 
-**Answer:**
+**Answer:** **DECIDED — Pack sync at connection is in scope; the rest stays docs-only.** When a player connects, the server supplies the pack data the player needs if they do not already have it (server→client pack synchronization). World descriptors (`world`), environment profiles (sky/fog/day-night), server mods and the gameplay layer (stats/interactions/UI) remain documentation only until explicitly approved.
 
 ## Q48 — Documentation layout
 
@@ -19,7 +19,7 @@ never reference example content.
 
 **Recommendation:** Yes.
 
-**Answer:**
+**Answer:** **DECIDED — OK reco.** Analyses stay in `addons/voxel_framework/docs/analysis/` and are updated at each decision; detailed implementation specs go in the repository `docs/`; the addon never references example content.
 
 ## Q49 — Development workflow and validation
 
@@ -30,4 +30,4 @@ to the next?
 
 **Recommendation:** Yes; one approved chantier at a time.
 
-**Answer:**
+**Answer:** **DECIDED — OK reco.** Per chantier: short validated spec → addon implementation → minimal demo in `examples/mini_minecraft` when useful → headless + Studio tests → docs/changelog/version → commit. No speculative unused code; one approved chantier at a time, validated by the user before moving on.

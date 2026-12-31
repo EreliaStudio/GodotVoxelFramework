@@ -2,6 +2,18 @@
 
 Status: **analysis / proposal — not implemented**.
 
+## Decisions applied (scope questionnaire)
+
+- **Q42**: confirmed — zero projectile/moment logic in the addon; the four moments (windup,
+  action, projectile, impact) and the choice of effects/sounds/anchors stay 100% game layer.
+- **Q38/Q41/Q41b**: the VFX runtime only exposes “play this effect at this location” (and
+  stop); trails = replaying the same effect at successive positions; the network trigger is a
+  fire-and-forget broadcast with no server state, unreliable by default (caller may opt into
+  reliable).
+- **Q22/Q24/Q25**: entities use native Godot scripts/subclasses/hooks/signals; authoritative
+  replication and persistence ship with entity V1 (so projectile entities can rely on the
+  generic entity runtime when that chantier is approved).
+
 ## 1. Simple projectile model
 
 The proposed projectile is intentionally simple and lives in the **game layer**:

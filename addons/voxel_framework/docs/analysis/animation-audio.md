@@ -2,6 +2,23 @@
 
 Status: **analysis / proposal — not implemented**.
 
+## Decisions applied (scope questionnaire, supersedes conflicting text below)
+
+- **Q28**: articulations are mandatory with strict validation; naming vocabulary is free and
+  only documented.
+- **Q29**: clean break of the animation format (articulation tracks + events), no migration.
+- **Q30**: runtime emits a signal; an optional framework binder plays the resolved sound; the
+  game decides.
+- **Q31**: sound cue → sound bindings live on the **model only** (entity override dropped).
+- **Q32**: animation events must support sound **and visual echoes/effects**; keep `type` open
+  and forward unknown types via a generic signal if cheap; only `sound` implemented natively
+  at first.
+- **Q33**: data-only sound definitions (OGG/WAV), named buses, variants/pitch/volume/
+  polyphony/3D, pooled kit, server→client discrete events **and ambience/music zones ship in
+  V1**; material sounds come later.
+- **Q34**: no default audio content in the addon.
+
+
 ## 1. Audio in Godot vs audio in the framework
 
 Godot already provides the playback/mixing primitives; the framework should **not**
@@ -159,6 +176,9 @@ without `events` stay valid):
     pending events; `seek()` should by default not replay skipped events (option
     `fire_skipped` for explicit restarts).
   - Animation speed scales event timing.
+- **Decided Q31**: bindings live on the **model only**; the entity visual definition does
+  not carry or override bindings. `sound_bindings` on `entity` JSON mentioned below is
+  superseded.
 - **Framework does not own gameplay audio mapping**; it can provide optional binding:
   - `sound_bindings: {hurt: "golem_hurt", footstep: "golem_step"}` on the model, entity
     visual definition, or game/manifest;

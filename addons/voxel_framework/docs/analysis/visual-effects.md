@@ -3,6 +3,29 @@
 Status: **analysis / proposal — not implemented**. The old `effect` type/runtime was removed
 in 0.12.0; this document proposes a complete replacement.
 
+## Decisions applied (scope questionnaire, supersedes conflicting text below)
+
+- **Q35**: short research spikes first (native Godot, schema↔runtime on the concrete cases,
+  Studio preview UX, anchors/network, budgets), then freeze format and build V1.
+- **Q36**: wrap **native Godot nodes**; no custom C++ particle engine.
+- **Q37**: do **not** freeze the layer list now — derive it from four concrete reference cases:
+  1. cone of energy particles around a spell caster; 2. protective dome around a zone with a
+  hexagonal scale pattern; 3. fireball leaving a mage, straight or curved; 4. pickaxe hit on
+  rock: white slash strip + sparks on the rock.
+- **Q38**: minimal API — **“play this effect at this location”** (and stop); trails = replaying
+  the same effect at successive positions. **No child-effect rules** (`on_start`, `at_end`,
+  `every_seconds`, `every_meters`, `on_event`) and no composition logic in the addon; §5.3 is
+  superseded. Curves/params stay simple editor fields.
+- **Q39**: V1 editor = layer list + inspector + 3D preview Play/Stop + scrubbable timeline;
+  curves via simple fields; flipbook sheet via rows/cols/fps + preview. **Effects are purely
+  visual: no collision, no hitbox, no damage.**
+- **Q2/Q40/Q40b**: **no shader presets in the addon** (the built-in preset list in §6.2 is
+  superseded); effect shaders are registered by id from game code; voxels and characters use
+  the single fixed, non-modifiable base render shader shipped in the addon.
+- **Q41/Q41b**: **fire-and-forget broadcast with no server state** (no replay for late
+  joiners, no tracked stop); **unreliable by default**, caller may opt into reliable. §6.3 is
+  superseded.
+- **Q42**: zero projectile/moment logic in the addon; the four moments stay game-layer.
 ## 1. Goals and non-goals
 
 ### Goals
@@ -199,6 +222,11 @@ files for simple shapes:
 
 ### 5.3 Child effects / rule-based composition
 
+> **Superseded by Q38**: no child-effect rules or composition logic in the addon. An effect
+> asset is autonomous and the runtime only exposes “play this effect at this location” (and
+> stop); trails are replaying the same effect at successive positions. The sketch below is
+> kept as historical exploration only.
+
 A child rule can live on the definition or layer:
 
 ```json
@@ -271,12 +299,14 @@ A child rule can live on the definition or layer:
   would duplicate and lag behind engine features.
 - Custom C++ only if later benchmarks/needs demand special voxel-aware particle collision or
   massive instancing; data/runtime API stays independent.
-- Materials/shaders:
-  - built-in presets: `billboard_additive`, `billboard_alpha`, `flipbook`, `uv_scroll`,
-    `fresnel_rim`, `energy_dome` (hex/ripple/fresnel), `distortion_ring`, `slash_arc`
-    (UV scroll/fade), `dissolve`, `unshaded`, `depth_fade`/soft particles.
-  - registry `VoxelEffectKit.register_shader_preset(id, builder)` for game-specific shaders
-    (code in game/addon, params in pack).
+- Materials/shaders (decided Q2/Q40/Q40b):
+  - **no built-in shader presets in the addon**; effect shaders (additive billboards,
+    hex dome, fresnel, slash, dissolve...) are registered by id from game code
+    (`VoxelEffectKit.register_shader_preset(id, builder)`), params in packs, no shader source
+    in packs;
+  - voxels and characters use only the single fixed, non-modifiable base render shader in
+    the addon;
+  - effects may later be homogenized onto the flipbook approach if possible.
 - `VoxelModelInstance` reuse for model layers/textures; shared mesh/material caches.
 
 ### 6.3 Network replication
@@ -298,9 +328,9 @@ A child rule can live on the definition or layer:
   ```
 - Server/game triggers discrete effects (`stop`/`play`), clients call
   `VoxelEffectKit.play_networked`. No particle state sync.
-- Reliable for spawn/stop events; one-shot bursts can be unreliable-ordered if loss is
-  acceptable, but default reliable for visible gameplay cues. `instance_id` prevents
-  duplicates/replays; seed allows similar variant choice across clients.
+- **Decided Q41/Q41b (supersedes this paragraph)**: fire-and-forget broadcast, the server
+  keeps no active-effect state (no replay for late joiners, no tracked stop); unreliable by
+  default, caller may opt into reliable; seed allows similar variant choice across clients.
 - Looping/ambient effects attached to static world objects/entities should be derived from
   the entity/object spawn state (client spawns them on load), not repeatedly broadcast;
   transient gameplay effects are broadcast.
