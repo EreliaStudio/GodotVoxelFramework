@@ -2,6 +2,34 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.31.0] — 2026-12-31
+
+Selected face visual with numbered vertices and per-face 2D UV editing.
+
+### Added
+
+- **Selected face overlay**: in Sélection, the selected face now shows a translucent fill,
+  bright outline, colored vertex dots and **numbered 3D labels** (billboard Label3D, no depth
+  test) at each polygon vertex; the selected vertex is highlighted yellow from the face UV
+  editor. Workspace gained `selected_vertex_provider`.
+- **`VoxelShape.set_face_uv(index, vertex_index, uv)`** + validation: face UVs are clamped /
+  validated in `[0,1]`, persisted in the shape JSON `uvs` and preserved through CSG/undo; the
+  mesher continues to add the slot tile/span offsets to these UVs when baking vertices.
+- **`VoxelUvEditor`** (`runtime/creator/uv_editor.gd`): reusable 2D 0–1 UV square with grid,
+  polygon outline (triangulated translucent fill when possible), numbered draggable points
+  (clamped 0..1), point selection highlight and signals `uv_changed`/`point_selected`.
+- **Forme face inspector — UV DU SLOT**: embedded 2D UV editor + scrollable per-vertex rows
+  (numbered toggle buttons matching the 3D labels + U/V SpinBoxes 0..1 step 0.01). Dragging a
+  point or editing U/V updates the selected face UVs in place, highlights the selected vertex
+  in 3D, persists to the shape data and marks the pack dirty; selecting a row/point selects
+  the numbered vertex in the 3D overlay.
+- Tests: `tests/tests.gd` +4 checks (272 contract assertions; full suite **976 assertions**)
+  covering UV spin persistence, 2D editor drag + spin sync, vertex selection highlight and
+  out-of-range UV rejection.
+- New screenshot `docs/screenshots/creator-shape-face.png`; refreshed `screens-overview.png`;
+  docs updated (README, ARCHITECTURE, STUDIO, VOXELS_AND_MODELS, MINI_MINECRAFT,
+  MINI_MINECRAFT_SCREENS, addon README); version 0.31.0.
+
 ## [0.30.0] — 2026-12-31
 
 Icon-only modeling UI (toolbar, document bar and inspector actions).

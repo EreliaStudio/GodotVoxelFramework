@@ -16,6 +16,7 @@
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/packed_string_array.hpp>
 #include <godot_cpp/variant/packed_vector2_array.hpp>
+#include <godot_cpp/variant/vector2.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 
 #include "voxel_collision.hpp"
@@ -54,6 +55,7 @@ namespace vx
 		[[nodiscard]] godot::String get_face_name(int index) const;
 		[[nodiscard]] godot::String set_face_name(int index, const godot::String &name);
 		[[nodiscard]] godot::String set_face_slot(int index, const godot::String &slot);
+		[[nodiscard]] godot::String set_face_uv(int index, int vertex_index, const godot::Vector2 &uv);
 		[[nodiscard]] godot::Dictionary get_shape_data() const;
 		void set_shape_data(const godot::Dictionary &data);
 		[[nodiscard]] godot::Array validate() const;

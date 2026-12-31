@@ -51,7 +51,8 @@ cues and rigs, visual effects/particles, fluids/water) live in
 (Forme + Collision + Partie) landed in 0.27.0 and the ergonomic cleanup (viewport-first
 document bar with « Ouvrir … » menus, no left panel, minimal inspectors, Undo/Redo, keyboard
 shortcuts) landed in 0.28.0, the contextual Forme face inspector landed in 0.29.0 and the
-icon-only modeling toolbar/document actions (`icons/*.svg`, tooltips) landed in 0.30.0 (see
+icon-only modeling toolbar/document actions (`icons/*.svg`, tooltips) landed in 0.30.0 and
+the Forme selected-face 3D numbers + 2D 0–1 UV editor landed in 0.31.0 (see
 `docs/VOXEL_VERTICAL_SLICE.md` in the repository root); the remaining analyses are proposals,
 not implemented features.
 

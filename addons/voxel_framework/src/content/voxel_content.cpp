@@ -488,6 +488,7 @@ namespace vx
 		godot::ClassDB::bind_method(godot::D_METHOD("get_face_name", "index"), &VoxelShape::get_face_name);
 		godot::ClassDB::bind_method(godot::D_METHOD("set_face_name", "index", "name"), &VoxelShape::set_face_name);
 		godot::ClassDB::bind_method(godot::D_METHOD("set_face_slot", "index", "slot"), &VoxelShape::set_face_slot);
+		godot::ClassDB::bind_method(godot::D_METHOD("set_face_uv", "index", "vertex_index", "uv"), &VoxelShape::set_face_uv);
 		godot::ClassDB::bind_method(godot::D_METHOD("get_shape_data"), &VoxelShape::get_shape_data);
 		godot::ClassDB::bind_method(godot::D_METHOD("set_shape_data", "data"), &VoxelShape::set_shape_data);
 		godot::ClassDB::bind_method(godot::D_METHOD("validate"), &VoxelShape::validate);
@@ -789,6 +790,35 @@ namespace vx
 		return {};
 	}
 
+	godot::String VoxelShape::set_face_uv(int index, int vertex_index, const godot::Vector2 &uv)
+	{
+		if (index < 0 || index >= _polygons.size() || _polygons[index].get_type() != godot::Variant::DICTIONARY)
+		{
+			return godot::String("Face invalide.");
+		}
+		std::vector<Vector3> positions;
+		extract_positions(_polygons[index], positions);
+		std::vector<Vector2> uvs;
+		if (!extract_uvs(_polygons[index], uvs) || uvs.size() != positions.size())
+		{
+			uvs.assign(positions.size(), Vector2(0, 0));
+		}
+		if (vertex_index < 0 || vertex_index >= static_cast<int>(uvs.size()))
+		{
+			return godot::String("Sommet invalide.");
+		}
+		if (!std::isfinite(uv.x) || !std::isfinite(uv.y) || uv.x < -1.0e-5f || uv.x > 1.0f + 1.0e-5f || uv.y < -1.0e-5f || uv.y > 1.0f + 1.0e-5f)
+		{
+			return godot::String("Les UV doivent rester dans [0,1].");
+		}
+		uvs[static_cast<std::size_t>(vertex_index)] = Vector2(std::clamp(uv.x, 0.0f, 1.0f), std::clamp(uv.y, 0.0f, 1.0f));
+		godot::Dictionary dict = _polygons[index];
+		dict["uvs"] = to_packed2(uvs);
+		_polygons[index] = dict;
+		emit_changed();
+		return {};
+	}
+
 	godot::Dictionary VoxelShape::get_shape_data() const
 	{
 		godot::Dictionary data;
@@ -846,6 +876,17 @@ namespace vx
 			if (!extract_uvs(_polygons[i], uvs) || uvs.size() != positions.size())
 			{
 				errors.push_back(prefix + godot::String("le nombre d'UV doit correspondre au nombre de sommets."));
+			}
+			else
+			{
+				for (const Vector2 &uv : uvs)
+				{
+					if (!std::isfinite(uv.x) || !std::isfinite(uv.y) || uv.x < -1.0e-4f || uv.x > 1.0e-4f + 1.0f || uv.y < -1.0e-4f || uv.y > 1.0e-4f + 1.0f)
+					{
+						errors.push_back(prefix + godot::String("les UV doivent rester dans [0,1]."));
+						break;
+					}
+				}
 			}
 			bool finite = true;
 			for (const Vector3 &p : positions)

@@ -4,6 +4,7 @@ extends Control
 
 const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
 const Icons = preload("res://addons/voxel_framework/runtime/creator/icons.gd")
+const UvEditor = preload("res://addons/voxel_framework/runtime/creator/uv_editor.gd")
 
 var pack: VoxelContentPack
 var creator = null
@@ -27,6 +28,12 @@ var _face_title_label: Label
 var _face_name_edit: LineEdit
 var _face_slot_edit: LineEdit
 var _face_info_label: Label
+var _uv_editor
+var _uv_rows_box: VBoxContainer
+var _uv_row_buttons: Array = []
+var _uv_u_spins: Array = []
+var _uv_v_spins: Array = []
+var _selected_face_vertex := -1
 var _updating_inspector := false
 
 var _selected_id := ""
@@ -144,10 +151,26 @@ func _build() -> void:
 	_face_slot_edit.text_submitted.connect(func(_t): _apply_face_slot(_face_slot_edit.text))
 	_face_slot_edit.focus_exited.connect(func(): _apply_face_slot(_face_slot_edit.text))
 	_face_panel.add_child(_face_slot_edit)
-	_face_panel.add_child(Ui.wrapped_muted("Entrée ou clic ailleurs pour valider le slot. Les voxels utilisant cette forme sont synchronisés."))
+	_face_panel.add_child(Ui.wrapped_muted("Entrée/clic ailleurs pour valider le slot (voxels synchronisés)."))
 	_face_info_label = Ui.muted("")
 	_face_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_face_panel.add_child(_face_info_label)
+	_face_panel.add_child(Ui.divider())
+	_face_panel.add_child(Ui.section("UV DU SLOT"))
+	_face_panel.add_child(Ui.wrapped_muted("Glissez les points 0–1 ou réglez U/V. Numéros = points 3D ; le mesher ajoute la tuile du slot."))
+	var uv_holder := CenterContainer.new()
+	_face_panel.add_child(uv_holder)
+	_uv_editor = UvEditor.new()
+	_uv_editor.custom_minimum_size = Vector2(180, 180)
+	_uv_editor.uv_changed.connect(_on_uv_editor_changed)
+	_uv_editor.point_selected.connect(_on_uv_point_selected)
+	uv_holder.add_child(_uv_editor)
+	var uv_scroll := Ui.scroll()
+	uv_scroll.custom_minimum_size.y = 124
+	_face_panel.add_child(uv_scroll)
+	_uv_rows_box = Ui.vbox(3)
+	_uv_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	uv_scroll.add_child(_uv_rows_box)
 	var deselect_btn := Ui.button("")
 	deselect_btn.custom_minimum_size = Vector2(36, 30)
 	Icons.apply_icon(deselect_btn, "deselect", "Désélectionner (Échap)", 18)
@@ -195,6 +218,7 @@ func _workspace_config() -> Dictionary:
 		"can_undo": Callable(self, "_can_undo"),
 		"can_redo": Callable(self, "_can_redo"),
 		"selected_face_provider": Callable(self, "_workspace_selected_face"),
+		"selected_vertex_provider": Callable(self, "_workspace_selected_vertex"),
 		"select_face_callback": Callable(self, "_on_workspace_face_clicked"),
 		"tool_changed": Callable(self, "_on_workspace_tool_changed"),
 		"open_label": "Ouvrir une forme",
@@ -270,11 +294,16 @@ func _workspace_commit_profile(profile: Array[Vector3], normal: Vector3, signed_
 
 func _on_workspace_refresh() -> void:
 	_selected_face = -1
+	_selected_face_vertex = -1
 	_refresh_all()
 
 
 func _workspace_selected_face() -> int:
 	return _selected_face
+
+
+func _workspace_selected_vertex() -> int:
+	return _selected_face_vertex if _selected_face >= 0 else -1
 
 
 func _on_workspace_tool_changed(tool: String) -> void:
@@ -284,6 +313,7 @@ func _on_workspace_tool_changed(tool: String) -> void:
 		_root_box.queue_sort()
 	if tool != "select" and _selected_face != -1:
 		_selected_face = -1
+		_selected_face_vertex = -1
 		_refresh_inspector()
 
 
@@ -300,6 +330,7 @@ func _select_face(index: int) -> void:
 		if index == _selected_face:
 			return
 		_selected_face = index
+		_selected_face_vertex = -1
 	_refresh_inspector()
 	if _workspace != null:
 		_workspace.rebuild_overlay()
@@ -352,6 +383,9 @@ func _refresh_face_panel() -> void:
 		_face_name_edit.text = ""
 		_face_slot_edit.text = ""
 		_face_info_label.text = ""
+		if _uv_editor != null:
+			_uv_editor.set_uvs(PackedVector2Array(), -1)
+		_rebuild_uv_rows(PackedVector2Array())
 		_updating_inspector = false
 		return
 	var face: Dictionary = _faces[_selected_face]
@@ -366,7 +400,123 @@ func _refresh_face_panel() -> void:
 		for i in range(1, positions.size() - 1):
 			area += (positions[i] - positions[0]).cross(positions[i + 1] - positions[0]).length() * 0.5
 	_face_info_label.text = "%d sommets · aire %.4f\nNormale (%.2f, %.2f, %.2f)" % [positions.size(), area, normal.x, normal.y, normal.z]
+	var uvs: PackedVector2Array = face.get("uvs", PackedVector2Array())
+	if _selected_face_vertex >= uvs.size():
+		_selected_face_vertex = -1
+	if _uv_editor != null:
+		_uv_editor.set_uvs(uvs, _selected_face_vertex)
+	_rebuild_uv_rows(uvs)
 	_updating_inspector = false
+
+
+func _rebuild_uv_rows(uvs: PackedVector2Array) -> void:
+	if _uv_rows_box == null:
+		return
+	Ui.clear(_uv_rows_box)
+	_uv_row_buttons.clear()
+	_uv_u_spins.clear()
+	_uv_v_spins.clear()
+	if uvs.is_empty():
+		_uv_rows_box.add_child(Ui.muted("Aucun sommet."))
+		return
+	_updating_inspector = true
+	for i in uvs.size():
+		var row := Ui.hbox(4)
+		_uv_rows_box.add_child(row)
+		var num_btn := Button.new()
+		num_btn.text = str(i + 1)
+		num_btn.focus_mode = Control.FOCUS_NONE
+		num_btn.custom_minimum_size = Vector2(28, 24)
+		num_btn.add_theme_font_size_override("font_size", 11)
+		num_btn.tooltip_text = "Sélectionner le sommet %d" % (i + 1)
+		num_btn.theme_type_variation = "PrimaryButton" if i == _selected_face_vertex else "Button"
+		num_btn.pressed.connect(_on_uv_row_selected.bind(i))
+		row.add_child(num_btn)
+		var u_lbl := Ui.muted("U")
+		u_lbl.custom_minimum_size.x = 10
+		row.add_child(u_lbl)
+		var u_spin := Ui.spin(0.0, 1.0, 0.01, uvs[i].x, 2)
+		u_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		u_spin.get_line_edit().custom_minimum_size.x = 30
+		row.add_child(u_spin)
+		var v_lbl := Ui.muted("V")
+		v_lbl.custom_minimum_size.x = 10
+		row.add_child(v_lbl)
+		var v_spin := Ui.spin(0.0, 1.0, 0.01, uvs[i].y, 2)
+		v_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v_spin.get_line_edit().custom_minimum_size.x = 30
+		row.add_child(v_spin)
+		_uv_row_buttons.append(num_btn)
+		_uv_u_spins.append(u_spin)
+		_uv_v_spins.append(v_spin)
+		u_spin.value_changed.connect(_on_uv_spin_changed.bind(i, 0))
+		v_spin.value_changed.connect(_on_uv_spin_changed.bind(i, 1))
+	_updating_inspector = false
+
+
+func _update_uv_row_selection() -> void:
+	for i in _uv_row_buttons.size():
+		var btn: Button = _uv_row_buttons[i]
+		btn.theme_type_variation = "PrimaryButton" if i == _selected_face_vertex else "Button"
+	if _uv_editor != null:
+		_uv_editor.set_selected(_selected_face_vertex)
+
+
+func _on_uv_row_selected(index: int) -> void:
+	_selected_face_vertex = index
+	_update_uv_row_selection()
+	if _workspace != null:
+		_workspace.rebuild_overlay()
+
+
+func _on_uv_point_selected(index: int) -> void:
+	_selected_face_vertex = index
+	_update_uv_row_selection()
+	if _workspace != null:
+		_workspace.rebuild_overlay()
+
+
+func _on_uv_editor_changed(index: int, uv: Vector2) -> void:
+	if _updating_inspector:
+		return
+	_apply_face_uv(index, uv)
+	if index >= 0 and index < _uv_u_spins.size():
+		_updating_inspector = true
+		(_uv_u_spins[index] as SpinBox).value = uv.x
+		(_uv_v_spins[index] as SpinBox).value = uv.y
+		_updating_inspector = false
+
+
+func _on_uv_spin_changed(value: float, index: int, axis: int) -> void:
+	if _updating_inspector or _selected_face < 0 or _selected_face >= _faces.size():
+		return
+	var uvs: PackedVector2Array = _faces[_selected_face].get("uvs", PackedVector2Array())
+	if index < 0 or index >= uvs.size():
+		return
+	var uv := uvs[index]
+	if axis == 0:
+		uv.x = clampf(value, 0.0, 1.0)
+	else:
+		uv.y = clampf(value, 0.0, 1.0)
+	_apply_face_uv(index, uv)
+	if _uv_editor != null:
+		_uv_editor.update_point(index, uv)
+
+
+func _apply_face_uv(index: int, uv: Vector2) -> void:
+	if _shape == null or _selected_face < 0 or _selected_face >= _faces.size():
+		return
+	var uvs: PackedVector2Array = _faces[_selected_face].get("uvs", PackedVector2Array())
+	if index < 0 or index >= uvs.size():
+		return
+	uv = Vector2(clampf(uv.x, 0.0, 1.0), clampf(uv.y, 0.0, 1.0))
+	var err: String = _shape.set_face_uv(_selected_face, index, uv)
+	if err != "":
+		_set_message(err, true)
+		return
+	uvs[index] = uv
+	_faces[_selected_face]["uvs"] = uvs
+	_persist_shape_data()
 
 
 func _persist_shape_data() -> void:
@@ -572,6 +722,7 @@ func _collect_faces() -> void:
 			"centroid": _shape.face_centroid(i),
 			"slot": str(polygon.get("slot", "")),
 			"name": str(polygon.get("name", "")),
+			"uvs": polygon.get("uvs", PackedVector2Array()),
 		})
 
 

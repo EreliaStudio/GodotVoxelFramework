@@ -54,6 +54,7 @@ var _redo_callback: Callable
 var _can_undo_callback: Callable
 var _can_redo_callback: Callable
 var _selected_face_provider: Callable
+var _selected_vertex_provider: Callable
 var _select_face_callback: Callable
 var _tool_changed_callback: Callable
 
@@ -113,6 +114,7 @@ func configure(params: Dictionary) -> void:
 	_can_undo_callback = params.get("can_undo", Callable())
 	_can_redo_callback = params.get("can_redo", Callable())
 	_selected_face_provider = params.get("selected_face_provider", Callable())
+	_selected_vertex_provider = params.get("selected_vertex_provider", Callable())
 	_select_face_callback = params.get("select_face_callback", Callable())
 	_tool_changed_callback = params.get("tool_changed", Callable())
 	_open_label = str(params.get("open_label", "Ouvrir"))
@@ -584,6 +586,13 @@ func _selected_face() -> int:
 	if _selected_face_provider.is_null():
 		return -1
 	var value = _selected_face_provider.call()
+	return int(value) if value != null else -1
+
+
+func _selected_vertex() -> int:
+	if _selected_vertex_provider.is_null():
+		return -1
+	var value = _selected_vertex_provider.call()
 	return int(value) if value != null else -1
 
 
@@ -1114,7 +1123,12 @@ func rebuild_overlay() -> void:
 		var select_faces := _faces()
 		var selected_face := _selected_face()
 		if selected_face >= 0 and selected_face < select_faces.size():
-			_add_face_highlight(_overlay_node, select_faces[selected_face], Color(0.22, 0.74, 1.0, 0.34))
+			var selected_face_data: Dictionary = select_faces[selected_face]
+			var selected_positions: PackedVector3Array = selected_face_data.get("positions", PackedVector3Array())
+			var selected_normal: Vector3 = selected_face_data.get("normal", Vector3.UP)
+			_add_face_highlight(_overlay_node, selected_face_data, Color(0.22, 0.74, 1.0, 0.34))
+			_add_polygon_outline(_overlay_node, selected_positions, selected_normal, Color(0.45, 0.86, 1.0, 0.95))
+			_add_face_vertex_numbers(_overlay_node, selected_positions, selected_normal, _selected_vertex())
 		return
 	if _tool == "pencil":
 		var faces := _faces()
@@ -1213,6 +1227,42 @@ func _add_dot(parent: Node3D, point: Vector3, radius: float, color: Color, over_
 	instance.material_override = _overlay_material(color, over_depth)
 	instance.position = point
 	parent.add_child(instance)
+
+
+func _add_face_vertex_numbers(parent: Node3D, positions: PackedVector3Array, normal: Vector3, selected_vertex: int) -> void:
+	if positions.size() < 3:
+		return
+	var centroid := Vector3.ZERO
+	for point in positions:
+		centroid += point
+	centroid /= float(positions.size())
+	var n := normal.normalized()
+	for i in positions.size():
+		var point: Vector3 = positions[i]
+		var selected := i == selected_vertex
+		var color := Color("#FDE68A") if selected else Color("#7DD3FC")
+		_add_dot(parent, point + n * 0.015, 0.045 if selected else 0.032, color, true)
+		var outward := point - centroid
+		outward -= n * outward.dot(n)
+		if outward.length() > 1.0e-4:
+			outward = outward.normalized() * 0.095
+		else:
+			outward = Vector3.ZERO
+		var label := Label3D.new()
+		label.text = str(i + 1)
+		label.position = point + n * 0.05 + outward
+		label.pixel_size = 0.0031
+		label.font_size = 48
+		label.outline_size = 12
+		label.modulate = Color("#FDE68A") if selected else Color("#EAF6FF")
+		label.outline_modulate = Color(0.03, 0.06, 0.11, 0.98)
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.no_depth_test = true
+		label.shaded = false
+		label.double_sided = true
+		label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		label.render_priority = 10
+		parent.add_child(label)
 
 
 func _add_ground_grid(parent: Node3D) -> void:

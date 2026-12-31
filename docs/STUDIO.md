@@ -104,17 +104,23 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   inspector is intentionally minimal: metadata/validation only (+ contextual face inspector
   and ground slot for Forme; articulation slots/texture for Partie); legacy hole/box/prism
   buttons are gone from the UI (methods remain for scripts).
-- **Forme — contextual face inspector**: in Sélection, clicking a face highlights/selects it
-  and opens the **Inspecteur de face** (current face only: name, slot, vertex count/area/
-  normal). Clicking another face updates it without reopening; clicking the already selected
-  face does nothing. **Échap** (or clicking empty space) deselects the face and shows
-  **Infos de la forme** with a clickable face list, ground slot picker and validation.
-  Renaming a face stores optional `name` metadata on the polygon; editing the slot renames
-  the shape slot (splitting/merging as needed) and syncs the slot maps of every voxel using
-  that shape (existing tile/flipbook config preserved/copied).
+- **Forme — contextual face inspector + UV editor**: in Sélection, clicking a face
+  highlights/selects it (translucent fill, bright outline and **numbered 3D markers/labels**
+  at each polygon vertex) and opens the **Inspecteur de face** (current face only: name, slot,
+  vertex count/area/normal, and **UV DU SLOT**). Clicking another face updates it without
+  reopening; clicking the already selected face does nothing. **Échap** (or clicking empty
+  space) deselects the face and shows **Infos de la forme** with a clickable face list,
+  ground slot picker and validation. Renaming a face stores optional `name` metadata on the
+  polygon; editing the slot renames the shape slot (splitting/merging as needed) and syncs the
+  slot maps of every voxel using that shape (existing tile/flipbook config preserved/copied).
+  The **UV DU SLOT** section embeds a 2D 0–1 UV square (`VoxelUvEditor`): the face polygon is
+  drawn in UV space with numbered corners, points can be dragged inside [0,1], and a
+  scrollable per-vertex row list allows selecting a numbered vertex (highlighted yellow in
+  the 3D face overlay) and editing U/V SpinBoxes (0..1, step 0.01). UV edits persist to the
+  shape JSON `uvs`; the mesher adds each slot's tile/span offset when baking chunk vertices.
 - **Forme**: shared workspace constrained to the unit cube, contextual face inspector +
-  general shape info (clickable face list), slot picker for y=0 profiles, clear via the
-  document bar, Undo/Redo.
+  numbered 3D face points + 2D UV editor, general shape info (clickable face list), slot
+  picker for y=0 profiles, clear via the document bar, Undo/Redo.
 - **Collision**: geometry-only shared workspace constrained to the unit cube, clear via the
   document bar, Undo/Redo, explicit **Importer rendu → collision** copy menu with confirmation
   (no link).

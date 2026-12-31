@@ -488,6 +488,16 @@ func _run() -> void:
 		_check(shape_page._general_panel.visible and not shape_page._face_panel.visible and shape_page._face_list_box.get_child_count() == shape_page._faces.size(), "general shape info lists every face")
 		shape_page._select_face(shape_top)
 		await process_frame
+		shape_page._on_uv_spin_changed(0.25, 0, 0)
+		var uv_poly: Dictionary = shape_page._shape.get_polygon(shape_top)
+		var uv_pack_defs: Array = _pack.shape_defs[new_shape_id]["data"]["polygons"]
+		_check(is_equal_approx((uv_poly["uvs"] as PackedVector2Array)[0].x, 0.25) and is_equal_approx(float((uv_pack_defs[shape_top] as Dictionary)["uvs"][0][0]), 0.25), "UV spin edits the face UV and persists it in shape JSON")
+		shape_page._on_uv_editor_changed(1, Vector2(0.8, 0.2))
+		var uv_poly2: Dictionary = shape_page._shape.get_polygon(shape_top)
+		_check((uv_poly2["uvs"] as PackedVector2Array)[1].is_equal_approx(Vector2(0.8, 0.2)) and is_equal_approx((shape_page._uv_v_spins[1] as SpinBox).value, 0.2), "2D UV editor drag updates the face UV and vertex spin fields")
+		shape_page._on_uv_row_selected(2)
+		_check(shape_page._selected_face_vertex == 2 and shape_page._workspace_selected_vertex() == 2 and (shape_page._uv_row_buttons[2] as Button).theme_type_variation == "PrimaryButton", "selecting a numbered UV vertex highlights it for the 3D face overlay")
+		_check(shape_page._shape.set_face_uv(shape_top, 0, Vector2(1.5, 0.0)) != "" and shape_page._shape.validate().is_empty(), "UV values outside [0,1] are rejected")
 		var escape_handled: bool = shape_ws.handle_escape()
 		await process_frame
 		_check(escape_handled and shape_page._selected_face == -1 and shape_page._general_panel.visible and not shape_page._face_panel.visible, "Escape deselects the face and restores general shape info")
