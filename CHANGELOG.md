@@ -2,6 +2,33 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.28.0] — 2026-12-31
+
+Ergonomic cleanup: viewport-first modeling, document bar with open menus, minimal inspectors,
+Undo/Redo and shortcuts.
+
+### Changed
+
+- **Viewport-first modeling pages**: removed the left list/inspector panel from Forme,
+  Collision and Partie. `VoxelSketchWorkspace` now renders a compact **document bar** above
+  the 3D preview: **« Ouvrir une forme / collision / partie »** menu (radio-checked current
+  item), direct actions (Nouvelle, Dupliquer, Suppr., Vider, Éditeur Voxel/Modèle; Collision
+  also gets an **Importer rendu** menu) and leaves the viewport much wider.
+- **Minimal inspectors**: right panel keeps only metadata/validation (+ compact ground slot
+  picker for Forme; articulation slots and texture generation/export/reload for Partie).
+  Legacy Percer X/Y/Z, Cube de base, BOÎTE / PRISME CONVEXE / BASE and quick part primitive
+  buttons are removed from the UI (methods stay for scripts/tests; hidden defaults preserved).
+- **`VoxelSketchWorkspace` ergonomics**: **Annuler / Rétablir** toolbar buttons + callbacks
+  (`undo`, `redo`, `can_undo`, `can_redo`), keyboard shortcuts (**Espace** = Sélection,
+  **L** = Crayon, **P** = Pousser/Tirer, **Échap** = annuler, **Entrée** = valider,
+  **Ctrl+Z** = annuler, **Ctrl+Shift+Z / Ctrl+Y** = rétablir), tool tooltips updated.
+  Forme/Collision gained a redo stack; Partie gained forms-snapshot undo/redo.
+- Refreshed `creator-shape.png`, `creator-collision.png`, `creator-part.png`,
+  `creator-voxel.png`, `screens-overview.png`; docs updated (README, ARCHITECTURE, STUDIO,
+  VOXELS_AND_MODELS, VISUAL_CONTENT, MINI_MINECRAFT, MINI_MINECRAFT_SCREENS, addon README).
+- Tests: `tests/tests.gd` +1 check (260 contract assertions; full suite **964 assertions**)
+  covering shared workspace Undo/Redo form snapshots.
+
 ## [0.27.0] — 2026-12-31
 
 Shared SketchUp-style modeling workspace for voxel shapes, collision shapes and model parts.

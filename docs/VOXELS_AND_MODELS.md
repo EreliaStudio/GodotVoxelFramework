@@ -63,8 +63,8 @@ characters is planned for the character/entity chantier.
 A **render shape** (`shapes/<id>.json`, Studio **Forme**) is a set of convex polygons in the
 unit cube `[0,1]³`; each polygon has `positions`, `uvs` (normalized `[0,1]` inside the slot's
 image rectangle) and a `slot` name. The shared SketchUp-style workspace (**Crayon** +
-**Pousser/Tirer**) draws free profiles on any visible face or on the y=0 ground plane and
-extrudes/carves them inside the unit cube (concave profiles are triangulated into convex
+**Pousser/Tirer**, Undo/Redo, snap, shortcuts) draws free profiles on any visible face or on
+the y=0 ground plane and extrudes/carves them inside the unit cube (concave profiles are triangulated into convex
 polygons; new faces inherit the face slot or the chosen ground slot). It holds **all** visual geometry, including non-solid
 geometry such as crossed quads, grass or vines (no `render_parts`). Shapes stay inside the unit
 cell and are compiled into 8 oriented variants (4 horizontal turns × vertical flip; orientation
@@ -324,7 +324,7 @@ golem.play("walk")
 | New render geometry | **Forme** → new shape | `shapes/<id>.json` | `MeshSpec` oriented polygons, slots/UVs |
 | New collision geometry | **Collision** → new / import copy | `collision_shapes/<id>.json` | `VoxelCollisionShape` → greedy chunk collision |
 | New block | **Voxel** → render/collision/material + slot tiles/flipbook + tags/light | `voxels/<id>.json` | `VoxelRegistry`, `VoxelWorld` cell ids, `VoxelLightManager` |
-| New arm / limb / weapon / piece | **Partie** → CSG forms, slots, texture | `parts/<id>.json`, `textures/parts/<id>.png` | `VoxelModelPart` |
+| New arm / limb / weapon / piece | **Partie** → Crayon/Pousser-Tirer or CSG forms, slots, texture | `parts/<id>.json`, `textures/parts/<id>.png` | `VoxelModelPart` |
 | New creature/machine model | **Modèle** → nodes via parts + slots | `models/<id>.json` | `VoxelModel` → `VoxelModelInstance` |
 | New animation | **Animation** → tracks/keys | `animations/<id>.json` | `VoxelAnimation` → `play()` |
 | New generic visual entity | **Entités** (visual kit) | `entities/<id>.json` | `VoxelVisualEntity` |

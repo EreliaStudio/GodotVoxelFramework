@@ -584,6 +584,13 @@ func _run() -> void:
 		sketch_ws.cancel_active_operation()
 		await process_frame
 		_check(not sketch_ws.is_push_active() and (part_page._forms() as Array).size() == before_cancel and not sketch_ws.is_push_preview_shown(), "cancelling push/pull restores the model without adding a form")
+	var count_for_undo: int = (part_page._forms() as Array).size()
+	sketch_ws._do_undo()
+	await process_frame
+	var undo_ok := (part_page._forms() as Array).size() == count_for_undo - 1
+	sketch_ws._do_redo()
+	await process_frame
+	_check(undo_ok and (part_page._forms() as Array).size() == count_for_undo, "shared workspace Undo/Redo restores part forms snapshots")
 	part_page._on_delete()
 	_check(_pack.part_defs.size() == part_count, "part page deletes part")
 

@@ -23,6 +23,7 @@ var _shape: VoxelShape
 var _faces: Array = []
 var _selected_face := -1
 var _undo_stack: Array = []
+var _redo_stack: Array = []
 var _preview_initialized := false
 var _updating := false
 
@@ -62,37 +63,6 @@ func _build() -> void:
 	var root := Ui.hbox(12)
 	margin.add_child(root)
 
-	# ---- Left column: shape list ----
-	var left := Ui.panel()
-	left.custom_minimum_size.x = 248
-	root.add_child(left)
-	var left_box := Ui.vbox(8)
-	left.add_child(left_box)
-	left_box.add_child(Ui.section("FORMES"))
-	left_box.add_child(Ui.muted("Formes convexes CSG placées dans une cellule voxel 1×1×1."))
-	var list_scroll := Ui.scroll()
-	list_scroll.custom_minimum_size.y = 360
-	left_box.add_child(list_scroll)
-	_list_box = Ui.vbox(4)
-	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list_scroll.add_child(_list_box)
-	var actions := Ui.hbox(6)
-	left_box.add_child(actions)
-	var new_btn := Ui.button("Nouvelle", true)
-	new_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	new_btn.pressed.connect(_on_new)
-	actions.add_child(new_btn)
-	var dup_btn := Ui.button("Dupliquer")
-	dup_btn.pressed.connect(_on_duplicate)
-	actions.add_child(dup_btn)
-	var del_btn := Ui.button("Suppr.", false, true)
-	del_btn.pressed.connect(_on_delete)
-	actions.add_child(del_btn)
-	left_box.add_child(Ui.divider())
-	var tip := Ui.muted("Astuce : outil Crayon pour dessiner un profil sur une face ou au sol (y=0), puis Pousser/Tirer pour extruder ou creuser dans le cube unité.")
-	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left_box.add_child(tip)
-
 	# ---- Center column: shared SketchUp-style modeling workspace ----
 	var center_panel := Ui.panel("InspectorPanel")
 	center_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -131,43 +101,41 @@ func _build() -> void:
 	_validation_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	props.add_child(_validation_label)
 	props.add_child(Ui.divider())
-	props.add_child(Ui.section("PROFILS DESSINÉS"))
-	props.add_child(Ui.wrapped_muted("Les profils dessinés sur une face reprennent son slot ; ceux dessinés au sol (y=0) utilisent le slot choisi ci-dessous."))
+	props.add_child(Ui.section("PROFIL AU SOL"))
 	var slot_row := Ui.hbox(6)
 	props.add_child(slot_row)
-	var slot_lbl := Ui.muted("Slot au sol")
-	slot_lbl.custom_minimum_size.x = 86
+	var slot_lbl := Ui.muted("Slot")
+	slot_lbl.custom_minimum_size.x = 40
 	slot_row.add_child(slot_lbl)
 	_ground_slot_select = Ui.option([], "top")
 	_ground_slot_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slot_row.add_child(_ground_slot_select)
-	props.add_child(Ui.divider())
-	props.add_child(Ui.section("PERÇAGES & BASE"))
-	var hole_row := Ui.hbox(6)
-	props.add_child(hole_row)
-	for axis in ["X", "Y", "Z"]:
-		var hole_btn := Ui.button("Percer " + axis)
-		hole_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		hole_btn.pressed.connect(func(): _apply_hole(axis))
-		hole_row.add_child(hole_btn)
-	var reset_btn := Ui.button("Cube de base")
-	reset_btn.pressed.connect(_on_reset_cube)
-	props.add_child(reset_btn)
-	var clear_btn := Ui.button("Vider la forme")
-	clear_btn.pressed.connect(_on_clear_shape)
-	props.add_child(clear_btn)
-	_open_button = Ui.button("Ouvrir dans l'éditeur Voxel")
-	_open_button.pressed.connect(func():
-		if creator != null and creator.has_method("open_page"):
-			creator.open_page("voxel")
-	)
-	props.add_child(_open_button)
-	var undo_btn := Ui.button("Annuler la dernière opération")
-	undo_btn.pressed.connect(_on_undo)
-	props.add_child(undo_btn)
 	_message_label = Ui.muted("")
 	_message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	props.add_child(_message_label)
+
+
+func _header_items() -> Array:
+	var items: Array = []
+	var ids: Array = pack.shape_defs.keys()
+	ids.sort()
+	for id in ids:
+		items.append({"id": str(id), "label": str(pack.shape_defs[id].get("name", id))})
+	return items
+
+
+func _header_current_id() -> String:
+	return _selected_id
+
+
+func _header_open_item(id: String) -> void:
+	if pack.shape_defs.has(id):
+		_select(id, true)
+
+
+func _on_open_voxel() -> void:
+	if creator != null and creator.has_method("open_page"):
+		creator.open_page("voxel")
 
 
 func _workspace_config() -> Dictionary:
@@ -177,6 +145,21 @@ func _workspace_config() -> Dictionary:
 		"build_candidate": Callable(self, "_workspace_build_candidate"),
 		"commit_profile": Callable(self, "_workspace_commit_profile"),
 		"refresh": Callable(self, "_on_workspace_refresh"),
+		"undo": Callable(self, "_on_undo"),
+		"redo": Callable(self, "_on_redo"),
+		"can_undo": Callable(self, "_can_undo"),
+		"can_redo": Callable(self, "_can_redo"),
+		"open_label": "Ouvrir une forme  ▾",
+		"items_provider": Callable(self, "_header_items"),
+		"current_provider": Callable(self, "_header_current_id"),
+		"open_callback": Callable(self, "_header_open_item"),
+		"actions": [
+			{"label": "Nouvelle", "primary": true, "callback": Callable(self, "_on_new"), "tooltip": "Créer une forme"},
+			{"label": "Dupliquer", "callback": Callable(self, "_on_duplicate")},
+			{"label": "Suppr.", "danger": true, "callback": Callable(self, "_on_delete")},
+			{"label": "Vider", "callback": Callable(self, "_on_clear_shape"), "tooltip": "Effacer les faces pour repartir du sol y=0"},
+			{"label": "Éditeur Voxel", "callback": Callable(self, "_on_open_voxel"), "tooltip": "Ouvrir dans l'éditeur Voxel"},
+		],
 		"use_bounds": true,
 		"bounds_min": Vector3.ZERO,
 		"bounds_max": Vector3.ONE,
@@ -249,7 +232,6 @@ func _refresh_all() -> void:
 		_name_edit.text = str(pack.shape_defs[_selected_id].get("name", _selected_id))
 	else:
 		_name_edit.text = ""
-	_open_button.disabled = not has_shape
 	_updating = false
 	_refresh_ground_slot_options()
 	_update_info()
@@ -304,6 +286,7 @@ func _select(id: String, reset_camera: bool) -> void:
 	_shape = pack.shape_resource(id)
 	_selected_face = -1
 	_undo_stack.clear()
+	_redo_stack.clear()
 	_message_label.text = ""
 	_preview_initialized = false
 	if _workspace != null:
@@ -402,6 +385,15 @@ func _push_undo() -> void:
 	_undo_stack.append(VoxelContentPack.shape_to_dict(_shape).duplicate(true))
 	if _undo_stack.size() > 32:
 		_undo_stack.pop_front()
+	_redo_stack.clear()
+
+
+func _can_undo() -> bool:
+	return not _undo_stack.is_empty()
+
+
+func _can_redo() -> bool:
+	return not _redo_stack.is_empty()
 
 
 ## Legacy/API face extrusion (kept for scripts/tests); UI uses Crayon + Pousser/Tirer.
@@ -479,12 +471,23 @@ func _on_clear_shape() -> void:
 func _on_undo() -> void:
 	if _shape == null or _undo_stack.is_empty():
 		return
-	if _workspace != null:
-		_workspace.reset()
+	_redo_stack.append(VoxelContentPack.shape_to_dict(_shape).duplicate(true))
 	var data: Dictionary = _undo_stack.pop_back()
 	_shape.set_shape_data(data)
 	_selected_face = -1
 	_message_label.text = "Opération annulée."
+	_message_label.add_theme_color_override("font_color", Color("#A9BCD8"))
+	_commit_shape()
+
+
+func _on_redo() -> void:
+	if _shape == null or _redo_stack.is_empty():
+		return
+	_undo_stack.append(VoxelContentPack.shape_to_dict(_shape).duplicate(true))
+	var data: Dictionary = _redo_stack.pop_back()
+	_shape.set_shape_data(data)
+	_selected_face = -1
+	_message_label.text = "Opération rétablie."
 	_message_label.add_theme_color_override("font_color", Color("#A9BCD8"))
 	_commit_shape()
 
@@ -541,6 +544,7 @@ func _on_delete() -> void:
 	_shape = null
 	_selected_face = -1
 	_undo_stack.clear()
+	_redo_stack.clear()
 	_refresh_list()
 	if not pack.shape_defs.is_empty():
 		var ids: Array = pack.shape_defs.keys()

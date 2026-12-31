@@ -20,6 +20,15 @@ const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
 const GRID_SNAP := 0.05
 
 var preview: VoxelPreviewStage
+var _stage: Control
+var _header_bar: PanelContainer
+var _header_row: HBoxContainer
+var _open_label := "Ouvrir"
+var _items_provider: Callable
+var _current_provider: Callable
+var _open_callback: Callable
+var _header_actions: Array = []
+var _header_menus: Array = []
 var _toolbar_panel: PanelContainer
 var _status_panel: PanelContainer
 var _hint_top_label: Label
@@ -30,6 +39,8 @@ var _push_depth_label: Label
 var _push_depth_spin: SpinBox
 var _push_commit_button: Button
 var _push_cancel_button: Button
+var _undo_button: Button
+var _redo_button: Button
 var _overlay_node: Node3D
 
 var _get_faces: Callable
@@ -37,6 +48,10 @@ var _get_ground_slot: Callable
 var _build_candidate: Callable
 var _commit_profile: Callable
 var _refresh_callback: Callable
+var _undo_callback: Callable
+var _redo_callback: Callable
+var _can_undo_callback: Callable
+var _can_redo_callback: Callable
 
 var _use_bounds := true
 var _bounds_min := Vector3.ZERO
@@ -89,6 +104,16 @@ func configure(params: Dictionary) -> void:
 	_build_candidate = params.get("build_candidate", Callable())
 	_commit_profile = params.get("commit_profile", Callable())
 	_refresh_callback = params.get("refresh", Callable())
+	_undo_callback = params.get("undo", Callable())
+	_redo_callback = params.get("redo", Callable())
+	_can_undo_callback = params.get("can_undo", Callable())
+	_can_redo_callback = params.get("can_redo", Callable())
+	_open_label = str(params.get("open_label", "Ouvrir"))
+	_items_provider = params.get("items_provider", Callable())
+	_current_provider = params.get("current_provider", Callable())
+	_open_callback = params.get("open_callback", Callable())
+	_header_actions = params.get("actions", [])
+	_header_menus = params.get("menus", [])
 	_use_bounds = bool(params.get("use_bounds", true))
 	_bounds_min = params.get("bounds_min", Vector3.ZERO)
 	_bounds_max = params.get("bounds_max", Vector3.ONE)
@@ -103,6 +128,7 @@ func configure(params: Dictionary) -> void:
 	if _push_depth_spin != null:
 		_push_depth_spin.min_value = -_max_depth
 		_push_depth_spin.max_value = _max_depth
+	_rebuild_header()
 	refresh_ui()
 	rebuild_overlay()
 
@@ -114,9 +140,33 @@ func _ensure_built() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var root_vbox := VBoxContainer.new()
+	root_vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root_vbox.add_theme_constant_override("separation", 0)
+	root_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root_vbox)
+	_header_bar = PanelContainer.new()
+	var header_style := StyleBoxFlat.new()
+	header_style.bg_color = Color("#0A1424")
+	header_style.border_color = Color("#223652")
+	header_style.border_width_bottom = 1
+	header_style.content_margin_left = 10.0
+	header_style.content_margin_right = 10.0
+	header_style.content_margin_top = 5.0
+	header_style.content_margin_bottom = 5.0
+	_header_bar.add_theme_stylebox_override("panel", header_style)
+	root_vbox.add_child(_header_bar)
+	_header_row = Ui.hbox(6)
+	_header_bar.add_child(_header_row)
+	_stage = Control.new()
+	_stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_stage.clip_contents = true
+	_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root_vbox.add_child(_stage)
 	preview = VoxelPreviewStage.new()
 	preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(preview)
+	_stage.add_child(preview)
 	preview.clicked.connect(_on_preview_clicked)
 	preview.pointer_moved.connect(_on_preview_pointer_moved)
 	preview.camera_changed.connect(func(): pass)
@@ -124,24 +174,24 @@ func _ensure_built() -> void:
 	_hint_top_label = Ui.label("APERÇU 3D", "SectionLabel")
 	_hint_top_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hint_top_label.position = Vector2(14, 10)
-	add_child(_hint_top_label)
+	_stage.add_child(_hint_top_label)
 	var hint := Ui.muted("Clic droit glisser : orbiter  ·  Molette : zoom")
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hint.position = Vector2(14, 34)
-	add_child(hint)
+	_stage.add_child(hint)
 
 	var tool_holder := CenterContainer.new()
 	tool_holder.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	tool_holder.offset_top = 54
 	tool_holder.offset_bottom = 112
 	tool_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(tool_holder)
+	_stage.add_child(tool_holder)
 	_toolbar_panel = PanelContainer.new()
 	_toolbar_panel.add_theme_stylebox_override("panel", _overlay_panel_style())
 	tool_holder.add_child(_toolbar_panel)
 	var tool_row := Ui.hbox(6)
 	_toolbar_panel.add_child(tool_row)
-	for entry in [["select", "Sélection", "Orbiter / sélectionner (aucun tracé)"], ["pencil", "Crayon", "Dessiner un profil sur une face ou au sol (y=0)"], ["pushpull", "Pousser/Tirer", "Extruder ou creuser une face ou un profil"]]:
+	for entry in [["select", "Sélection", "Orbiter / sélectionner (Espace)"], ["pencil", "Crayon", "Dessiner un profil sur une face ou au sol y=0 (L)"], ["pushpull", "Pousser/Tirer", "Extruder ou creuser une face ou un profil (P)"]]:
 		var tool_btn := Button.new()
 		tool_btn.text = entry[1]
 		tool_btn.tooltip_text = entry[2]
@@ -150,6 +200,20 @@ func _ensure_built() -> void:
 		tool_btn.pressed.connect(func(): set_tool(entry[0]))
 		tool_row.add_child(tool_btn)
 		_tool_buttons[entry[0]] = tool_btn
+	_undo_button = Button.new()
+	_undo_button.text = "↶"
+	_undo_button.tooltip_text = "Annuler (Ctrl+Z)"
+	_undo_button.focus_mode = Control.FOCUS_NONE
+	_undo_button.custom_minimum_size = Vector2(30, 34)
+	_undo_button.pressed.connect(_do_undo)
+	tool_row.add_child(_undo_button)
+	_redo_button = Button.new()
+	_redo_button.text = "↷"
+	_redo_button.tooltip_text = "Rétablir (Ctrl+Shift+Z)"
+	_redo_button.focus_mode = Control.FOCUS_NONE
+	_redo_button.custom_minimum_size = Vector2(30, 34)
+	_redo_button.pressed.connect(_do_redo)
+	tool_row.add_child(_redo_button)
 	_snap_toggle = CheckBox.new()
 	_snap_toggle.text = "Aimant 0.05"
 	_snap_toggle.button_pressed = true
@@ -165,7 +229,7 @@ func _ensure_built() -> void:
 	_status_panel.offset_right = -8
 	_status_panel.offset_top = -66
 	_status_panel.offset_bottom = -8
-	add_child(_status_panel)
+	_stage.add_child(_status_panel)
 	var status_row := Ui.hbox(8)
 	_status_panel.add_child(status_row)
 	_status_label = Ui.muted("")
@@ -197,6 +261,92 @@ func _ensure_built() -> void:
 	status_row.add_child(_push_cancel_button)
 
 
+func _rebuild_header() -> void:
+	if _header_bar == null or _header_row == null:
+		return
+	for child in _header_row.get_children():
+		_header_row.remove_child(child)
+		child.queue_free()
+	var has_header := not _items_provider.is_null() or not _header_actions.is_empty() or not _header_menus.is_empty()
+	_header_bar.visible = has_header
+	if not has_header:
+		return
+	if not _items_provider.is_null():
+		var open_btn := MenuButton.new()
+		open_btn.text = _open_label
+		open_btn.tooltip_text = "Choisir un élément à éditer"
+		open_btn.focus_mode = Control.FOCUS_NONE
+		open_btn.custom_minimum_size.y = 30
+		open_btn.add_theme_font_size_override("font_size", 13)
+		var popup := open_btn.get_popup()
+		popup.about_to_popup.connect(func(): _populate_header_menu(popup, _items_provider, _current_provider))
+		popup.index_pressed.connect(func(index):
+			var item_id := str(popup.get_item_metadata(index))
+			if not _open_callback.is_null():
+				_open_callback.call(item_id)
+		)
+		_header_row.add_child(open_btn)
+	for entry_variant in _header_actions:
+		if not (entry_variant is Dictionary):
+			continue
+		var entry: Dictionary = entry_variant
+		var btn := Ui.button(str(entry.get("label", "")), bool(entry.get("primary", false)), bool(entry.get("danger", false)), bool(entry.get("ghost", false)))
+		btn.tooltip_text = str(entry.get("tooltip", ""))
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.custom_minimum_size.y = 30
+		btn.add_theme_font_size_override("font_size", 13)
+		var callback: Callable = entry.get("callback", Callable())
+		if callback.is_valid():
+			btn.pressed.connect(func(): callback.call())
+		_header_row.add_child(btn)
+	for menu_variant in _header_menus:
+		if not (menu_variant is Dictionary):
+			continue
+		var menu_entry: Dictionary = menu_variant
+		var menu_btn := MenuButton.new()
+		menu_btn.text = str(menu_entry.get("label", "Menu"))
+		menu_btn.tooltip_text = str(menu_entry.get("tooltip", ""))
+		menu_btn.focus_mode = Control.FOCUS_NONE
+		menu_btn.custom_minimum_size.y = 30
+		menu_btn.add_theme_font_size_override("font_size", 13)
+		var menu_popup := menu_btn.get_popup()
+		var items_cb: Callable = menu_entry.get("items_provider", Callable())
+		var current_cb: Callable = menu_entry.get("current_provider", Callable())
+		var menu_callback: Callable = menu_entry.get("callback", Callable())
+		menu_popup.about_to_popup.connect(func(): _populate_header_menu(menu_popup, items_cb, current_cb))
+		menu_popup.index_pressed.connect(func(index):
+			var item_id := str(menu_popup.get_item_metadata(index))
+			if menu_callback.is_valid():
+				menu_callback.call(item_id)
+		)
+		_header_row.add_child(menu_btn)
+
+
+func _populate_header_menu(popup: PopupMenu, items_cb: Callable, current_cb: Callable) -> void:
+	popup.clear()
+	if items_cb.is_null():
+		return
+	var items = items_cb.call()
+	if not (items is Array):
+		return
+	var current := ""
+	if not current_cb.is_null():
+		var cur = current_cb.call()
+		if cur != null:
+			current = str(cur)
+	for entry_variant in (items as Array):
+		if not (entry_variant is Dictionary):
+			continue
+		var entry: Dictionary = entry_variant
+		var item_id := str(entry.get("id", ""))
+		var label := str(entry.get("label", item_id))
+		var idx := popup.item_count
+		popup.add_radio_check_item(label, idx)
+		popup.set_item_metadata(idx, item_id)
+		if item_id == current:
+			popup.set_item_checked(idx, true)
+
+
 func _overlay_panel_style() -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.035, 0.07, 0.13, 0.92)
@@ -208,6 +358,79 @@ func _overlay_panel_style() -> StyleBoxFlat:
 	sb.content_margin_top = 5.0
 	sb.content_margin_bottom = 5.0
 	return sb
+
+
+func _can_undo() -> bool:
+	if _can_undo_callback.is_null():
+		return false
+	return bool(_can_undo_callback.call())
+
+
+func _can_redo() -> bool:
+	if _can_redo_callback.is_null():
+		return false
+	return bool(_can_redo_callback.call())
+
+
+func _do_undo() -> void:
+	if _undo_callback.is_null() or not _can_undo():
+		return
+	if _push_active or _pencil_drawing:
+		cancel_active_operation()
+	_undo_callback.call()
+	rebuild_overlay()
+	refresh_ui()
+
+
+func _do_redo() -> void:
+	if _redo_callback.is_null() or not _can_redo():
+		return
+	if _push_active or _pencil_drawing:
+		cancel_active_operation()
+	_redo_callback.call()
+	rebuild_overlay()
+	refresh_ui()
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not is_visible_in_tree():
+		return
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo:
+		return
+	var ctrl := key.ctrl_pressed or key.meta_pressed
+	if ctrl and key.keycode == KEY_Z:
+		if key.shift_pressed:
+			_do_redo()
+		else:
+			_do_undo()
+		get_viewport().set_input_as_handled()
+		return
+	if ctrl and key.keycode == KEY_Y:
+		_do_redo()
+		get_viewport().set_input_as_handled()
+		return
+	if ctrl or key.alt_pressed:
+		return
+	if key.keycode == KEY_ESCAPE:
+		if _push_active or _pencil_drawing or not _pencil_points.is_empty() or _tool != "select":
+			cancel_active_operation()
+			get_viewport().set_input_as_handled()
+	elif key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER:
+		if _push_active:
+			_commit_push()
+			get_viewport().set_input_as_handled()
+		elif _pencil_drawing and _pencil_points.size() >= 3:
+			_finish_pencil_profile()
+			get_viewport().set_input_as_handled()
+	elif _push_active or _pencil_drawing:
+		return
+	elif key.keycode == KEY_SPACE:
+		_set_tool("select")
+	elif key.keycode == KEY_L:
+		_set_tool("pencil")
+	elif key.keycode == KEY_P:
+		_set_tool("pushpull")
 
 
 func get_depth_value() -> float:
@@ -283,6 +506,10 @@ func refresh_ui() -> void:
 		btn.theme_type_variation = "PrimaryButton" if key == _tool else "Button"
 	if _snap_toggle != null:
 		_snap_toggle.disabled = _get_faces.is_null() and _build_candidate.is_null()
+	if _undo_button != null:
+		_undo_button.disabled = not _can_undo()
+	if _redo_button != null:
+		_redo_button.disabled = not _can_redo()
 	var push_ui := _push_active
 	_push_depth_label.visible = push_ui
 	_push_depth_spin.visible = push_ui

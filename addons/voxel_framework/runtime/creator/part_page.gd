@@ -42,6 +42,8 @@ var _selected_slot := -1
 var _updating := false
 var _preview_initialized := false
 var _geometry_dirty := false
+var _undo_stack: Array = []
+var _redo_stack: Array = []
 
 # Shared SketchUp-style modeling workspace (Crayon + Pousser/Tirer).
 var _workspace: VoxelSketchWorkspace
@@ -85,43 +87,6 @@ func _build() -> void:
 	add_child(margin)
 	var root := Ui.hbox(12)
 	margin.add_child(root)
-
-	# ---- Left: parts list ----
-	var left := Ui.panel()
-	left.custom_minimum_size.x = 248
-	root.add_child(left)
-	var left_box := Ui.vbox(8)
-	left.add_child(left_box)
-	left_box.add_child(Ui.section("PARTIES DE MODÈLE"))
-	left_box.add_child(Ui.wrapped_muted("Profils dessinés et formes CSG bakeés en mesh, avec slots d'articulation et texture UV générée."))
-	var list_scroll := Ui.scroll()
-	list_scroll.custom_minimum_size.y = 340
-	left_box.add_child(list_scroll)
-	_list_box = Ui.vbox(4)
-	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list_scroll.add_child(_list_box)
-	var actions := Ui.hbox(6)
-	left_box.add_child(actions)
-	var new_btn := Ui.button("Nouvelle", true)
-	new_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	new_btn.pressed.connect(_on_new)
-	actions.add_child(new_btn)
-	var dup_btn := Ui.button("Dupliquer")
-	dup_btn.pressed.connect(_on_duplicate)
-	actions.add_child(dup_btn)
-	_delete_button = Ui.button("Suppr.", false, true)
-	_delete_button.pressed.connect(_on_delete)
-	actions.add_child(_delete_button)
-	left_box.add_child(Ui.divider())
-	_open_model_button = Ui.button("Ouvrir dans l'éditeur Modèle")
-	_open_model_button.pressed.connect(func():
-		if creator != null and creator.has_method("open_page"):
-			creator.open_page("model")
-	)
-	left_box.add_child(_open_model_button)
-	var tip := Ui.muted("Astuce : outil Crayon pour dessiner un profil sur une face ou au sol (y=0), puis Pousser/Tirer pour extruder ou creuser. Les slots servent de pivots pour assembler et animer le modèle.")
-	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left_box.add_child(tip)
 
 	# ---- Center: preview ----
 	var center_panel := Ui.panel("InspectorPanel")
@@ -168,32 +133,17 @@ func _build() -> void:
 	props.add_child(Ui.divider())
 
 
-	# Forms (drawn profiles + quick CSG primitives)
-	props.add_child(Ui.section("FORMES DE LA PARTIE"))
+	# Modeling is done in the shared viewport workspace; hidden containers keep the legacy form API/tests working.
+	var hidden_forms := Control.new()
+	hidden_forms.name = "LegacyFormControls"
+	hidden_forms.visible = false
+	add_child(hidden_forms)
 	_forms_list = Ui.vbox(3)
-	props.add_child(_forms_list)
-	var form_actions := Ui.hbox(6)
-	props.add_child(form_actions)
-	var add_box := Ui.button("+ Boîte", true)
-	add_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_box.pressed.connect(func(): add_form("box", "add"))
-	form_actions.add_child(add_box)
-	var add_prism := Ui.button("+ Prisme")
-	add_prism.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_prism.pressed.connect(func(): add_form("prism", "add"))
-	form_actions.add_child(add_prism)
-	var add_cut := Ui.button("+ Soustraction", false, true)
-	add_cut.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_cut.pressed.connect(func(): add_form("box", "subtract"))
-	form_actions.add_child(add_cut)
-	var del_form := Ui.button("Supprimer la forme")
-	del_form.pressed.connect(_on_delete_form)
-	props.add_child(del_form)
-	_form_summary = Ui.muted("Sélectionnez une forme pour la modifier.")
-	props.add_child(_form_summary)
 	_form_props = Ui.vbox(6)
-	props.add_child(_form_props)
-	props.add_child(Ui.divider())
+	_form_summary = Ui.muted("")
+	hidden_forms.add_child(_forms_list)
+	hidden_forms.add_child(_form_props)
+	hidden_forms.add_child(_form_summary)
 
 	# Slots
 	props.add_child(Ui.section("SLOTS D'ARTICULATION"))
@@ -283,6 +233,8 @@ func _select(id: String, reset_camera: bool) -> void:
 	_selected_form = -1
 	_selected_slot = -1
 	_geometry_dirty = false
+	_undo_stack.clear()
+	_redo_stack.clear()
 	_message_label.text = ""
 	if _workspace != null:
 		_workspace.reset()
@@ -313,8 +265,6 @@ func _refresh_all() -> void:
 	var def: Dictionary = pack.part_defs.get(_selected_id, {}) if has_part else {}
 	_name_edit.editable = has_part
 	_color_picker.disabled = not has_part
-	_delete_button.disabled = not has_part
-	_open_model_button.disabled = not has_part
 	_regenerate_button.disabled = not has_part
 	_export_button.disabled = not has_part
 	_reload_button.disabled = not has_part
@@ -504,6 +454,7 @@ func add_form(kind: String, op: String) -> void:
 		return
 	if _workspace != null:
 		_workspace.reset()
+	_push_undo_snapshot()
 	var forms := _forms()
 	var pos := Vector3(0, 0.25 * forms.size(), 0) if op == "add" else Vector3(0.5, 0.5, 0.5)
 	var form := {
@@ -534,6 +485,7 @@ func _on_delete_form() -> void:
 		return
 	if _workspace != null:
 		_workspace.reset()
+	_push_undo_snapshot()
 	var forms := _forms()
 	if _selected_form >= forms.size():
 		return
@@ -797,6 +749,78 @@ func _update_validation() -> void:
 
 
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Undo / redo (forms snapshots)
+# ---------------------------------------------------------------------------
+
+func _push_undo_snapshot() -> void:
+	if _selected_id == "" or not pack.part_defs.has(_selected_id):
+		return
+	_undo_stack.append((_forms() as Array).duplicate(true))
+	if _undo_stack.size() > 32:
+		_undo_stack.pop_front()
+	_redo_stack.clear()
+
+
+func _can_undo() -> bool:
+	return not _undo_stack.is_empty()
+
+
+func _can_redo() -> bool:
+	return not _redo_stack.is_empty()
+
+
+func _restore_forms_snapshot(snapshot: Array) -> void:
+	if _selected_id == "" or not pack.part_defs.has(_selected_id):
+		return
+	pack.part_defs[_selected_id]["forms"] = snapshot.duplicate(true)
+	_selected_form = -1
+	_geometry_dirty = true
+	pack.invalidate()
+	if creator != null:
+		creator.notify_changed("")
+	_on_workspace_refresh()
+
+
+func _on_undo() -> void:
+	if _selected_id == "" or not pack.part_defs.has(_selected_id) or _undo_stack.is_empty():
+		return
+	_redo_stack.append((_forms() as Array).duplicate(true))
+	var snapshot: Array = _undo_stack.pop_back()
+	_restore_forms_snapshot(snapshot)
+	_set_message("Opération annulée.")
+
+
+func _on_redo() -> void:
+	if _selected_id == "" or not pack.part_defs.has(_selected_id) or _redo_stack.is_empty():
+		return
+	_undo_stack.append((_forms() as Array).duplicate(true))
+	var snapshot: Array = _redo_stack.pop_back()
+	_restore_forms_snapshot(snapshot)
+	_set_message("Opération rétablie.")
+
+
+func _header_items() -> Array:
+	var items: Array = []
+	for id in _sorted_ids():
+		items.append({"id": str(id), "label": str(pack.part_defs[id].get("name", id))})
+	return items
+
+
+func _header_current_id() -> String:
+	return _selected_id
+
+
+func _header_open_item(id: String) -> void:
+	if pack.part_defs.has(id):
+		_select(id, true)
+
+
+func _on_open_model() -> void:
+	if creator != null and creator.has_method("open_page"):
+		creator.open_page("model")
+
+
 # Shared SketchUp-style modeling workspace callbacks
 # ---------------------------------------------------------------------------
 
@@ -807,6 +831,20 @@ func _workspace_config() -> Dictionary:
 		"build_candidate": Callable(self, "_workspace_build_candidate"),
 		"commit_profile": Callable(self, "_workspace_commit_profile"),
 		"refresh": Callable(self, "_on_workspace_refresh"),
+		"undo": Callable(self, "_on_undo"),
+		"redo": Callable(self, "_on_redo"),
+		"can_undo": Callable(self, "_can_undo"),
+		"can_redo": Callable(self, "_can_redo"),
+		"open_label": "Ouvrir une partie  ▾",
+		"items_provider": Callable(self, "_header_items"),
+		"current_provider": Callable(self, "_header_current_id"),
+		"open_callback": Callable(self, "_header_open_item"),
+		"actions": [
+			{"label": "Nouvelle", "primary": true, "callback": Callable(self, "_on_new"), "tooltip": "Créer une partie"},
+			{"label": "Dupliquer", "callback": Callable(self, "_on_duplicate")},
+			{"label": "Suppr.", "danger": true, "callback": Callable(self, "_on_delete")},
+			{"label": "Éditeur Modèle", "callback": Callable(self, "_on_open_model"), "tooltip": "Ouvrir dans l'éditeur Modèle"},
+		],
 		"hint_title": "APERÇU 3D  ·  PASTILLES OR = SLOTS",
 		"use_bounds": true,
 		"bounds_min": Vector3(-8.0, -8.0, -8.0),
@@ -893,6 +931,7 @@ func _workspace_commit_profile(profile: Array[Vector3], normal: Vector3, signed_
 	var info: Dictionary = temp_part.get_bake_info()
 	if not errors.is_empty() or int(info.get("polygons", 0)) == 0:
 		return str(errors[0]) if not errors.is_empty() else "L'opération ne produit aucune géométrie."
+	_push_undo_snapshot()
 	forms.append(form)
 	_selected_form = forms.size() - 1
 	_geometry_dirty = true
@@ -973,6 +1012,8 @@ func _on_delete() -> void:
 	_selected_id = ""
 	_selected_form = -1
 	_selected_slot = -1
+	_undo_stack.clear()
+	_redo_stack.clear()
 	_refresh_list()
 	var ids := _sorted_ids()
 	if not ids.is_empty():

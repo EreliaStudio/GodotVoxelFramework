@@ -31,6 +31,7 @@ var _shape: VoxelCollisionShape
 var _faces: Array = []
 var _selected_face := -1
 var _undo_stack: Array = []
+var _redo_stack: Array = []
 var _preview_initialized := false
 var _updating := false
 
@@ -70,43 +71,6 @@ func _build() -> void:
 	var root := Ui.hbox(12)
 	margin.add_child(root)
 
-	var left := Ui.panel()
-	left.custom_minimum_size.x = 250
-	root.add_child(left)
-	var left_box := Ui.vbox(8)
-	left.add_child(left_box)
-	left_box.add_child(Ui.section("COLLISIONS"))
-	left_box.add_child(Ui.wrapped_muted("Géométrie seule, sans slots ni UV. Absente d'un voxel = traversable. L'import depuis une forme de rendu est une copie explicite."))
-	var list_scroll := Ui.scroll()
-	list_scroll.custom_minimum_size.y = 330
-	left_box.add_child(list_scroll)
-	_list_box = Ui.vbox(4)
-	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list_scroll.add_child(_list_box)
-	var actions := Ui.hbox(6)
-	left_box.add_child(actions)
-	var new_btn := Ui.button("Nouvelle", true)
-	new_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	new_btn.pressed.connect(_on_new)
-	actions.add_child(new_btn)
-	var dup_btn := Ui.button("Dupliquer")
-	dup_btn.pressed.connect(_on_duplicate)
-	actions.add_child(dup_btn)
-	var del_btn := Ui.button("Suppr.", false, true)
-	del_btn.pressed.connect(_on_delete)
-	actions.add_child(del_btn)
-	left_box.add_child(Ui.divider())
-	left_box.add_child(Ui.section("IMPORT RENDU → COLLISION"))
-	_import_select = Ui.option([], "")
-	left_box.add_child(_import_select)
-	var import_btn := Ui.button("Importer (copie)…")
-	import_btn.pressed.connect(_on_import_pressed)
-	left_box.add_child(import_btn)
-	left_box.add_child(Ui.wrapped_muted("Copie uniquement les positions des polygones. Aucun lien : les modifications ultérieures du rendu ne touchent pas la collision."))
-	left_box.add_child(Ui.divider())
-	var tip := Ui.wrapped_muted("Astuce : outil Crayon pour dessiner un profil sur une face ou au sol (y=0), puis Pousser/Tirer pour extruder ou creuser dans le cube unité.")
-	left_box.add_child(tip)
-
 	var center_panel := Ui.panel("InspectorPanel")
 	center_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -142,73 +106,77 @@ func _build() -> void:
 	_validation_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	props.add_child(_validation_label)
 	props.add_child(Ui.divider())
-	props.add_child(Ui.section("BOÎTE (AJOUT / SOUSTRACTION)"))
-	var min_row := Ui.vec3_row("Min", Vector3(0.25, 0.0, 0.25), 0.0, 1.0, 0.05, func(_v): pass)
-	props.add_child(min_row)
-	_collect_spinboxes(min_row, _box_min_edits)
-	var max_row := Ui.vec3_row("Max", Vector3(0.75, 0.75, 0.75), 0.0, 1.0, 0.05, func(_v): pass)
-	props.add_child(max_row)
-	_collect_spinboxes(max_row, _box_max_edits)
-	var box_actions := Ui.hbox(6)
-	props.add_child(box_actions)
-	var add_box_btn := Ui.button("Ajouter +", true)
-	add_box_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_box_btn.pressed.connect(_apply_add_box)
-	box_actions.add_child(add_box_btn)
-	var sub_box_btn := Ui.button("Soustraire −", false, true)
-	sub_box_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sub_box_btn.pressed.connect(_apply_subtract_box)
-	box_actions.add_child(sub_box_btn)
-	props.add_child(Ui.divider())
-	props.add_child(Ui.section("PRISME CONVEXE"))
-	var center_row := Ui.vec3_row("Centre", Vector3(0.5, 0.5, 0.5), 0.0, 1.0, 0.05, func(_v): pass)
-	props.add_child(center_row)
-	_collect_spinboxes(center_row, _prism_center_edits)
-	var prism_grid := GridContainer.new()
-	prism_grid.columns = 2
-	props.add_child(prism_grid)
-	prism_grid.add_child(Ui.muted("Côtés"))
-	_prism_sides_spin = Ui.spin(3, 12, 1, 6, 0)
-	prism_grid.add_child(_prism_sides_spin)
-	prism_grid.add_child(Ui.muted("Rayon"))
-	_prism_radius_spin = Ui.spin(0.05, 0.9, 0.05, 0.3, 2)
-	prism_grid.add_child(_prism_radius_spin)
-	prism_grid.add_child(Ui.muted("Hauteur"))
-	_prism_height_spin = Ui.spin(0.05, 1.0, 0.05, 0.6, 2)
-	prism_grid.add_child(_prism_height_spin)
-	prism_grid.add_child(Ui.muted("Rotation Y°"))
-	_prism_rotation_spin = Ui.spin(-180.0, 180.0, 5.0, 0.0, 1)
-	prism_grid.add_child(_prism_rotation_spin)
-	var add_prism_btn := Ui.button("Ajouter le prisme +", true)
-	add_prism_btn.pressed.connect(_apply_add_prism)
-	props.add_child(add_prism_btn)
-	props.add_child(Ui.divider())
-	props.add_child(Ui.section("BASE"))
-	var hole_row := Ui.hbox(6)
-	props.add_child(hole_row)
-	for axis in ["X", "Y", "Z"]:
-		var hole_btn := Ui.button("Percer " + axis)
-		hole_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		hole_btn.pressed.connect(func(): _apply_hole(axis))
-		hole_row.add_child(hole_btn)
-	var reset_btn := Ui.button("Cube de base")
-	reset_btn.pressed.connect(_on_reset_cube)
-	props.add_child(reset_btn)
-	var clear_btn := Ui.button("Vider la collision")
-	clear_btn.pressed.connect(_on_clear_shape)
-	props.add_child(clear_btn)
-	_undo_button = Ui.button("Annuler la dernière opération")
-	_undo_button.pressed.connect(_on_undo)
-	props.add_child(_undo_button)
 	_message_label = Ui.muted("")
 	_message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	props.add_child(_message_label)
+	_init_legacy_inputs()
 
 	_import_confirm = ConfirmationDialog.new()
 	_import_confirm.title = "Remplacer la collision ?"
 	_import_confirm.dialog_text = "Importer copie la géométrie de la forme de rendu et remplace la forme de collision actuelle. Continuer ?"
 	_import_confirm.confirmed.connect(_on_import_confirmed)
 	add_child(_import_confirm)
+
+
+func _init_legacy_inputs() -> void:
+	# Hidden defaults kept for the legacy box/prism/face API used by scripts/tests.
+	if _box_min_edits.is_empty():
+		var hidden := Control.new()
+		hidden.name = "LegacyInputs"
+		hidden.visible = false
+		add_child(hidden)
+		_box_min_edits = _hidden_vec3([0.25, 0.0, 0.25], hidden)
+		_box_max_edits = _hidden_vec3([0.75, 0.75, 0.75], hidden)
+		_prism_center_edits = _hidden_vec3([0.5, 0.5, 0.5], hidden)
+		_prism_sides_spin = Ui.spin(3, 12, 1, 6, 0)
+		_prism_radius_spin = Ui.spin(0.05, 0.9, 0.05, 0.3, 2)
+		_prism_height_spin = Ui.spin(0.05, 1.0, 0.05, 0.6, 2)
+		_prism_rotation_spin = Ui.spin(-180.0, 180.0, 5.0, 0.0, 1)
+		hidden.add_child(_prism_sides_spin)
+		hidden.add_child(_prism_radius_spin)
+		hidden.add_child(_prism_height_spin)
+		hidden.add_child(_prism_rotation_spin)
+
+
+func _hidden_vec3(values: Array, parent: Node) -> Array[SpinBox]:
+	var spins: Array[SpinBox] = []
+	for value in values:
+		var spin := Ui.spin(0.0, 1.0, 0.05, float(value), 2)
+		parent.add_child(spin)
+		spins.append(spin)
+	return spins
+
+
+func _header_items() -> Array:
+	var items: Array = []
+	for id in _sorted_ids():
+		items.append({"id": str(id), "label": str(pack.collision_shape_defs[id].get("name", id))})
+	return items
+
+
+func _header_shape_items() -> Array:
+	var items: Array = []
+	var ids: Array = pack.shape_defs.keys()
+	ids.sort()
+	for id in ids:
+		items.append({"id": str(id), "label": str(pack.shape_defs[id].get("name", id))})
+	return items
+
+
+func _header_current_id() -> String:
+	return _selected_id
+
+
+func _header_open_item(id: String) -> void:
+	if pack.collision_shape_defs.has(id):
+		_select(id, true)
+
+
+func _on_import_menu_selected(render_id: String) -> void:
+	if _shape == null or render_id == "":
+		return
+	_import_confirm.set_meta("render_id", render_id)
+	_import_confirm.popup_centered()
 
 
 func _workspace_config() -> Dictionary:
@@ -218,6 +186,23 @@ func _workspace_config() -> Dictionary:
 		"build_candidate": Callable(self, "_workspace_build_candidate"),
 		"commit_profile": Callable(self, "_workspace_commit_profile"),
 		"refresh": Callable(self, "_on_workspace_refresh"),
+		"undo": Callable(self, "_on_undo"),
+		"redo": Callable(self, "_on_redo"),
+		"can_undo": Callable(self, "_can_undo"),
+		"can_redo": Callable(self, "_can_redo"),
+		"open_label": "Ouvrir une collision  ▾",
+		"items_provider": Callable(self, "_header_items"),
+		"current_provider": Callable(self, "_header_current_id"),
+		"open_callback": Callable(self, "_header_open_item"),
+		"actions": [
+			{"label": "Nouvelle", "primary": true, "callback": Callable(self, "_on_new"), "tooltip": "Créer une collision"},
+			{"label": "Dupliquer", "callback": Callable(self, "_on_duplicate")},
+			{"label": "Suppr.", "danger": true, "callback": Callable(self, "_on_delete")},
+			{"label": "Vider", "callback": Callable(self, "_on_clear_shape"), "tooltip": "Effacer les faces pour repartir du sol y=0"},
+		],
+		"menus": [
+			{"label": "Importer rendu  ▾", "tooltip": "Copier la géométrie d'une forme de rendu (sans lien)", "items_provider": Callable(self, "_header_shape_items"), "callback": Callable(self, "_on_import_menu_selected")},
+		],
 		"use_bounds": true,
 		"bounds_min": Vector3.ZERO,
 		"bounds_max": Vector3.ONE,
@@ -325,6 +310,7 @@ func _select(id: String, reset_camera: bool) -> void:
 	_shape = pack.collision_shape_resource(id)
 	_selected_face = -1
 	_undo_stack.clear()
+	_redo_stack.clear()
 	_message_label.text = ""
 	_preview_initialized = false
 	if _workspace != null:
@@ -352,7 +338,8 @@ func _refresh_all() -> void:
 		_name_edit.text = str(pack.collision_shape_defs[_selected_id].get("name", _selected_id))
 	else:
 		_name_edit.text = ""
-	_undo_button.disabled = _undo_stack.is_empty()
+	if _undo_button != null:
+		_undo_button.disabled = _undo_stack.is_empty()
 	_updating = false
 	_refresh_import_options()
 	_update_info()
@@ -434,6 +421,15 @@ func _push_undo() -> void:
 	_undo_stack.append(VoxelContentPack.collision_shape_to_dict(_shape).duplicate(true))
 	if _undo_stack.size() > 32:
 		_undo_stack.pop_front()
+	_redo_stack.clear()
+
+
+func _can_undo() -> bool:
+	return not _undo_stack.is_empty()
+
+
+func _can_redo() -> bool:
+	return not _redo_stack.is_empty()
 
 
 func _commit_shape() -> void:
@@ -578,8 +574,7 @@ func _on_clear_shape() -> void:
 func _on_undo() -> void:
 	if _shape == null or _undo_stack.is_empty():
 		return
-	if _workspace != null:
-		_workspace.reset()
+	_redo_stack.append(VoxelContentPack.collision_shape_to_dict(_shape).duplicate(true))
 	var data: Dictionary = _undo_stack.pop_back()
 	_shape.set_collision_data(data)
 	_selected_face = -1
@@ -588,8 +583,20 @@ func _on_undo() -> void:
 	_commit_shape()
 
 
+func _on_redo() -> void:
+	if _shape == null or _redo_stack.is_empty():
+		return
+	_undo_stack.append(VoxelContentPack.collision_shape_to_dict(_shape).duplicate(true))
+	var data: Dictionary = _redo_stack.pop_back()
+	_shape.set_collision_data(data)
+	_selected_face = -1
+	_message_label.text = "Opération rétablie."
+	_message_label.add_theme_color_override("font_color", Color("#A9BCD8"))
+	_commit_shape()
+
+
 func _on_import_pressed() -> void:
-	if _shape == null:
+	if _shape == null or _import_select == null:
 		return
 	_import_confirm.set_meta("render_id", str(_import_select.get_item_metadata(_import_select.selected)))
 	_import_confirm.popup_centered()
@@ -597,7 +604,7 @@ func _on_import_pressed() -> void:
 
 func _on_import_confirmed() -> void:
 	var render_id := str(_import_confirm.get_meta("render_id", ""))
-	if render_id == "":
+	if render_id == "" and _import_select != null:
 		render_id = str(_import_select.get_item_metadata(_import_select.selected))
 	_import_from_render(render_id)
 
@@ -660,6 +667,7 @@ func _on_delete() -> void:
 	_shape = null
 	_selected_face = -1
 	_undo_stack.clear()
+	_redo_stack.clear()
 	_refresh_list()
 	if not pack.collision_shape_defs.is_empty():
 		var ids: Array = _sorted_ids()
