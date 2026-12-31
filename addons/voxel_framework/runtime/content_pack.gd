@@ -573,6 +573,21 @@ static func shape_to_dict(shape: VoxelShape) -> Dictionary:
 		var out_poly: Dictionary = {"slot": str(polygon.get("slot", "side")), "positions": pos_json, "uvs": uv_json}
 		if polygon.has("name") and str(polygon.get("name", "")) != "":
 			out_poly["name"] = str(polygon.get("name", ""))
+		var holes_json: Array = []
+		for hole_variant in polygon.get("holes", []):
+			if not (hole_variant is Dictionary):
+				continue
+			var hole: Dictionary = hole_variant
+			var hole_pos: Array = []
+			var hole_uv: Array = []
+			for point in hole.get("positions", []):
+				hole_pos.append([point.x, point.y, point.z])
+			for uv in hole.get("uvs", []):
+				hole_uv.append([uv.x, uv.y])
+			if hole_pos.size() >= 3:
+				holes_json.append({"positions": hole_pos, "uvs": hole_uv})
+		if not holes_json.is_empty():
+			out_poly["holes"] = holes_json
 		out_polygons.append(out_poly)
 	return {
 		"slots": Array(data.get("slots", PackedStringArray())),
@@ -601,6 +616,24 @@ static func shape_from_dict(data: Dictionary) -> VoxelShape:
 		var poly_out: Dictionary = {"slot": str(polygon.get("slot", "side")), "positions": positions, "uvs": uvs}
 		if polygon.has("name") and str(polygon.get("name", "")) != "":
 			poly_out["name"] = str(polygon.get("name", ""))
+		var holes: Array = []
+		for hole_variant in polygon.get("holes", []):
+			if not (hole_variant is Dictionary):
+				continue
+			var hole: Dictionary = hole_variant
+			var hole_positions := PackedVector3Array()
+			for point in hole.get("positions", []):
+				hole_positions.append(v3(point))
+			var hole_uvs := PackedVector2Array()
+			for uv in hole.get("uvs", []):
+				if uv is Array and uv.size() >= 2:
+					hole_uvs.append(Vector2(float(uv[0]), float(uv[1])))
+			if hole_uvs.size() != hole_positions.size():
+				hole_uvs.resize(hole_positions.size())
+			if hole_positions.size() >= 3:
+				holes.append({"positions": hole_positions, "uvs": hole_uvs})
+		if not holes.is_empty():
+			poly_out["holes"] = holes
 		polygons.append(poly_out)
 	shape.set_polygons(polygons)
 	return shape
@@ -825,15 +858,40 @@ func render_polygons_as_collision_data(render_id: String) -> Dictionary:
 		return {"polygons": []}
 	var data: Dictionary = shape_defs[render_id].get("data", {})
 	var polygons: Array = []
-	for polygon_variant in data.get("polygons", []):
+	var shape: VoxelShape = null
+	for i in range(data.get("polygons", []).size()):
+		var polygon_variant = data["polygons"][i]
 		if not (polygon_variant is Dictionary):
 			continue
 		var polygon: Dictionary = polygon_variant
-		var positions: Array = []
+		var holes: Array = polygon.get("holes", [])
+		if holes.is_empty():
+			var positions: Array = []
+			for point in polygon.get("positions", []):
+				positions.append(point)
+			if positions.size() >= 3:
+				polygons.append({"positions": positions})
+			continue
+		# A face with holes cannot be a single convex collision polygon: emit ear-clipped triangles.
+		if shape == null:
+			shape = shape_from_dict(data)
+		var all_positions := PackedVector3Array()
 		for point in polygon.get("positions", []):
-			positions.append(point)
-		if positions.size() >= 3:
-			polygons.append({"positions": positions})
+			all_positions.append(v3(point))
+		for hole_variant in holes:
+			if hole_variant is Dictionary:
+				for point in (hole_variant as Dictionary).get("positions", []):
+					all_positions.append(v3(point))
+		var triangles: PackedInt32Array = shape.get_face_triangles(i)
+		for t in range(0, triangles.size(), 3):
+			var tri: Array = []
+			for k in 3:
+				var idx: int = triangles[t + k]
+				if idx >= 0 and idx < all_positions.size():
+					var point: Vector3 = all_positions[idx]
+					tri.append([point.x, point.y, point.z])
+			if tri.size() == 3:
+				polygons.append({"positions": tri})
 	return {"polygons": polygons}
 
 

@@ -582,6 +582,11 @@ func refresh_ui() -> void:
 	_status_label.text = text
 
 
+func _set_status_hint(text: String) -> void:
+	if _status_label != null:
+		_status_label.text = text
+
+
 func _selected_face() -> int:
 	if _selected_face_provider.is_null():
 		return -1
@@ -748,6 +753,21 @@ func _pick_face_at(screen_position: Vector2, front_only: bool = true) -> int:
 			screen_poly.append(preview.project(point))
 		if not _point_in_polygon(screen_position, screen_poly):
 			continue
+		var inside_hole := false
+		for hole_variant in face.get("holes", []):
+			if not (hole_variant is Dictionary):
+				continue
+			var hole_positions: PackedVector3Array = (hole_variant as Dictionary).get("positions", PackedVector3Array())
+			if hole_positions.size() < 3:
+				continue
+			var hole_poly := PackedVector2Array()
+			for point in hole_positions:
+				hole_poly.append(preview.project(point))
+			if _point_in_polygon(screen_position, hole_poly):
+				inside_hole = true
+				break
+		if inside_hole:
+			continue
 		var centroid: Vector3 = face.get("centroid", Vector3.ZERO)
 		var world_centroid: Vector3 = xform * centroid
 		if front_only:
@@ -878,6 +898,9 @@ func _start_push_on_face(face_index: int, screen_position: Vector2) -> void:
 	var face: Dictionary = faces[face_index]
 	var positions: PackedVector3Array = face.get("positions", PackedVector3Array())
 	if positions.size() < 3:
+		return
+	if not (face.get("holes", []) as Array).is_empty():
+		_set_status_hint("Pousser/Tirer — face à trou : dessinez un profil avec le Crayon.")
 		return
 	_clear_push_state()
 	_tool = "pushpull"
@@ -1128,7 +1151,10 @@ func rebuild_overlay() -> void:
 			var selected_normal: Vector3 = selected_face_data.get("normal", Vector3.UP)
 			_add_face_highlight(_overlay_node, selected_face_data, Color(0.22, 0.74, 1.0, 0.34))
 			_add_polygon_outline(_overlay_node, selected_positions, selected_normal, Color(0.45, 0.86, 1.0, 0.95))
-			_add_face_vertex_numbers(_overlay_node, selected_positions, selected_normal, _selected_vertex())
+			for hole_variant in selected_face_data.get("holes", []):
+				if hole_variant is Dictionary:
+					_add_polygon_outline(_overlay_node, (hole_variant as Dictionary).get("positions", PackedVector3Array()), selected_normal, Color(0.45, 0.86, 1.0, 0.95))
+			_add_face_vertex_numbers(_overlay_node, _face_all_positions(selected_face_data), selected_normal, _selected_vertex(), selected_face_data.get("loop_sizes", PackedInt32Array()))
 		return
 	if _tool == "pencil":
 		var faces := _faces()
@@ -1156,6 +1182,24 @@ func _overlay_material(color: Color, over_depth: bool = false) -> StandardMateri
 	if color.a < 0.999:
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	return material
+
+
+func _face_all_positions(face: Dictionary) -> PackedVector3Array:
+	var provided = face.get("all_positions", null)
+	if provided is PackedVector3Array:
+		return provided as PackedVector3Array
+	var outer: PackedVector3Array = face.get("positions", PackedVector3Array())
+	var holes: Array = face.get("holes", [])
+	if holes.is_empty():
+		return outer
+	var combined := PackedVector3Array()
+	combined.append_array(outer)
+	for hole_variant in holes:
+		if hole_variant is Dictionary:
+			var hole_positions = (hole_variant as Dictionary).get("positions", PackedVector3Array())
+			if hole_positions is PackedVector3Array:
+				combined.append_array(hole_positions)
+	return combined
 
 
 func _face_triangle_indices(face: Dictionary, positions: PackedVector3Array) -> PackedInt32Array:
@@ -1198,7 +1242,7 @@ func _face_triangle_indices(face: Dictionary, positions: PackedVector3Array) -> 
 
 
 func _add_face_highlight(parent: Node3D, face: Dictionary, color: Color) -> void:
-	var positions: PackedVector3Array = face.get("positions", PackedVector3Array())
+	var positions: PackedVector3Array = _face_all_positions(face)
 	if positions.size() < 3:
 		return
 	var normal: Vector3 = face.get("normal", Vector3.UP)
@@ -1269,40 +1313,66 @@ func _add_dot(parent: Node3D, point: Vector3, radius: float, color: Color, over_
 	parent.add_child(instance)
 
 
-func _add_face_vertex_numbers(parent: Node3D, positions: PackedVector3Array, normal: Vector3, selected_vertex: int) -> void:
+func _add_face_vertex_numbers(parent: Node3D, positions: PackedVector3Array, normal: Vector3, selected_vertex: int, loop_sizes: PackedInt32Array = PackedInt32Array()) -> void:
 	if positions.size() < 3:
 		return
-	var centroid := Vector3.ZERO
-	for point in positions:
-		centroid += point
-	centroid /= float(positions.size())
-	var n := normal.normalized()
-	for i in positions.size():
-		var point: Vector3 = positions[i]
-		var selected := i == selected_vertex
-		var color := Color("#FDE68A") if selected else Color("#7DD3FC")
-		_add_dot(parent, point + n * 0.015, 0.045 if selected else 0.032, color, false)
-		var outward := point - centroid
-		outward -= n * outward.dot(n)
-		if outward.length() > 1.0e-4:
-			outward = outward.normalized() * 0.095
+	var ranges: Array = []
+	var loops_valid := not loop_sizes.is_empty()
+	var total := 0
+	if loops_valid:
+		for size in loop_sizes:
+			if size < 3:
+				loops_valid = false
+				break
+			total += size
+		if loops_valid and total == positions.size():
+			var start_index := 0
+			for size in loop_sizes:
+				ranges.append(Vector2i(start_index, size))
+				start_index += size
 		else:
-			outward = Vector3.ZERO
-		var label := Label3D.new()
-		label.text = str(i + 1)
-		label.position = point + n * 0.05 + outward
-		label.pixel_size = 0.0031
-		label.font_size = 48
-		label.outline_size = 12
-		label.modulate = Color("#FDE68A") if selected else Color("#EAF6FF")
-		label.outline_modulate = Color(0.03, 0.06, 0.11, 0.98)
-		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.no_depth_test = false
-		label.shaded = false
-		label.double_sided = true
-		label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-		label.render_priority = 10
-		parent.add_child(label)
+			loops_valid = false
+	if not loops_valid:
+		ranges = [Vector2i(0, positions.size())]
+	var n := normal.normalized()
+	for range_index in ranges.size():
+		var range_value: Vector2i = ranges[range_index]
+		var loop_centroid := Vector3.ZERO
+		for k in range_value.y:
+			loop_centroid += positions[range_value.x + k]
+		loop_centroid /= float(range_value.y)
+		for k in range_value.y:
+			var i := range_value.x + k
+			var point: Vector3 = positions[i]
+			var selected := i == selected_vertex
+			var color := Color("#FDE68A") if selected else Color("#7DD3FC")
+			_add_dot(parent, point + n * 0.015, 0.045 if selected else 0.032, color, false)
+			var outward := point - loop_centroid
+			outward -= n * outward.dot(n)
+			if outward.length() > 1.0e-4:
+				outward = outward.normalized() * (0.055 if range_index > 0 else 0.095)
+			else:
+				outward = Vector3.ZERO
+			if range_index > 0:
+				# Hole vertices: place labels on the hole side (toward the hole center) so they
+				# never collide with the outer loop numbers.
+				if outward.length() > 1.0e-4:
+					outward = -outward.normalized() * 0.075
+			var label := Label3D.new()
+			label.text = str(i + 1)
+			label.position = point + n * 0.05 + outward
+			label.pixel_size = 0.0027 if range_index > 0 else 0.003
+			label.font_size = 46
+			label.outline_size = 12
+			label.modulate = Color("#FDE68A") if selected else Color("#EAF6FF")
+			label.outline_modulate = Color(0.03, 0.06, 0.11, 0.98)
+			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			label.no_depth_test = false
+			label.shaded = false
+			label.double_sided = true
+			label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+			label.render_priority = 10
+			parent.add_child(label)
 
 
 func _add_ground_grid(parent: Node3D) -> void:

@@ -670,6 +670,488 @@ namespace vx
 		return !triangles.empty();
 	}
 
+	namespace
+	{
+		bool face_point_in_polygon2(const Profile2D &p, const std::vector<Profile2D> &poly)
+		{
+			bool inside = false;
+			const std::size_t count = poly.size();
+			std::size_t j = count - 1;
+			for (std::size_t i = 0; i < count; ++i)
+			{
+				const Profile2D &a = poly[i];
+				const Profile2D &b = poly[j];
+				if (((a.y > p.y) != (b.y > p.y)) &&
+					(p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x))
+				{
+					inside = !inside;
+				}
+				j = i;
+			}
+			return inside;
+		}
+
+		bool face_points_equal(const Profile2D &a, const Profile2D &b)
+		{
+			return std::abs(a.x - b.x) < 1.0e-5f && std::abs(a.y - b.y) < 1.0e-5f;
+		}
+
+		float face_orient(const Profile2D &a, const Profile2D &b, const Profile2D &c)
+		{
+			return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+		}
+
+		bool face_point_in_triangle(const Profile2D &a, const Profile2D &b, const Profile2D &c, const Profile2D &p)
+		{
+			const float eps = 1.0e-6f;
+			return face_orient(a, b, p) >= -eps && face_orient(b, c, p) >= -eps && face_orient(c, a, p) >= -eps;
+		}
+
+		bool face_segments_intersect(const Profile2D &a, const Profile2D &b, const Profile2D &c, const Profile2D &d)
+		{
+			const float eps = 1.0e-6f;
+			const float d1 = face_orient(a, b, c);
+			const float d2 = face_orient(a, b, d);
+			const float d3 = face_orient(c, d, a);
+			const float d4 = face_orient(c, d, b);
+			if (((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) &&
+				((d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps)))
+			{
+				return true;
+			}
+			const auto on_segment = [&](const Profile2D &p, const Profile2D &q, const Profile2D &r) {
+				return std::abs(face_orient(p, q, r)) <= eps &&
+					   r.x >= std::min(p.x, q.x) - eps && r.x <= std::max(p.x, q.x) + eps &&
+					   r.y >= std::min(p.y, q.y) - eps && r.y <= std::max(p.y, q.y) + eps;
+			};
+			return on_segment(a, b, c) || on_segment(a, b, d) || on_segment(c, d, a) || on_segment(c, d, b);
+		}
+
+		void face_plane_basis(const Vector3 &normal, Vector3 &u, Vector3 &v)
+		{
+			const Vector3 n = normal.length_squared() > 1.0e-12f ? normal.normalized() : Vector3(0, 1, 0);
+			const Vector3 helper = std::abs(n.y) < 0.9f ? Vector3(0, 1, 0) : Vector3(1, 0, 0);
+			u = helper.cross(n).normalized();
+			v = n.cross(u);
+		}
+
+		bool face_loops_intersect(const std::vector<Profile2D> &a, const std::vector<Profile2D> &b)
+		{
+			for (std::size_t i = 0; i < a.size(); ++i)
+			{
+				const Profile2D &a0 = a[i];
+				const Profile2D &a1 = a[(i + 1) % a.size()];
+				for (std::size_t j = 0; j < b.size(); ++j)
+				{
+					const Profile2D &b0 = b[j];
+					const Profile2D &b1 = b[(j + 1) % b.size()];
+					if (face_segments_intersect(a0, a1, b0, b1))
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+	}
+
+	bool csg_triangulate_face_with_holes(
+		const std::vector<CsgVertex> &vertices,
+		const std::vector<int32_t> &loop_sizes,
+		const Vector3 &normal,
+		std::vector<std::array<int32_t, 3>> &triangles)
+	{
+		triangles.clear();
+		if (loop_sizes.size() < 2 || vertices.size() < 6)
+		{
+			return false;
+		}
+		int32_t total = 0;
+		for (int32_t size : loop_sizes)
+		{
+			if (size < 3)
+			{
+				return false;
+			}
+			total += size;
+		}
+		if (static_cast<std::size_t>(total) != vertices.size())
+		{
+			return false;
+		}
+		const Vector3 n = normal.length_squared() > 1.0e-12f ? normal.normalized() : csg_polygon_normal(vertices);
+		Vector3 u;
+		Vector3 v;
+		face_plane_basis(n, u, v);
+		const Vector3 origin = vertices[0].position;
+		const auto project = [&](const Vector3 &p) -> Profile2D {
+			const Vector3 delta = p - origin;
+			return Profile2D{delta.dot(u), delta.dot(v)};
+		};
+		std::vector<std::vector<int32_t>> loops(loop_sizes.size());
+		std::vector<std::vector<Profile2D>> loop_points(loop_sizes.size());
+		double material_area = 0.0;
+		int32_t offset = 0;
+		for (std::size_t l = 0; l < loop_sizes.size(); ++l)
+		{
+			std::vector<int32_t> ids;
+			ids.reserve(static_cast<std::size_t>(loop_sizes[l]));
+			std::vector<Profile2D> pts;
+			pts.reserve(static_cast<std::size_t>(loop_sizes[l]));
+			for (int32_t k = 0; k < loop_sizes[l]; ++k)
+			{
+				const int32_t id = offset + k;
+				ids.push_back(id);
+				pts.push_back(project(vertices[static_cast<std::size_t>(id)].position));
+			}
+			offset += loop_sizes[l];
+			if (!profile_is_simple2(pts))
+			{
+				return false;
+			}
+			const float area = profile_polygon_area2(pts);
+			if (std::abs(area) < 1.0e-8f)
+			{
+				return false;
+			}
+			if (l == 0)
+			{
+				if (area < 0.0f)
+				{
+					std::reverse(ids.begin(), ids.end());
+					std::reverse(pts.begin(), pts.end());
+				}
+				material_area += static_cast<double>(profile_polygon_area2(pts));
+			}
+			else
+			{
+				if (area > 0.0f)
+				{
+					std::reverse(ids.begin(), ids.end());
+					std::reverse(pts.begin(), pts.end());
+				}
+				// Validate hole containment and non-intersection with other loops.
+				for (const Profile2D &hp : pts)
+				{
+					if (!face_point_in_polygon2(hp, loop_points[0]))
+					{
+						return false;
+					}
+				}
+				if (face_loops_intersect(pts, loop_points[0]))
+				{
+					return false;
+				}
+				for (std::size_t prev = 1; prev < l; ++prev)
+				{
+					if (face_loops_intersect(pts, loop_points[prev]))
+					{
+						return false;
+					}
+					if (face_point_in_polygon2(pts[0], loop_points[prev]) || face_point_in_polygon2(loop_points[prev][0], pts))
+					{
+						return false;
+					}
+				}
+				material_area += static_cast<double>(profile_polygon_area2(pts));
+			}
+			loops[l] = std::move(ids);
+			loop_points[l] = std::move(pts);
+		}
+		if (material_area <= 1.0e-8)
+		{
+			return false;
+		}
+		struct HoleNode
+		{
+			int32_t src;
+			Profile2D p;
+		};
+		const auto make_node = [&](int32_t src) -> HoleNode {
+			return {src, project(vertices[static_cast<std::size_t>(src)].position)};
+		};
+		std::vector<HoleNode> outer;
+		outer.reserve(vertices.size() * 2);
+		for (int32_t src : loops[0])
+		{
+			outer.push_back(make_node(src));
+		}
+		// Merge each hole into the outer loop with a visible bridge (two shared endpoints).
+		for (std::size_t l = 1; l < loops.size(); ++l)
+		{
+			std::vector<HoleNode> hole;
+			hole.reserve(loops[l].size());
+			for (int32_t src : loops[l])
+			{
+				hole.push_back(make_node(src));
+			}
+			int best_m = 0;
+			for (int i = 1; i < static_cast<int>(hole.size()); ++i)
+			{
+				if (hole[i].p.x > hole[best_m].p.x ||
+					(std::abs(hole[i].p.x - hole[best_m].p.x) <= 1.0e-6f && hole[i].p.y > hole[best_m].p.y))
+				{
+					best_m = i;
+				}
+			}
+			const Profile2D m = hole[best_m].p;
+			int best_vi = -1;
+			double best_dist = 1.0e30;
+			const int outer_count = static_cast<int>(outer.size());
+			for (int vi = 0; vi < outer_count; ++vi)
+			{
+				const Profile2D vp = outer[vi].p;
+				if (face_points_equal(m, vp))
+				{
+					continue;
+				}
+				const double dist = static_cast<double>(m.x - vp.x) * (m.x - vp.x) + static_cast<double>(m.y - vp.y) * (m.y - vp.y);
+				if (dist >= best_dist)
+				{
+					continue;
+				}
+				bool blocked = false;
+				// Current outer polygon edges.
+				for (int e = 0; e < outer_count && !blocked; ++e)
+				{
+					const Profile2D &a = outer[e].p;
+					const Profile2D &b = outer[(e + 1) % outer_count].p;
+					if (face_points_equal(a, vp) || face_points_equal(b, vp) || face_points_equal(a, m) || face_points_equal(b, m))
+					{
+						continue;
+					}
+					if (face_segments_intersect(m, vp, a, b))
+					{
+						blocked = true;
+					}
+				}
+				// Remaining/current hole edges.
+				for (std::size_t hl = l; hl < loops.size() && !blocked; ++hl)
+				{
+					const int hcount = static_cast<int>(loops[hl].size());
+					for (int e = 0; e < hcount && !blocked; ++e)
+					{
+						const int32_t sa = loops[hl][static_cast<std::size_t>(e)];
+						const int32_t sb = loops[hl][static_cast<std::size_t>((e + 1) % hcount)];
+						const Profile2D &a = project(vertices[static_cast<std::size_t>(sa)].position);
+						const Profile2D &b = project(vertices[static_cast<std::size_t>(sb)].position);
+						if (face_points_equal(a, m) || face_points_equal(b, m) || face_points_equal(a, vp) || face_points_equal(b, vp))
+						{
+							continue;
+						}
+						if (face_segments_intersect(m, vp, a, b))
+						{
+							blocked = true;
+						}
+					}
+				}
+				if (!blocked)
+				{
+					best_dist = dist;
+					best_vi = vi;
+				}
+			}
+			if (best_vi < 0)
+			{
+				return false;
+			}
+			std::vector<HoleNode> merged;
+			merged.reserve(outer.size() + hole.size() + 2);
+			merged.insert(merged.end(), outer.begin(), outer.begin() + best_vi + 1);
+			merged.push_back(hole[static_cast<std::size_t>(best_m)]);
+			for (int k = 1; k < static_cast<int>(hole.size()); ++k)
+			{
+				merged.push_back(hole[static_cast<std::size_t>((best_m + k) % static_cast<int>(hole.size()))]);
+			}
+			merged.push_back(hole[static_cast<std::size_t>(best_m)]);
+			merged.push_back(outer[static_cast<std::size_t>(best_vi)]);
+			merged.insert(merged.end(), outer.begin() + best_vi + 1, outer.end());
+			outer.swap(merged);
+		}
+		// Ear clip the bridged simple polygon.
+		std::vector<int32_t> remaining;
+		remaining.reserve(outer.size());
+		for (int i = 0; i < static_cast<int>(outer.size()); ++i)
+		{
+			remaining.push_back(i);
+		}
+		double triangle_area = 0.0;
+		int guard = 0;
+		const int guard_limit = static_cast<int>(outer.size()) * static_cast<int>(outer.size()) * 4 + 16;
+		while (remaining.size() > 3 && guard < guard_limit)
+		{
+			++guard;
+			bool clipped = false;
+			const int n = static_cast<int>(remaining.size());
+			for (int i = 0; i < n; ++i)
+			{
+				const int32_t ip = remaining[static_cast<std::size_t>((i + n - 1) % n)];
+				const int32_t ic = remaining[static_cast<std::size_t>(i)];
+				const int32_t inx = remaining[static_cast<std::size_t>((i + 1) % n)];
+				const Profile2D &a = outer[static_cast<std::size_t>(ip)].p;
+				const Profile2D &b = outer[static_cast<std::size_t>(ic)].p;
+				const Profile2D &c = outer[static_cast<std::size_t>(inx)].p;
+				const float area2 = face_orient(a, b, c);
+				if (area2 <= 1.0e-9f)
+				{
+					continue;
+				}
+				bool contains = false;
+				for (int j = 0; j < n; ++j)
+				{
+					const int32_t io = remaining[static_cast<std::size_t>(j)];
+					if (io == ip || io == ic || io == inx)
+					{
+						continue;
+					}
+					const Profile2D &p = outer[static_cast<std::size_t>(io)].p;
+					if (face_points_equal(p, a) || face_points_equal(p, b) || face_points_equal(p, c))
+					{
+						continue;
+					}
+					if (face_point_in_triangle(a, b, c, p))
+					{
+						contains = true;
+						break;
+					}
+				}
+				if (contains)
+				{
+					continue;
+				}
+				triangles.push_back({
+					outer[static_cast<std::size_t>(ip)].src,
+					outer[static_cast<std::size_t>(ic)].src,
+					outer[static_cast<std::size_t>(inx)].src});
+				triangle_area += static_cast<double>(area2) * 0.5;
+				remaining.erase(remaining.begin() + i);
+				clipped = true;
+				break;
+			}
+			if (!clipped)
+			{
+				return false;
+			}
+		}
+		if (remaining.size() == 3)
+		{
+			const HoleNode &a = outer[static_cast<std::size_t>(remaining[0])];
+			const HoleNode &b = outer[static_cast<std::size_t>(remaining[1])];
+			const HoleNode &c = outer[static_cast<std::size_t>(remaining[2])];
+			const float area2 = face_orient(a.p, b.p, c.p);
+			if (area2 <= 1.0e-9f)
+			{
+				return false;
+			}
+			triangles.push_back({a.src, b.src, c.src});
+			triangle_area += static_cast<double>(area2) * 0.5;
+		}
+		if (triangles.empty() || std::abs(triangle_area - material_area) > std::max(1.0e-4, material_area * 0.01))
+		{
+			triangles.clear();
+			return false;
+		}
+		return true;
+	}
+
+	bool csg_face_with_holes_is_valid(
+		const std::vector<Vector3> &outer,
+		const std::vector<std::vector<Vector3>> &holes,
+		const Vector3 &normal)
+	{
+		if (outer.size() < 3 || normal.length_squared() < 1.0e-12f)
+		{
+			return false;
+		}
+		Vector3 u;
+		Vector3 v;
+		face_plane_basis(normal, u, v);
+		const Vector3 origin = outer[0];
+		const auto project = [&](const Vector3 &p) -> Profile2D {
+			const Vector3 delta = p - origin;
+			return Profile2D{delta.dot(u), delta.dot(v)};
+		};
+		std::vector<Profile2D> outer2;
+		outer2.reserve(outer.size());
+		for (const Vector3 &p : outer)
+		{
+			if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+			{
+				return false;
+			}
+			outer2.push_back(project(p));
+		}
+		if (!profile_is_simple2(outer2) || std::abs(profile_polygon_area2(outer2)) < 1.0e-8f)
+		{
+			return false;
+		}
+		std::vector<std::vector<Profile2D>> hole2;
+		hole2.reserve(holes.size());
+		for (const std::vector<Vector3> &hole : holes)
+		{
+			if (hole.size() < 3)
+			{
+				return false;
+			}
+			std::vector<Profile2D> pts;
+			pts.reserve(hole.size());
+			for (const Vector3 &p : hole)
+			{
+				if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+				{
+					return false;
+				}
+				if (std::abs((p - origin).dot(normal.normalized())) > 2.0e-3f)
+				{
+					return false;
+				}
+				pts.push_back(project(p));
+			}
+			if (!profile_is_simple2(pts) || std::abs(profile_polygon_area2(pts)) < 1.0e-8f)
+			{
+				return false;
+			}
+			for (const Profile2D &hp : pts)
+			{
+				if (!face_point_in_polygon2(hp, outer2))
+				{
+					return false;
+				}
+			}
+			if (face_loops_intersect(pts, outer2))
+			{
+				return false;
+			}
+			for (const std::vector<Profile2D> &prev : hole2)
+			{
+				if (face_loops_intersect(pts, prev) || face_point_in_polygon2(pts[0], prev) || face_point_in_polygon2(prev[0], pts))
+				{
+					return false;
+				}
+			}
+			hole2.push_back(std::move(pts));
+		}
+		// Ensure triangulation itself succeeds (covers nested/overlapping degenerate cases).
+		std::vector<CsgVertex> flat;
+		std::vector<int32_t> sizes;
+		flat.reserve(outer.size());
+		for (const Vector3 &p : outer)
+		{
+			flat.push_back({p, Vector2(0, 0)});
+		}
+		sizes.push_back(static_cast<int32_t>(outer.size()));
+		for (const std::vector<Vector3> &hole : holes)
+		{
+			for (const Vector3 &p : hole)
+			{
+				flat.push_back({p, Vector2(0, 0)});
+			}
+			sizes.push_back(static_cast<int32_t>(hole.size()));
+		}
+		std::vector<std::array<int32_t, 3>> triangles;
+		return csg_triangulate_face_with_holes(flat, sizes, normal, triangles);
+	}
+
 	std::vector<CsgPolygon> csg_triangulate_concave_polygon(const CsgPolygon &polygon)
 	{
 		if (polygon.vertices.size() < 4 || csg_polygon_is_convex(polygon.vertices, polygon.plane.normal))

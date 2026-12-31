@@ -100,8 +100,11 @@ polygons are simple planar polygons (convex or concave) and consistently wound; 
 faces are ear-clipped for preview/CSG/meshing. `uvs` are normalized `[0,1]` **within the
 slot's image rectangle** (one tile or a `tile_span` rectangle) and can be edited per vertex in
 the Forme face inspector. Through-hole/tube shapes carve with a depth `-1` profile push;
-CSG splits ring faces into convex pieces with continuous UVs and stores the inner walls as
-inner-shell faces, which the chunk mesher emits unless the hole is fully enclosed.
+a post-CSG coplanar merge turns the ring pieces into single faces with `holes` (outer loop +
+hole loops, continuous UVs), stores inner walls as inner-shell faces (emitted by the chunk
+mesher unless the hole is fully enclosed), and validates/triangulates holes with shared
+hole-bridging helpers for preview, CSG, mesher and collision copy. Hole faces are editable
+as one face in the inspector/UV editor (outer + hole vertices).
 
 ### 1.3 Collision shape (`collision_shapes/<id>.json`)
 

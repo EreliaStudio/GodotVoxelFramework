@@ -15,6 +15,7 @@ const HIT_RADIUS := 12.0
 
 var uvs: PackedVector2Array = PackedVector2Array()
 var triangles: PackedInt32Array = PackedInt32Array()
+var loop_sizes: PackedInt32Array = PackedInt32Array()
 var selected_index := -1
 
 var _dragging := -1
@@ -26,9 +27,10 @@ func _ready() -> void:
 	focus_mode = Control.FOCUS_NONE
 
 
-func set_uvs(new_uvs: PackedVector2Array, selected: int = -1, new_triangles: PackedInt32Array = PackedInt32Array()) -> void:
+func set_uvs(new_uvs: PackedVector2Array, selected: int = -1, new_triangles: PackedInt32Array = PackedInt32Array(), new_loop_sizes: PackedInt32Array = PackedInt32Array()) -> void:
 	uvs = new_uvs.duplicate()
 	triangles = new_triangles.duplicate()
+	loop_sizes = new_loop_sizes.duplicate()
 	selected_index = selected
 	queue_redraw()
 
@@ -62,6 +64,40 @@ func _local_to_uv(pos: Vector2) -> Vector2:
 		clampf((pos.y - r.position.y) / maxf(1.0, r.size.y), 0.0, 1.0))
 
 
+func _loop_ranges() -> Array:
+	var ranges: Array = []
+	if not loop_sizes.is_empty():
+		var total := 0
+		var valid := true
+		for size in loop_sizes:
+			if size < 3:
+				valid = false
+				break
+			total += size
+		if valid and total == uvs.size():
+			var start := 0
+			for size in loop_sizes:
+				ranges.append(Vector2i(start, size))
+				start += size
+			return ranges
+	if uvs.size() >= 3:
+		ranges.append(Vector2i(0, uvs.size()))
+	return ranges
+
+
+func _is_boundary_edge(a: int, b: int) -> bool:
+	for range_variant in _loop_ranges():
+		var r: Vector2i = range_variant
+		var start := r.x
+		var count := r.y
+		if a >= start and a < start + count and b >= start and b < start + count:
+			var la := a - start
+			var lb := b - start
+			if (la + 1) % count == lb or (lb + 1) % count == la:
+				return true
+	return false
+
+
 func _fill_triangle_indices(poly: PackedVector2Array) -> PackedInt32Array:
 	if uvs.size() >= 3:
 		var usable := triangles.size() >= 3 and triangles.size() % 3 == 0
@@ -72,7 +108,9 @@ func _fill_triangle_indices(poly: PackedVector2Array) -> PackedInt32Array:
 					break
 		if usable:
 			return triangles
-		return Geometry2D.triangulate_polygon(poly)
+		# Fallback triangulation only knows simple polygons; holes rely on C++ triangles.
+		if loop_sizes.size() <= 1:
+			return Geometry2D.triangulate_polygon(poly)
 	return PackedInt32Array()
 
 
@@ -100,20 +138,21 @@ func _draw() -> void:
 				poly[fill_indices[i]], poly[fill_indices[i + 1]], poly[fill_indices[i + 2]]]), fill)
 		if uvs.size() > 3:
 			var diagonal := Color(0.42, 0.82, 1.0, 0.24)
-			var count := uvs.size()
 			for i in range(0, fill_indices.size(), 3):
 				var tri := [fill_indices[i], fill_indices[i + 1], fill_indices[i + 2]]
 				for edge in 3:
 					var a: int = tri[edge]
 					var b: int = tri[(edge + 1) % 3]
-					if (a + 1) % count == b or (b + 1) % count == a:
+					if _is_boundary_edge(a, b):
 						continue
 					draw_line(poly[a], poly[b], diagonal, 1.0, true)
 	if uvs.size() >= 2:
-		for i in uvs.size():
-			var a := poly[i]
-			var b := poly[(i + 1) % uvs.size()]
-			draw_line(a, b, Color(0.25, 0.75, 1.0, 0.65), 1.5, true)
+		for range_variant in _loop_ranges():
+			var loop_range: Vector2i = range_variant
+			for k in loop_range.y:
+				var a := poly[loop_range.x + k]
+				var b := poly[loop_range.x + ((k + 1) % loop_range.y)]
+				draw_line(a, b, Color(0.25, 0.75, 1.0, 0.65), 1.5, true)
 	for i in uvs.size():
 		var pos := poly[i]
 		var selected := i == selected_index

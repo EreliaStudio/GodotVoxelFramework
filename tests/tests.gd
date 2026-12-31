@@ -155,8 +155,11 @@ func _run() -> void:
 	var tube_info: Dictionary = tube_shape.get_mesh_info()
 	var tube_inner_face := -1
 	var tube_inner_faces := 0
+	var tube_top_hole_face := -1
+	var tube_hole_faces := 0
 	for i in tube_shape.polygon_count():
-		var positions: PackedVector3Array = tube_shape.get_polygon(i).get("positions", PackedVector3Array())
+		var polygon: Dictionary = tube_shape.get_polygon(i)
+		var positions: PackedVector3Array = polygon.get("positions", PackedVector3Array())
 		var on_unit_plane := false
 		for axis in 3:
 			var at_zero := true
@@ -173,14 +176,36 @@ func _run() -> void:
 			tube_inner_faces += 1
 			if tube_inner_face < 0:
 				tube_inner_face = i
-	_check(tube_err == "" and tube_shape.validate().is_empty() and bool(tube_info.get("closed", false)) and absf(float(tube_info.get("material_volume", 0.0)) - 0.84) < 0.01 and not tube_shape.point_inside(Vector3(0.5, 0.5, 0.5)) and tube_shape.point_inside(Vector3(0.1, 0.5, 0.5)) and tube_inner_faces == 4, "pushing a square profile through the cube (depth -1) carves a valid closed tube with 4 inner wall faces")
+		if not (polygon.get("holes", []) as Array).is_empty():
+			tube_hole_faces += 1
+			if tube_shape.face_normal(i).y > 0.9:
+				tube_top_hole_face = i
+	_check(tube_err == "" and tube_shape.validate().is_empty() and bool(tube_info.get("closed", false)) and absf(float(tube_info.get("material_volume", 0.0)) - 0.84) < 0.01 and not tube_shape.point_inside(Vector3(0.5, 0.5, 0.5)) and tube_shape.point_inside(Vector3(0.1, 0.5, 0.5)) and tube_inner_faces == 4 and tube_shape.polygon_count() == 10, "pushing a square profile through the cube (depth -1) carves a valid closed tube (10 merged faces, 4 inner walls)")
+	var tube_hole_polygon: Dictionary = tube_shape.get_polygon(tube_top_hole_face)
+	_check(tube_hole_faces == 2 and tube_top_hole_face >= 0 and (tube_hole_polygon.get("holes", []) as Array).size() == 1 and (tube_hole_polygon["positions"] as PackedVector3Array).size() == 4 and (((tube_hole_polygon["holes"] as Array)[0] as Dictionary)["positions"] as PackedVector3Array).size() == 4 and tube_shape.get_face_triangles(tube_top_hole_face).size() == 24, "tube top/bottom caps merge into single hole faces (4 outer + 4 hole vertices, 8 triangles)")
+	# Invalid hole outside the outer loop is rejected.
+	var bad_hole_shape := VoxelShape.new()
+	bad_hole_shape.set_slots(PackedStringArray(["top"]))
+	bad_hole_shape.set_polygons([{"slot": "top", "positions": PackedVector3Array([Vector3(0, 1, 0), Vector3(1, 1, 0), Vector3(1, 1, 1), Vector3(0, 1, 1)]), "uvs": PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]), "holes": [{"positions": PackedVector3Array([Vector3(0.2, 1, 0.2), Vector3(1.4, 1, 0.2), Vector3(1.4, 1, 0.8), Vector3(0.2, 1, 0.8)]), "uvs": PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)])}]}])
+	_check(not bad_hole_shape.validate().is_empty() and bad_hole_shape.get_face_triangles(0).is_empty(), "hole face with a hole crossing the outer loop is rejected")
 	tube_shape.set_face_uv(tube_inner_face, 0, Vector2(0.25, 0.75))
+	tube_shape.set_face_uv(tube_top_hole_face, 4, Vector2(0.8, 0.2))
+	var tube_roundtrip := VoxelContentPack.shape_from_dict(VoxelContentPack.shape_to_dict(tube_shape))
+	var tube_rt_polygon: Dictionary = tube_roundtrip.get_polygon(tube_top_hole_face)
+	_check(tube_roundtrip.validate().is_empty() and (tube_rt_polygon.get("holes", []) as Array).size() == 1 and ((((tube_rt_polygon["holes"] as Array)[0] as Dictionary)["uvs"] as PackedVector2Array)[0]).is_equal_approx(Vector2(0.8, 0.2)) and tube_roundtrip.get_face_triangles(tube_top_hole_face).size() == 24, "shape JSON round-trip preserves hole faces, hole UVs and triangulation")
+	var tube_undo_shape := VoxelShape.new()
+	tube_undo_shape.set_shape_data(VoxelContentPack.shape_to_dict(tube_shape).duplicate(true))
+	var tube_undo_polygon: Dictionary = tube_undo_shape.get_polygon(tube_top_hole_face)
+	_check(tube_undo_shape.validate().is_empty() and (tube_undo_polygon.get("holes", []) as Array).size() == 1 and tube_undo_shape.get_face_triangles(tube_top_hole_face).size() == 24, "set_shape_data restores hole faces and their triangulation (Undo snapshot path)")
 	_pack.shape_defs["tube_test"] = {"id": "tube_test", "name": "Tube test", "data": VoxelContentPack.shape_to_dict(tube_shape)}
 	_pack.voxel_defs["tube_test_voxel"] = {"id": "tube_test_voxel", "name": "Tube test voxel", "registry_id": 991, "render": {"shape": "tube_test"}, "material": "starter", "slots": {"top": {"tile": 5}, "bottom": {"tile": 9}, "side": {"tile": 2}}}
+	var tube_collision_data: Dictionary = _pack.render_polygons_as_collision_data("tube_test")
+	var tube_collision_shape := VoxelContentPack.collision_shape_from_dict(tube_collision_data)
+	_check(tube_collision_shape.validate().is_empty() and (tube_collision_data.get("polygons", []) as Array).size() == 24, "copying a hole-face render shape to collision triangulates the ring (the opening stays empty)")
 	var tube_registry: VoxelRegistry = _pack.build_registry()
 	var tube_alone: Dictionary = tube_registry.debug_mesh_volume({"size": Vector3i(1, 1, 1), "ids": PackedInt32Array([991]), "orientations": PackedByteArray([0])})
 	var tube_alone_stats: Dictionary = tube_alone.get("stats", {})
-	_check(int(tube_alone.get("triangles", 0)) == 40 and int(tube_alone_stats.get("inner_emitted", 0)) == 1, "isolated tube mesh renders the outer shell and 4 inner walls (40 triangles)")
+	_check(int(tube_alone.get("triangles", 0)) == 32 and int(tube_alone_stats.get("inner_emitted", 0)) == 1, "isolated tube mesh renders the outer shell and 4 inner walls (32 triangles)")
 	var tube_surface: Dictionary = (tube_alone.get("surfaces", []) as Array)[0]
 	var tube_vertices: PackedVector3Array = tube_surface.get("vertices", PackedVector3Array())
 	var tube_normals: PackedVector3Array = tube_surface.get("normals", PackedVector3Array())
@@ -199,9 +224,22 @@ func _run() -> void:
 			if absf(uv.x - (0.5 + 0.25 / 4.0)) < 0.002 and absf(uv.y - (0.75 / 4.0)) < 0.002:
 				tube_inner_custom = true
 	_check(tube_inner_vertices == 24 and tube_inner_uv_ok and tube_inner_custom, "inner tube wall UVs use the slot tile offset and pick up edited UVs")
+	var tube_top_vertices := 0
+	var tube_top_uv_ok := true
+	var tube_top_custom := false
+	for i in tube_vertices.size():
+		if tube_normals[i].y > 0.9:
+			tube_top_vertices += 1
+			var top_uv: Vector2 = tube_uvs[i]
+			# starter atlas 4x4, top tile 5 = col 1 row 1 -> [0.25, 0.5]^2.
+			if top_uv.x < 0.249 or top_uv.x > 0.501 or top_uv.y < 0.249 or top_uv.y > 0.501:
+				tube_top_uv_ok = false
+			if absf(top_uv.x - (0.25 + 0.8 / 4.0)) < 0.002 and absf(top_uv.y - (0.25 + 0.2 / 4.0)) < 0.002:
+				tube_top_custom = true
+	_check(tube_top_vertices == 24 and tube_top_uv_ok and tube_top_custom, "top hole face bakes 8 ring triangles with slot tile offset and edited hole UVs")
 	var stone_test_id: int = int(_pack.voxel_defs["stone"]["registry_id"])
 	var tube_plus_above: Dictionary = tube_registry.debug_mesh_volume({"size": Vector3i(1, 2, 1), "ids": PackedInt32Array([991, stone_test_id]), "orientations": PackedByteArray([0, 0])})
-	_check(int((tube_plus_above.get("stats", {}) as Dictionary).get("inner_emitted", 0)) == 1 and int(tube_plus_above.get("triangles", 0)) == 44, "tube inner walls stay visible under a covering neighbour while the neighbour bottom keeps the opening cap")
+	_check(int((tube_plus_above.get("stats", {}) as Dictionary).get("inner_emitted", 0)) == 1 and int(tube_plus_above.get("triangles", 0)) == 38, "tube inner walls stay visible under a covering neighbour while the neighbour bottom keeps the opening cap")
 	var enclosed_ids := PackedInt32Array()
 	enclosed_ids.resize(27)
 	enclosed_ids.fill(stone_test_id)
@@ -559,6 +597,7 @@ func _run() -> void:
 	_check(shape_page._shape.polygon_count() == 5 and shape_page._shape.validate().is_empty(), "shape push/pull commits a valid drawn profile in the unit cube")
 	shape_ws.set_tool("pushpull")
 	await process_frame
+	var volume_before_face_push := float(shape_page._shape.get_mesh_info().get("material_volume", 0.0))
 	var shape_top := -1
 	for i in shape_page._faces.size():
 		var sn: Vector3 = shape_page._faces[i].get("normal", Vector3.UP)
@@ -571,7 +610,7 @@ func _run() -> void:
 		shape_ws.set_push_depth(0.2, true)
 		shape_ws.commit_push()
 		await process_frame
-		_check(shape_page._shape.polygon_count() > 5 and shape_page._shape.validate().is_empty(), "pushing a shape face outward adds a valid extruded prism")
+		_check(float(shape_page._shape.get_mesh_info().get("material_volume", 0.0)) > volume_before_face_push + 0.01 and shape_page._shape.polygon_count() >= 5 and shape_page._shape.validate().is_empty(), "pushing a shape face outward extrudes a valid prism (coplanar faces merge cleanly)")
 	# Contextual face inspector on Forme: select face, rename face, rename slot, Escape/back to general info.
 	shape_ws.set_tool("select")
 	await process_frame
@@ -681,11 +720,12 @@ func _run() -> void:
 		shape_page._select_face(triangle_face)
 		await process_frame
 	_check(triangle_face >= 0 and shape_page._uv_row_buttons.size() == 3 and shape_page._uv_editor.triangles.size() == 3, "triangular face shows 3 numbered UV points and one triangle in the UV editor")
-	# Tube shape in the face inspector: 20 faces, click a visible inner wall through the opening.
+	# Tube shape in the face inspector: merged hole face + click visible inner wall.
 	_pack.shape_defs["tube_ui_test"] = {"id": "tube_ui_test", "name": "Tube UI test", "data": VoxelContentPack.shape_to_dict(tube_shape)}
 	shape_page._select("tube_ui_test", true)
 	await process_frame
 	var tube_front_inner := -1
+	var tube_top_hole := -1
 	for i in shape_page._faces.size():
 		var positions: PackedVector3Array = shape_page._faces[i].get("positions", PackedVector3Array())
 		var on_unit_plane := false
@@ -702,12 +742,43 @@ func _run() -> void:
 				on_unit_plane = true
 		var normal: Vector3 = shape_page._faces[i].get("normal", Vector3.UP)
 		var centroid: Vector3 = shape_page._faces[i].get("centroid", Vector3.ZERO)
+		if normal.y > 0.9 and not (shape_page._faces[i].get("holes", []) as Array).is_empty():
+			tube_top_hole = i
 		if not on_unit_plane and normal.x > 0.9 and centroid.x < 0.4:
 			tube_front_inner = i
-			break
-	_check(shape_page._faces.size() == 20 and tube_front_inner >= 0, "shape page exposes all 20 tube faces (outer shell, split rings, 4 inner walls)")
+	_check(shape_page._faces.size() == 10 and tube_top_hole >= 0 and tube_front_inner >= 0, "shape page exposes the merged tube: top/bottom hole faces, 4 outer walls and 4 inner walls")
 	shape_page._preview.pitch = deg_to_rad(70.0)
 	shape_page._preview._update_camera()
+	await process_frame
+	var hole_center_screen: Vector2 = shape_page._preview.project(Vector3(0.5, 1.0, 0.5))
+	var tube_ring_screen: Vector2 = shape_page._preview.project(Vector3(0.15, 1.0, 0.5))
+	var hole_center_pick: int = shape_ws._pick_face_at(hole_center_screen)
+	var ring_pick: int = shape_ws._pick_face_at(tube_ring_screen)
+	shape_ws.simulate_pointer_moved(tube_ring_screen)
+	shape_ws.simulate_click(tube_ring_screen)
+	await process_frame
+	_check(ring_pick == tube_top_hole and hole_center_pick != tube_top_hole and shape_page._selected_face == tube_top_hole, "clicking the tube top ring selects one hole face; clicking the opening itself does not")
+	_check(shape_page._uv_row_buttons.size() == 8 and shape_page._uv_editor.loop_sizes == PackedInt32Array([4, 4]) and shape_page._uv_editor.triangles.size() == 24 and shape_page._face_info_label.text.contains("1 trou"), "tube top face inspector exposes 8 points (outer 4 + hole 4), 2 UV loops and 8 triangles")
+	shape_page._on_uv_spin_changed(0.75, 4, 0)
+	var edited_hole_poly: Dictionary = shape_page._shape.get_polygon(tube_top_hole)
+	var saved_hole_face: Dictionary = _pack.shape_defs["tube_ui_test"]["data"]["polygons"][tube_top_hole]
+	_check(is_equal_approx((((edited_hole_poly["holes"] as Array)[0] as Dictionary)["uvs"] as PackedVector2Array)[0].x, 0.75) and is_equal_approx(float(((((saved_hole_face["holes"] as Array)[0] as Dictionary)["uvs"] as Array)[0] as Array)[0]), 0.75), "editing a hole vertex U value updates the hole UVs and persists them in shape JSON")
+	var hole_labels := 0
+	var hole_labels_depth := true
+	if shape_ws._overlay_node != null:
+		for child in shape_ws._overlay_node.get_children():
+			if child is Label3D:
+				hole_labels += 1
+				if (child as Label3D).no_depth_test:
+					hole_labels_depth = false
+	_check(hole_labels == 8 and hole_labels_depth, "selected tube hole face shows 8 depth-tested vertex labels (outer 1-4, hole 5-8)")
+	shape_ws.set_tool("pushpull")
+	await process_frame
+	shape_ws.simulate_pointer_moved(tube_ring_screen)
+	shape_ws.simulate_click(tube_ring_screen)
+	await process_frame
+	_check(not shape_ws.is_push_active() and shape_ws._status_label.text.contains("face à trou"), "Pousser/Tirer on a hole face is blocked with a hint so the opening is not filled")
+	shape_ws.set_tool("select")
 	await process_frame
 	var inner_screen: Vector2 = shape_page._preview.project(shape_page._faces[tube_front_inner].get("centroid", Vector3.ZERO))
 	var inner_pick: int = shape_ws._pick_face_at(inner_screen)
@@ -723,7 +794,7 @@ func _run() -> void:
 				tube_labels += 1
 				if (child as Label3D).no_depth_test:
 					tube_depth_tested = false
-	_check(tube_labels == 4 and tube_depth_tested, "selected tube face vertex labels are depth-tested (no bleed through outer walls)")
+	_check(tube_labels == 4 and tube_depth_tested, "selected tube inner wall labels are depth-tested (no bleed through outer walls)")
 	_pack.shape_defs.erase("tube_ui_test")
 	shape_page._select(new_shape_id, true)
 	shape_page._on_delete()

@@ -5,8 +5,10 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <memory>
 #include <string>
+#include <tuple>
 
 #include <godot_cpp/classes/base_material3d.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
@@ -501,6 +503,649 @@ namespace vx
 			return false;
 		}
 
+		struct FaceLayer
+		{
+			std::vector<Vector3> positions;
+			std::vector<Vector2> uvs;
+		};
+
+		struct ShapeFaceRecord
+		{
+			FaceLayer outer;
+			std::vector<FaceLayer> holes;
+			std::string slot;
+			std::string name;
+		};
+
+		bool extract_hole_layers(const godot::Variant &entry, std::vector<FaceLayer> &holes)
+		{
+			holes.clear();
+			if (entry.get_type() != godot::Variant::DICTIONARY)
+			{
+				return false;
+			}
+			const godot::Dictionary dict = entry;
+			if (!dict.has("holes"))
+			{
+				return true;
+			}
+			const godot::Variant raw = dict["holes"];
+			if (raw.get_type() != godot::Variant::ARRAY)
+			{
+				return false;
+			}
+			const godot::Array array = raw;
+			holes.reserve(static_cast<std::size_t>(array.size()));
+			for (int64_t i = 0; i < array.size(); ++i)
+			{
+				if (array[i].get_type() != godot::Variant::DICTIONARY)
+				{
+					return false;
+				}
+				FaceLayer layer;
+				if (!extract_positions(array[i], layer.positions) || layer.positions.size() < 3)
+				{
+					return false;
+				}
+				if (!extract_uvs(array[i], layer.uvs) || layer.uvs.size() != layer.positions.size())
+				{
+					layer.uvs.assign(layer.positions.size(), Vector2(0, 0));
+				}
+				holes.push_back(std::move(layer));
+			}
+			return true;
+		}
+
+		bool face_entry_has_holes(const godot::Variant &entry)
+		{
+			if (entry.get_type() != godot::Variant::DICTIONARY)
+			{
+				return false;
+			}
+			const godot::Dictionary dict = entry;
+			if (!dict.has("holes") || dict["holes"].get_type() != godot::Variant::ARRAY)
+			{
+				return false;
+			}
+			return !(godot::Array(dict["holes"])).is_empty();
+		}
+
+		bool extract_face_layers(const godot::Variant &entry, FaceLayer &outer, std::vector<FaceLayer> &holes)
+		{
+			if (entry.get_type() != godot::Variant::DICTIONARY)
+			{
+				return false;
+			}
+			if (!extract_positions(entry, outer.positions))
+			{
+				return false;
+			}
+			if (!extract_uvs(entry, outer.uvs) || outer.uvs.size() != outer.positions.size())
+			{
+				outer.uvs.assign(outer.positions.size(), Vector2(0, 0));
+			}
+			return extract_hole_layers(entry, holes);
+		}
+
+		bool face_layer_triangles(
+			const FaceLayer &outer,
+			const std::vector<FaceLayer> &holes,
+			const Vector3 &normal,
+			std::vector<std::array<int32_t, 3>> &triangles)
+		{
+			triangles.clear();
+			if (outer.positions.size() < 3)
+			{
+				return false;
+			}
+			if (holes.empty())
+			{
+				std::vector<CsgVertex> vertices;
+				vertices.reserve(outer.positions.size());
+				for (std::size_t i = 0; i < outer.positions.size(); ++i)
+				{
+					vertices.push_back({outer.positions[i], i < outer.uvs.size() ? outer.uvs[i] : Vector2(0, 0)});
+				}
+				return csg_polygon_triangulate_indices(vertices, normal, triangles);
+			}
+			std::vector<CsgVertex> flat;
+			std::vector<int32_t> loop_sizes;
+			flat.reserve(outer.positions.size() + 16);
+			for (std::size_t i = 0; i < outer.positions.size(); ++i)
+			{
+				flat.push_back({outer.positions[i], i < outer.uvs.size() ? outer.uvs[i] : Vector2(0, 0)});
+			}
+			loop_sizes.push_back(static_cast<int32_t>(outer.positions.size()));
+			for (const FaceLayer &hole : holes)
+			{
+				for (std::size_t i = 0; i < hole.positions.size(); ++i)
+				{
+					flat.push_back({hole.positions[i], i < hole.uvs.size() ? hole.uvs[i] : Vector2(0, 0)});
+				}
+				loop_sizes.push_back(static_cast<int32_t>(hole.positions.size()));
+			}
+			return csg_triangulate_face_with_holes(flat, loop_sizes, normal, triangles);
+		}
+
+		bool shape_plane_basis(const Vector3 &normal, Vector3 &u, Vector3 &v)
+		{
+			if (normal.length_squared() < 1.0e-12f)
+			{
+				return false;
+			}
+			const Vector3 n = normal.normalized();
+			const Vector3 helper = std::abs(n.y) < 0.9f ? Vector3(0, 1, 0) : Vector3(1, 0, 0);
+			u = helper.cross(n).normalized();
+			v = n.cross(u);
+			return true;
+		}
+
+		bool point_in_loop2(const Vector2 &p, const std::vector<Vector2> &poly)
+		{
+			bool inside = false;
+			const std::size_t count = poly.size();
+			std::size_t j = count - 1;
+			for (std::size_t i = 0; i < count; ++i)
+			{
+				const Vector2 &a = poly[i];
+				const Vector2 &b = poly[j];
+				if (((a.y > p.y) != (b.y > p.y)) &&
+					(p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x))
+				{
+					inside = !inside;
+				}
+				j = i;
+			}
+			return inside;
+		}
+
+		double loop_signed_area2(const std::vector<Vector2> &poly)
+		{
+			double area = 0.0;
+			for (std::size_t i = 0; i < poly.size(); ++i)
+			{
+				const Vector2 &a = poly[i];
+				const Vector2 &b = poly[(i + 1) % poly.size()];
+				area += static_cast<double>(a.x) * static_cast<double>(b.y) - static_cast<double>(b.x) * static_cast<double>(a.y);
+			}
+			return area * 0.5;
+		}
+
+		// Merge coplanar connected CSG pieces (same plane, slot and optional name) into maximal
+		// planar faces, reconstructing outer loops and holes from the boundary graph. This is
+		// what turns a tube's split top pieces back into one top face with a hole. Groups whose
+		// vertices carry conflicting UVs (or degenerate/ambiguous boundaries) are left split.
+		std::vector<ShapeFaceRecord> merge_coplanar_csg_polygons(const std::vector<CsgPolygon> &polygons)
+		{
+			struct Group
+			{
+				Vector3 normal{0, 1, 0};
+				float w = 0.0f;
+				std::string slot;
+				std::string name;
+				std::vector<const CsgPolygon *> polygons;
+			};
+			std::vector<Group> groups;
+			for (const CsgPolygon &polygon : polygons)
+			{
+				if (polygon.vertices.size() < 3)
+				{
+					continue;
+				}
+				const Vector3 n = polygon.plane.normal;
+				if (n.length_squared() < 1.0e-12f)
+				{
+					continue;
+				}
+				bool placed = false;
+				for (Group &group : groups)
+				{
+					if (group.slot == polygon.slot && group.name == polygon.name &&
+						group.normal.dot(n) > 1.0f - 1.0e-4f &&
+						std::abs(group.w - polygon.plane.w) < 1.0e-3f)
+					{
+						group.polygons.push_back(&polygon);
+						placed = true;
+						break;
+					}
+				}
+				if (!placed)
+				{
+					Group group;
+					group.normal = n;
+					group.w = polygon.plane.w;
+					group.slot = polygon.slot;
+					group.name = polygon.name;
+					group.polygons.push_back(&polygon);
+					groups.push_back(std::move(group));
+				}
+			}
+			std::vector<ShapeFaceRecord> faces;
+			const auto append_original = [&](const Group &group) {
+				for (const CsgPolygon *polygon : group.polygons)
+				{
+					ShapeFaceRecord face;
+					face.slot = group.slot;
+					face.name = group.name;
+					face.outer.positions.reserve(polygon->vertices.size());
+					face.outer.uvs.reserve(polygon->vertices.size());
+					for (const CsgVertex &vertex : polygon->vertices)
+					{
+						face.outer.positions.push_back(vertex.position);
+						face.outer.uvs.push_back(vertex.uv);
+					}
+					faces.push_back(std::move(face));
+				}
+			};
+			for (const Group &group : groups)
+			{
+				if (group.polygons.size() == 1)
+				{
+					append_original(group);
+					continue;
+				}
+				Vector3 plane_u;
+				Vector3 plane_v;
+				if (!shape_plane_basis(group.normal, plane_u, plane_v))
+				{
+					append_original(group);
+					continue;
+				}
+				const Vector3 origin = group.polygons[0]->vertices[0].position;
+				struct UniqueVertex
+				{
+					Vector3 p3;
+					Vector2 p2;
+					Vector2 uv;
+				};
+				std::vector<UniqueVertex> vertices;
+				bool uv_conflict = false;
+				bool group_ok = true;
+				const auto add_vertex = [&](const CsgVertex &vertex) -> int {
+					for (int i = 0; i < static_cast<int>(vertices.size()); ++i)
+					{
+						if ((vertices[static_cast<std::size_t>(i)].p3 - vertex.position).length_squared() < 2.0e-7f)
+						{
+							if (vertices[static_cast<std::size_t>(i)].uv.distance_to(vertex.uv) > 1.0e-3f)
+							{
+								uv_conflict = true;
+							}
+							return i;
+						}
+					}
+					const Vector3 delta = vertex.position - origin;
+					UniqueVertex entry;
+					entry.p3 = vertex.position;
+					entry.p2 = Vector2(delta.dot(plane_u), delta.dot(plane_v));
+					entry.uv = vertex.uv;
+					vertices.push_back(entry);
+					return static_cast<int>(vertices.size()) - 1;
+				};
+				std::vector<std::vector<int>> polygon_ids;
+				for (const CsgPolygon *polygon : group.polygons)
+				{
+					std::vector<int> ids;
+					ids.reserve(polygon->vertices.size());
+					for (const CsgVertex &vertex : polygon->vertices)
+					{
+						ids.push_back(add_vertex(vertex));
+					}
+					// Normalize each piece to CCW around the group normal.
+					std::vector<Vector2> pts;
+					pts.reserve(ids.size());
+					for (int id : ids)
+					{
+						pts.push_back(vertices[static_cast<std::size_t>(id)].p2);
+					}
+					const double area = loop_signed_area2(pts);
+					if (std::abs(area) < 1.0e-8)
+					{
+						group_ok = false;
+						break;
+					}
+					if (area < 0.0)
+					{
+						std::reverse(ids.begin(), ids.end());
+					}
+					polygon_ids.push_back(std::move(ids));
+				}
+				if (!group_ok || uv_conflict)
+				{
+					append_original(group);
+					continue;
+				}
+				// Split every polygon edge at all group vertices lying on it (T-junctions), then
+				// cancel opposite directed sub-edges to keep only the union boundary.
+				std::map<std::pair<int, int>, int> directed;
+				for (const std::vector<int> &ids : polygon_ids)
+				{
+					const int count = static_cast<int>(ids.size());
+					for (int k = 0; k < count && group_ok; ++k)
+					{
+						const int a = ids[static_cast<std::size_t>(k)];
+						const int b = ids[static_cast<std::size_t>((k + 1) % count)];
+						if (a == b)
+						{
+							continue;
+						}
+						const Vector2 pa = vertices[static_cast<std::size_t>(a)].p2;
+						const Vector2 pb = vertices[static_cast<std::size_t>(b)].p2;
+						const Vector2 ab = pb - pa;
+						const float len2 = ab.dot(ab);
+						if (len2 < 1.0e-12f)
+						{
+							group_ok = false;
+							break;
+						}
+						std::vector<std::pair<float, int>> on_edge;
+						on_edge.emplace_back(0.0f, a);
+						on_edge.emplace_back(1.0f, b);
+						for (int c = 0; c < static_cast<int>(vertices.size()); ++c)
+						{
+							if (c == a || c == b)
+							{
+								continue;
+							}
+							const Vector2 pc = vertices[static_cast<std::size_t>(c)].p2;
+							const float t = (pc - pa).dot(ab) / len2;
+							if (t <= 1.0e-5f || t >= 1.0f - 1.0e-5f)
+							{
+								continue;
+							}
+							const Vector2 on = pa + ab * t;
+							if (on.distance_squared_to(pc) < 1.0e-8f)
+							{
+								on_edge.emplace_back(t, c);
+							}
+						}
+						std::sort(on_edge.begin(), on_edge.end(), [](const auto &lhs, const auto &rhs) { return lhs.first < rhs.first; });
+						for (std::size_t e = 0; e + 1 < on_edge.size(); ++e)
+						{
+							const int ca = on_edge[e].second;
+							const int cb = on_edge[e + 1].second;
+							if (ca != cb)
+							{
+								directed[{ca, cb}] += 1;
+							}
+						}
+					}
+				}
+				if (!group_ok)
+				{
+					append_original(group);
+					continue;
+				}
+				std::map<std::pair<int, int>, int> net;
+				for (const auto &entry : directed)
+				{
+					if (entry.second == 0)
+					{
+						continue;
+					}
+					const int a = entry.first.first;
+					const int b = entry.first.second;
+					if (a < b)
+					{
+						net[{a, b}] += entry.second;
+					}
+					else
+					{
+						net[{b, a}] -= entry.second;
+					}
+				}
+				struct BoundaryEdge
+				{
+					int from;
+					int to;
+					bool used = false;
+				};
+				std::vector<BoundaryEdge> edges;
+				std::map<int, std::vector<int>> outgoing;
+				for (const auto &entry : net)
+				{
+					const int value = entry.second;
+					if (value == 0)
+					{
+						continue;
+					}
+					if (std::abs(value) != 1)
+					{
+						group_ok = false;
+						break;
+					}
+					const int from = value > 0 ? entry.first.first : entry.first.second;
+					const int to = value > 0 ? entry.first.second : entry.first.first;
+					edges.push_back({from, to, false});
+					outgoing[from].push_back(static_cast<int>(edges.size()) - 1);
+				}
+				if (!group_ok || edges.size() < 3)
+				{
+					append_original(group);
+					continue;
+				}
+				const float two_pi = 6.28318530717958647692f;
+				std::vector<std::vector<int>> raw_loops;
+				for (std::size_t start = 0; start < edges.size() && group_ok; ++start)
+				{
+					if (edges[start].used)
+					{
+						continue;
+					}
+					std::vector<int> loop;
+					const int start_from = edges[start].from;
+					int prev = edges[start].from;
+					int cur = edges[start].to;
+					edges[start].used = true;
+					loop.push_back(start_from);
+					int guard = 0;
+					while (cur != start_from)
+					{
+						loop.push_back(cur);
+						const int index = cur;
+						int chosen = -1;
+						float best_delta = -1.0f;
+						const Vector2 incoming = vertices[static_cast<std::size_t>(prev)].p2 - vertices[static_cast<std::size_t>(cur)].p2;
+						for (int edge_index : outgoing[index])
+						{
+							if (edges[static_cast<std::size_t>(edge_index)].used)
+							{
+								continue;
+							}
+							const int next_v = edges[static_cast<std::size_t>(edge_index)].to;
+							const Vector2 dir = vertices[static_cast<std::size_t>(next_v)].p2 - vertices[static_cast<std::size_t>(cur)].p2;
+							float delta = std::atan2(incoming.x * dir.y - incoming.y * dir.x, incoming.x * dir.x + incoming.y * dir.y);
+							if (delta < 0.0f)
+							{
+								delta += two_pi;
+							}
+							if (delta > best_delta)
+							{
+								best_delta = delta;
+								chosen = edge_index;
+							}
+						}
+						if (chosen < 0)
+						{
+							group_ok = false;
+							break;
+						}
+						edges[static_cast<std::size_t>(chosen)].used = true;
+						prev = cur;
+						cur = edges[static_cast<std::size_t>(chosen)].to;
+						if (++guard > static_cast<int>(edges.size()) + 4)
+						{
+							group_ok = false;
+							break;
+						}
+					}
+					if (!group_ok)
+					{
+						break;
+					}
+					raw_loops.push_back(std::move(loop));
+				}
+				if (!group_ok)
+				{
+					append_original(group);
+					continue;
+				}
+				// Simplify collinear boundary vertices when their UV is linearly interpolated
+				// (so a segmented cube wall becomes a clean quad again while custom UVs stay).
+				for (std::vector<int> &loop : raw_loops)
+				{
+					bool removed = true;
+					while (removed && loop.size() > 3)
+					{
+						removed = false;
+						for (std::size_t i = 0; i < loop.size(); ++i)
+						{
+							const int ip = loop[(i + loop.size() - 1) % loop.size()];
+							const int ic = loop[i];
+							const int inx = loop[(i + 1) % loop.size()];
+							const Vector2 p = vertices[static_cast<std::size_t>(ic)].p2 - vertices[static_cast<std::size_t>(ip)].p2;
+							const Vector2 q = vertices[static_cast<std::size_t>(inx)].p2 - vertices[static_cast<std::size_t>(ic)].p2;
+							const float cross = p.x * q.y - p.y * q.x;
+							const float lp = p.length();
+							const float lq = q.length();
+							if (lp < 1.0e-7f || lq < 1.0e-7f)
+							{
+								loop.erase(loop.begin() + static_cast<std::ptrdiff_t>(i));
+								removed = true;
+								break;
+							}
+							const float scale = std::max(1.0f, lp * lq);
+							if (std::abs(cross) > 1.0e-6f * scale || p.dot(q) <= 0.0f)
+							{
+								continue;
+							}
+							const float total = (vertices[static_cast<std::size_t>(inx)].p2 - vertices[static_cast<std::size_t>(ip)].p2).length();
+							const float t = total > 1.0e-9f ? lp / total : 0.5f;
+							const Vector2 expected = vertices[static_cast<std::size_t>(ip)].uv.lerp(vertices[static_cast<std::size_t>(inx)].uv, t);
+							if (expected.distance_to(vertices[static_cast<std::size_t>(ic)].uv) < 1.0e-3f)
+							{
+								loop.erase(loop.begin() + static_cast<std::ptrdiff_t>(i));
+								removed = true;
+								break;
+							}
+						}
+					}
+				}
+				struct LoopInfo
+				{
+					std::vector<int> ids;
+					std::vector<Vector2> points;
+					double area = 0.0;
+					bool hole = false;
+					int outer = -1;
+				};
+				std::vector<LoopInfo> loops;
+				for (std::vector<int> &ids : raw_loops)
+				{
+					if (ids.size() < 3)
+					{
+						group_ok = false;
+						break;
+					}
+					LoopInfo info;
+					info.ids = std::move(ids);
+					info.points.reserve(info.ids.size());
+					for (int id : info.ids)
+					{
+						info.points.push_back(vertices[static_cast<std::size_t>(id)].p2);
+					}
+					info.area = loop_signed_area2(info.points);
+					if (std::abs(info.area) < 1.0e-7)
+					{
+						group_ok = false;
+						break;
+					}
+					info.hole = info.area < 0.0;
+					loops.push_back(std::move(info));
+				}
+				if (!group_ok)
+				{
+					append_original(group);
+					continue;
+				}
+				std::vector<int> outer_indices;
+				for (int i = 0; i < static_cast<int>(loops.size()); ++i)
+				{
+					if (!loops[static_cast<std::size_t>(i)].hole)
+					{
+						outer_indices.push_back(i);
+					}
+				}
+				if (outer_indices.empty())
+				{
+					append_original(group);
+					continue;
+				}
+				for (int i = 0; i < static_cast<int>(loops.size()) && group_ok; ++i)
+				{
+					LoopInfo &loop = loops[static_cast<std::size_t>(i)];
+					if (!loop.hole)
+					{
+						continue;
+					}
+					int best_outer = -1;
+					double best_area = 1.0e30;
+					for (int oi : outer_indices)
+					{
+						const LoopInfo &outer = loops[static_cast<std::size_t>(oi)];
+						if (outer.area >= best_area)
+						{
+							continue;
+						}
+						if (point_in_loop2(loop.points[0], outer.points))
+						{
+							best_area = outer.area;
+							best_outer = oi;
+						}
+					}
+					if (best_outer < 0)
+					{
+						group_ok = false;
+						break;
+					}
+					loop.outer = best_outer;
+				}
+				if (!group_ok)
+				{
+					append_original(group);
+					continue;
+				}
+				for (int oi : outer_indices)
+				{
+					const LoopInfo &outer = loops[static_cast<std::size_t>(oi)];
+					ShapeFaceRecord face;
+					face.slot = group.slot;
+					face.name = group.name;
+					for (int id : outer.ids)
+					{
+						face.outer.positions.push_back(vertices[static_cast<std::size_t>(id)].p3);
+						face.outer.uvs.push_back(vertices[static_cast<std::size_t>(id)].uv);
+					}
+					for (int hi = 0; hi < static_cast<int>(loops.size()); ++hi)
+					{
+						const LoopInfo &hole = loops[static_cast<std::size_t>(hi)];
+						if (!hole.hole || hole.outer != oi)
+						{
+							continue;
+						}
+						FaceLayer layer;
+						for (int id : hole.ids)
+						{
+							layer.positions.push_back(vertices[static_cast<std::size_t>(id)].p3);
+							layer.uvs.push_back(vertices[static_cast<std::size_t>(id)].uv);
+						}
+						face.holes.push_back(std::move(layer));
+					}
+					faces.push_back(std::move(face));
+				}
+			}
+			return faces;
+		}
+
 	}
 
 	// ==================================================================
@@ -578,43 +1223,93 @@ namespace vx
 		result.reserve(static_cast<std::size_t>(_polygons.size()));
 		for (int64_t i = 0; i < _polygons.size(); ++i)
 		{
-			std::vector<Vector3> positions;
-			if (!extract_positions(_polygons[i], positions) || positions.size() < 3)
+			FaceLayer outer;
+			std::vector<FaceLayer> holes;
+			if (!extract_face_layers(_polygons[i], outer, holes) || outer.positions.size() < 3)
 			{
 				continue;
 			}
-			std::vector<Vector2> uvs;
-			if (!extract_uvs(_polygons[i], uvs) || uvs.size() != positions.size())
-			{
-				uvs.assign(positions.size(), Vector2(0, 0));
-			}
-			CsgPolygon polygon;
-			polygon.slot = std::string(extract_slot(_polygons[i]).utf8().get_data());
+			const Vector3 normal = polygon_normal(outer.positions);
+			std::string slot_name;
+			std::string face_name;
 			if (_polygons[i].get_type() == godot::Variant::DICTIONARY)
 			{
 				const godot::Dictionary dict = _polygons[i];
+				slot_name = std::string(extract_slot(_polygons[i]).utf8().get_data());
 				if (dict.has("name") && dict["name"].get_type() == godot::Variant::STRING)
 				{
-					polygon.name = std::string(godot::String(dict["name"]).utf8().get_data());
-				}
-			}
-			polygon.vertices.reserve(positions.size());
-			for (std::size_t k = 0; k < positions.size(); ++k)
-			{
-				polygon.vertices.push_back({positions[k], uvs[k]});
-			}
-			polygon.plane.normal = csg_polygon_normal(polygon.vertices);
-			polygon.plane.w = polygon.plane.normal.dot(polygon.vertices[0].position);
-			if (polygon.vertices.size() > 3 && !csg_polygon_is_convex(polygon.vertices, polygon.plane.normal))
-			{
-				for (CsgPolygon &piece : csg_triangulate_concave_polygon(polygon))
-				{
-					result.push_back(std::move(piece));
+					face_name = std::string(godot::String(dict["name"]).utf8().get_data());
 				}
 			}
 			else
 			{
-				result.push_back(std::move(polygon));
+				slot_name = std::string(extract_slot(_polygons[i]).utf8().get_data());
+			}
+			if (holes.empty())
+			{
+				CsgPolygon polygon;
+				polygon.slot = slot_name;
+				polygon.name = face_name;
+				polygon.vertices.reserve(outer.positions.size());
+				for (std::size_t k = 0; k < outer.positions.size(); ++k)
+				{
+					polygon.vertices.push_back({outer.positions[k], k < outer.uvs.size() ? outer.uvs[k] : Vector2(0, 0)});
+				}
+				polygon.plane.normal = csg_polygon_normal(polygon.vertices);
+				polygon.plane.w = polygon.plane.normal.dot(polygon.vertices[0].position);
+				if (polygon.vertices.size() > 3 && !csg_polygon_is_convex(polygon.vertices, polygon.plane.normal))
+				{
+					for (CsgPolygon &piece : csg_triangulate_concave_polygon(polygon))
+					{
+						result.push_back(std::move(piece));
+					}
+				}
+				else
+				{
+					result.push_back(std::move(polygon));
+				}
+				continue;
+			}
+			std::vector<std::array<int32_t, 3>> triangles;
+			if (!face_layer_triangles(outer, holes, normal, triangles))
+			{
+				continue;
+			}
+			std::vector<CsgVertex> flat;
+			flat.reserve(outer.positions.size() + 32);
+			for (std::size_t k = 0; k < outer.positions.size(); ++k)
+			{
+				flat.push_back({outer.positions[k], k < outer.uvs.size() ? outer.uvs[k] : Vector2(0, 0)});
+			}
+			for (const FaceLayer &hole : holes)
+			{
+				for (std::size_t k = 0; k < hole.positions.size(); ++k)
+				{
+					flat.push_back({hole.positions[k], k < hole.uvs.size() ? hole.uvs[k] : Vector2(0, 0)});
+				}
+			}
+			const float plane_w = normal.dot(outer.positions[0]);
+			for (const std::array<int32_t, 3> &tri : triangles)
+			{
+				CsgPolygon piece;
+				piece.slot = slot_name;
+				piece.name = face_name;
+				piece.plane.normal = normal;
+				piece.plane.w = plane_w;
+				piece.vertices.reserve(3);
+				for (int32_t corner = 0; corner < 3; ++corner)
+				{
+					const int32_t src = tri[static_cast<std::size_t>(corner)];
+					if (src < 0 || src >= static_cast<int32_t>(flat.size()))
+					{
+						continue;
+					}
+					piece.vertices.push_back(flat[static_cast<std::size_t>(src)]);
+				}
+				if (piece.vertices.size() == 3)
+				{
+					result.push_back(std::move(piece));
+				}
 			}
 		}
 		return result;
@@ -635,26 +1330,29 @@ namespace vx
 	void VoxelShape::_set_csg_polygons(const std::vector<CsgPolygon> &polygons)
 	{
 		_polygons.clear();
-		for (const CsgPolygon &polygon : polygons)
+		const std::vector<ShapeFaceRecord> faces = merge_coplanar_csg_polygons(polygons);
+		_polygons.resize(static_cast<int64_t>(faces.size()));
+		for (std::size_t i = 0; i < faces.size(); ++i)
 		{
-			godot::Dictionary dict;
-			dict["slot"] = godot::String(polygon.slot.c_str());
-			godot::PackedVector3Array positions;
-			godot::PackedVector2Array uvs;
-			positions.resize(static_cast<int64_t>(polygon.vertices.size()));
-			uvs.resize(static_cast<int64_t>(polygon.vertices.size()));
-			for (std::size_t i = 0; i < polygon.vertices.size(); ++i)
+			const ShapeFaceRecord &face = faces[i];
+			godot::Dictionary dict = make_polygon_dict(godot::String(face.slot.c_str()), face.outer.positions, face.outer.uvs);
+			if (!face.name.empty())
 			{
-				positions[static_cast<int64_t>(i)] = polygon.vertices[i].position;
-				uvs[static_cast<int64_t>(i)] = polygon.vertices[i].uv;
+				dict["name"] = godot::String(face.name.c_str());
 			}
-			dict["positions"] = positions;
-			dict["uvs"] = uvs;
-			if (!polygon.name.empty())
+			if (!face.holes.empty())
 			{
-				dict["name"] = godot::String(polygon.name.c_str());
+				godot::Array hole_array;
+				for (const FaceLayer &hole : face.holes)
+				{
+					godot::Dictionary hole_dict;
+					hole_dict["positions"] = to_packed(hole.positions);
+					hole_dict["uvs"] = to_packed2(hole.uvs);
+					hole_array.push_back(hole_dict);
+				}
+				dict["holes"] = hole_array;
 			}
-			_polygons.push_back(dict);
+			_polygons[static_cast<int64_t>(i)] = dict;
 		}
 	}
 
@@ -716,7 +1414,26 @@ namespace vx
 		{
 			uvs.assign(positions.size(), Vector2(0, 0));
 		}
-		godot::Dictionary polygon = make_polygon_dict(extract_slot(_polygons[index]), positions, uvs);
+		FaceLayer outer;
+		std::vector<FaceLayer> holes;
+		if (!extract_face_layers(_polygons[index], outer, holes))
+		{
+			std::vector<Vector3> outer_positions;
+			std::vector<Vector2> outer_uvs;
+			if (!extract_positions(_polygons[index], outer_positions))
+			{
+				return {};
+			}
+			extract_uvs(_polygons[index], outer_uvs);
+			if (outer_uvs.size() != outer_positions.size())
+			{
+				outer_uvs.assign(outer_positions.size(), Vector2(0, 0));
+			}
+			outer.positions = std::move(outer_positions);
+			outer.uvs = std::move(outer_uvs);
+			holes.clear();
+		}
+		godot::Dictionary polygon = make_polygon_dict(extract_slot(_polygons[index]), outer.positions, outer.uvs);
 		if (_polygons[index].get_type() == godot::Variant::DICTIONARY)
 		{
 			const godot::Dictionary source = _polygons[index];
@@ -724,6 +1441,18 @@ namespace vx
 			{
 				polygon["name"] = source["name"];
 			}
+		}
+		if (!holes.empty())
+		{
+			godot::Array hole_array;
+			for (const FaceLayer &hole : holes)
+			{
+				godot::Dictionary hole_dict;
+				hole_dict["positions"] = to_packed(hole.positions);
+				hole_dict["uvs"] = to_packed2(hole.uvs);
+				hole_array.push_back(hole_dict);
+			}
+			polygon["holes"] = hole_array;
 		}
 		return polygon;
 	}
@@ -843,14 +1572,18 @@ namespace vx
 		{
 			return godot::String("Face invalide.");
 		}
-		std::vector<Vector3> positions;
-		extract_positions(_polygons[index], positions);
-		std::vector<Vector2> uvs;
-		if (!extract_uvs(_polygons[index], uvs) || uvs.size() != positions.size())
+		FaceLayer outer;
+		std::vector<FaceLayer> holes;
+		if (!extract_face_layers(_polygons[index], outer, holes))
 		{
-			uvs.assign(positions.size(), Vector2(0, 0));
+			return godot::String("Face invalide.");
 		}
-		if (vertex_index < 0 || vertex_index >= static_cast<int>(uvs.size()))
+		int total = static_cast<int>(outer.positions.size());
+		for (const FaceLayer &hole : holes)
+		{
+			total += static_cast<int>(hole.positions.size());
+		}
+		if (vertex_index < 0 || vertex_index >= total)
 		{
 			return godot::String("Sommet invalide.");
 		}
@@ -858,9 +1591,51 @@ namespace vx
 		{
 			return godot::String("Les UV doivent rester dans [0,1].");
 		}
-		uvs[static_cast<std::size_t>(vertex_index)] = Vector2(std::clamp(uv.x, 0.0f, 1.0f), std::clamp(uv.y, 0.0f, 1.0f));
+		const Vector2 clamped(std::clamp(uv.x, 0.0f, 1.0f), std::clamp(uv.y, 0.0f, 1.0f));
 		godot::Dictionary dict = _polygons[index];
-		dict["uvs"] = to_packed2(uvs);
+		const int outer_count = static_cast<int>(outer.positions.size());
+		if (vertex_index < outer_count)
+		{
+			if (static_cast<std::size_t>(vertex_index) >= outer.uvs.size())
+			{
+				return godot::String("Sommet invalide.");
+			}
+			outer.uvs[static_cast<std::size_t>(vertex_index)] = clamped;
+			dict["uvs"] = to_packed2(outer.uvs);
+		}
+		else
+		{
+			int local = vertex_index - outer_count;
+			int hole_index = -1;
+			for (int hi = 0; hi < static_cast<int>(holes.size()); ++hi)
+			{
+				const int count = static_cast<int>(holes[static_cast<std::size_t>(hi)].positions.size());
+				if (local < count)
+				{
+					hole_index = hi;
+					break;
+				}
+				local -= count;
+			}
+			if (hole_index < 0 || local < 0 || static_cast<std::size_t>(local) >= holes[static_cast<std::size_t>(hole_index)].uvs.size())
+			{
+				return godot::String("Sommet invalide.");
+			}
+			holes[static_cast<std::size_t>(hole_index)].uvs[static_cast<std::size_t>(local)] = clamped;
+			if (!dict.has("holes") || dict["holes"].get_type() != godot::Variant::ARRAY)
+			{
+				return godot::String("Face invalide.");
+			}
+			godot::Array hole_array = dict["holes"];
+			if (hole_index >= hole_array.size() || hole_array[hole_index].get_type() != godot::Variant::DICTIONARY)
+			{
+				return godot::String("Face invalide.");
+			}
+			godot::Dictionary hole_dict = hole_array[hole_index];
+			hole_dict["uvs"] = to_packed2(holes[static_cast<std::size_t>(hole_index)].uvs);
+			hole_array[hole_index] = hole_dict;
+			dict["holes"] = hole_array;
+		}
 		_polygons[index] = dict;
 		emit_changed();
 		return {};
@@ -873,19 +1648,15 @@ namespace vx
 		{
 			return result;
 		}
-		const std::vector<Vector3> positions = polygon_positions(index);
-		if (positions.size() < 3)
+		FaceLayer outer;
+		std::vector<FaceLayer> holes;
+		if (!extract_face_layers(_polygons[index], outer, holes) || outer.positions.size() < 3)
 		{
 			return result;
 		}
-		std::vector<CsgVertex> vertices;
-		vertices.reserve(positions.size());
-		for (const Vector3 &position : positions)
-		{
-			vertices.push_back({position, Vector2(0, 0)});
-		}
+		const Vector3 normal = polygon_normal(outer.positions);
 		std::vector<std::array<int32_t, 3>> triangles;
-		if (!csg_polygon_triangulate_indices(vertices, polygon_normal(positions), triangles))
+		if (!face_layer_triangles(outer, holes, normal, triangles))
 		{
 			return result;
 		}
@@ -952,22 +1723,23 @@ namespace vx
 			{
 				errors.push_back(prefix + godot::String("slot inconnu (« ") + slot + godot::String(" »)."));
 			}
-			std::vector<Vector2> uvs;
-			if (!extract_uvs(_polygons[i], uvs) || uvs.size() != positions.size())
-			{
-				errors.push_back(prefix + godot::String("le nombre d'UV doit correspondre au nombre de sommets."));
-			}
-			else
-			{
-				for (const Vector2 &uv : uvs)
+			const auto check_layer_uvs = [&](const godot::Variant &entry, std::size_t count, const godot::String &label) {
+				std::vector<Vector2> layer_uvs;
+				if (!extract_uvs(entry, layer_uvs) || layer_uvs.size() != count)
+				{
+					errors.push_back(prefix + label + godot::String("le nombre d'UV doit correspondre au nombre de sommets."));
+					return;
+				}
+				for (const Vector2 &uv : layer_uvs)
 				{
 					if (!std::isfinite(uv.x) || !std::isfinite(uv.y) || uv.x < -1.0e-4f || uv.x > 1.0e-4f + 1.0f || uv.y < -1.0e-4f || uv.y > 1.0e-4f + 1.0f)
 					{
-						errors.push_back(prefix + godot::String("les UV doivent rester dans [0,1]."));
-						break;
+						errors.push_back(prefix + label + godot::String("les UV doivent rester dans [0,1]."));
+						return;
 					}
 				}
-			}
+			};
+			check_layer_uvs(_polygons[i], positions.size(), godot::String());
 			bool finite = true;
 			for (const Vector3 &p : positions)
 			{
@@ -989,13 +1761,90 @@ namespace vx
 					coplanar = false;
 				}
 			}
-			if (!csg_profile_is_valid(positions, normal))
+			const bool outer_simple = csg_profile_is_valid(positions, normal);
+			if (!outer_simple)
 			{
 				errors.push_back(prefix + godot::String("polygone invalide (auto-intersection ou dégénéré)."));
 			}
 			if (!coplanar)
 			{
 				errors.push_back(prefix + godot::String("sommets non coplanaires."));
+			}
+			std::vector<std::vector<Vector3>> hole_positions;
+			bool holes_ok = true;
+			if (_polygons[i].get_type() == godot::Variant::DICTIONARY)
+			{
+				const godot::Dictionary dict = _polygons[i];
+				if (dict.has("holes"))
+				{
+					const godot::Variant raw_holes = dict["holes"];
+					if (raw_holes.get_type() != godot::Variant::ARRAY)
+					{
+						errors.push_back(prefix + godot::String("trous invalides."));
+						holes_ok = false;
+					}
+					else
+					{
+						const godot::Array hole_array = raw_holes;
+						if (hole_array.size() > 8)
+						{
+							errors.push_back(prefix + godot::String("trop de trous (8 maximum)."));
+							holes_ok = false;
+						}
+						for (int64_t hi = 0; hi < hole_array.size(); ++hi)
+						{
+							const godot::String hole_prefix = godot::String("trou ") + godot::String::num_int64(hi + 1) + godot::String(" : ");
+							if (hole_array[hi].get_type() != godot::Variant::DICTIONARY)
+							{
+								errors.push_back(prefix + hole_prefix + godot::String("positions manquantes ou invalides."));
+								holes_ok = false;
+								continue;
+							}
+							std::vector<Vector3> hp;
+							if (!extract_positions(hole_array[hi], hp) || hp.size() < 3 || hp.size() > 32)
+							{
+								errors.push_back(prefix + hole_prefix + godot::String("il faut entre 3 et 32 sommets."));
+								holes_ok = false;
+								continue;
+							}
+							check_layer_uvs(hole_array[hi], hp.size(), hole_prefix);
+							bool hole_finite = true;
+							bool hole_coplanar = true;
+							for (const Vector3 &p : hp)
+							{
+								hole_finite = hole_finite && std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
+								if (std::abs((p - positions[0]).dot(normal)) > 2.0e-3f)
+								{
+									hole_coplanar = false;
+								}
+							}
+							if (!hole_finite)
+							{
+								errors.push_back(prefix + hole_prefix + godot::String("sommets non finis."));
+								holes_ok = false;
+								continue;
+							}
+							if (!hole_coplanar)
+							{
+								errors.push_back(prefix + hole_prefix + godot::String("sommets non coplanaires."));
+								holes_ok = false;
+							}
+							if (!csg_profile_is_valid(hp, normal))
+							{
+								errors.push_back(prefix + hole_prefix + godot::String("polygone invalide (auto-intersection ou dégénéré)."));
+								holes_ok = false;
+							}
+							hole_positions.push_back(std::move(hp));
+						}
+					}
+				}
+			}
+			if (outer_simple && coplanar && holes_ok && !hole_positions.empty())
+			{
+				if (!csg_face_with_holes_is_valid(positions, hole_positions, normal))
+				{
+					errors.push_back(prefix + godot::String("trou(s) invalide(s) (intersection, sommet hors contour ou géométrie dégénérée)."));
+				}
 			}
 		}
 		return errors;
@@ -1074,6 +1923,10 @@ namespace vx
 		{
 			return godot::String("Face invalide.");
 		}
+		if (face_entry_has_holes(_polygons[index]))
+		{
+			return godot::String("Face à trou : extrusion directe impossible (utilisez un profil).");
+		}
 		if (std::abs(depth) < 1.0e-4f)
 		{
 			return godot::String("Profondeur trop faible.");
@@ -1099,6 +1952,10 @@ namespace vx
 		if (face_index < 0 || face_index >= _polygons.size())
 		{
 			return godot::String("Face invalide.");
+		}
+		if (face_entry_has_holes(_polygons[face_index]))
+		{
+			return godot::String("Face à trou : extrusion directe impossible.");
 		}
 		const std::vector<Vector3> face_positions = polygon_positions(face_index);
 		if (face_positions.size() < 3)
@@ -1324,7 +2181,7 @@ namespace vx
 		const std::vector<CsgPolygon> polygons = _csg_polygons();
 		const CsgShapeAnalysis analysis = csg_analyze_shape(polygons);
 		godot::Dictionary info;
-		info["polygons"] = analysis.polygon_count;
+		info["polygons"] = polygon_count();
 		info["triangles"] = analysis.triangle_count;
 		info["shells"] = static_cast<int>(analysis.shells.size());
 		info["outer_shells"] = analysis.outer_shells;

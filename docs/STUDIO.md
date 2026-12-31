@@ -121,14 +121,21 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   U/V SpinBoxes (0..1, step 0.01). UV edits persist to the shape JSON `uvs`; a full drag is
   one undo step (Ctrl+Z restores previous UVs) and the mesher adds each slot's tile/span
   offset when baking chunk vertices. **Through-holes/tubes**: pushing a profile on a face
-  inward by the full depth (`-1.00`) carves a hole through the shape; CSG splits the ring
-  faces into convex pieces (continuous UVs) and adds the inner tube walls, all listed in the
-  face list and editable (for a closed tube: 20 faces, 4 inner walls). Visible inner walls
-  can be clicked through the opening; vertex labels/dots are depth-tested so hidden inner
-  faces no longer show through outer walls.
+  inward by the full depth (`-1.00`) carves a hole through the shape; after CSG, coplanar
+  pieces merge so the top and bottom rings become **single faces with holes** (outer loop +
+  hole loop) and the inner walls stay separate editable inner-shell faces (closed square
+  tube: 10 faces = 2 hole faces + 4 outer walls + 4 inner walls). A hole face shows all its
+  points numbered outer loop first then hole loop (e.g. 1–4 outer, 5–8 hole), the UV square
+  draws the outer and hole outlines with 8 triangles connecting them, the per-vertex rows
+  edit outer and hole UVs alike, and the info line reports `8 sommets · 1 trou · 8 triangles
+  · aire 0.8400`. Clicking the ring selects the hole face; clicking inside the opening does
+  not. Visible inner walls can be clicked through the opening; vertex labels/dots are
+  depth-tested so hidden inner faces do not bleed through outer walls; Pousser/Tirer on a
+  hole face is blocked with a hint so the opening is not filled.
 - **Forme**: shared workspace constrained to the unit cube, contextual face inspector +
-  numbered 3D face points + 2D UV editor, general shape info (clickable face list), slot
-  picker for y=0 profiles, clear via the document bar, Undo/Redo.
+  numbered 3D face points + 2D UV editor (including faces with holes for tube rings), general
+  shape info (clickable face list), slot picker for y=0 profiles, clear via the document
+  bar, Undo/Redo.
 - **Collision**: geometry-only shared workspace constrained to the unit cube, clear via the
   document bar, Undo/Redo, explicit **Importer rendu → collision** copy menu with confirmation
   (no link).

@@ -55,6 +55,18 @@ namespace vx
 	// Non-convex polygons are split into triangles (UVs/slot/name preserved); convex polygons
 	// are returned as-is so quads/triangles keep their existing bake layout.
 	[[nodiscard]] std::vector<CsgPolygon> csg_triangulate_concave_polygon(const CsgPolygon &polygon);
+	// Polygon-with-holes ear clipping. `vertices` flattens the outer loop followed by each
+	// hole loop; `loop_sizes[0]` is the outer loop size, the rest are hole loop sizes.
+	// Returned triangles index the flattened vertex list and cover outer minus holes.
+	[[nodiscard]] bool csg_triangulate_face_with_holes(
+		const std::vector<CsgVertex> &vertices,
+		const std::vector<int32_t> &loop_sizes,
+		const Vector3 &normal,
+		std::vector<std::array<int32_t, 3>> &triangles);
+	[[nodiscard]] bool csg_face_with_holes_is_valid(
+		const std::vector<Vector3> &outer,
+		const std::vector<std::vector<Vector3>> &holes,
+		const Vector3 &normal);
 	[[nodiscard]] std::vector<CsgPolygon> csg_make_box(
 		const Vector3 &minimum,
 		const Vector3 &maximum,

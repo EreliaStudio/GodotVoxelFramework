@@ -2,6 +2,49 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.34.0] — 2026-12-31
+
+Faces with holes: the tube top/bottom rings become single hole faces with hole-loop UV editing.
+
+### Added
+
+- **Faces with holes** (`VoxelShape` polygon dict `holes: [{positions, uvs}]`): validation
+  (simple loops 3–32 vertices, coplanar, holes strictly inside the outer loop,
+  non-intersecting, max 8 holes, UVs in `[0,1]`), `get_polygon()` returns `holes`,
+  `set_face_uv()` addresses outer + hole vertices sequentially, `get_face_triangles()`
+  ear-clips outer minus holes (square ring: 8 triangles), `build_preview_mesh()`/CSG/
+  registry/mesher bake hole faces as triangles with UVs preserved, and `shape_to_dict`/
+  `shape_from_dict`/`set_shape_data` (Undo) preserve holes.
+- **Coplanar CSG merge**: after CSG operations, coplanar pieces sharing plane/slot/name are
+  merged back into maximal planar faces via boundary-graph reconstruction (T-junction edge
+  splitting, opposite-edge cancellation, loop tracing, collinear+linear-UV simplification,
+  hole containment). A tube (profile pushed through at depth `-1` or `subtract_box`) now
+  yields 10 logical faces: 2 faces with holes (top/bottom ring), 4 outer walls, 4 inner
+  walls (32 triangles, 8 per ring face). Conflicting-UV groups safely stay split.
+- **Shared C++ hole triangulation helpers** in `voxel_csg.*`:
+  `csg_triangulate_face_with_holes` (visible bridge insertion + ear clipping + area check)
+  and `csg_face_with_holes_is_valid`.
+- **Forme inspector / UV editor / 3D overlay**: `VoxelUvEditor` supports `loop_sizes`
+  (outer + hole loop outlines, 8 hole-aware triangles, numbered hole points); `_collect_faces`
+  exposes `holes`, `all_positions`, `loop_sizes`; info line shows `8 sommets · 1 trou · 8
+  triangles · aire 0.8400`; hole vertices are editable via drag or U/V fields and persist in
+  shape JSON; face picking excludes hole interiors (ring click selects the hole face, opening
+  click does not); hole-hole and outer-loop outlines/numbering are rendered (outer 1–4, hole
+  5–8, hole labels placed on the hole side); Pousser/Tirer on a hole face is blocked with a
+  hint so the opening is not filled.
+- **Collision copy** triangulates hole faces when copying render geometry to collision
+  (opening stays empty).
+- **Tests**: `tests/tests.gd` +11 checks (**301 contract assertions; full suite 1005
+  assertions**) covering merged tube faces (10 faces, 2 hole faces), hole validation/reject
+  outside hole, JSON/Undo hole round-trip, 8-triangle ring triangulation, hole UV edit +
+  tile offset bake, collision copy triangulation, 38-triangle covered tube mesh, 8-point hole
+  face inspector + UV loops, ring/opening picking, hole vertex persistence and the
+  Pousser/Tirer hole guard.
+- New screenshot `docs/screenshots/creator-shape-hole.png`; refreshed `screens-overview.png`;
+  docs updated (README, ARCHITECTURE, STUDIO, VOXELS_AND_MODELS, CONTENT_PACK,
+  VOXEL_VERTICAL_SLICE, MINI_MINECRAFT, MINI_MINECRAFT_SCREENS, addon README); version
+  0.34.0.
+
 ## [0.33.0] — 2026-12-31
 
 Through-hole / tube shapes validated end to end (CSG, UV editor, chunk mesher, overlay).

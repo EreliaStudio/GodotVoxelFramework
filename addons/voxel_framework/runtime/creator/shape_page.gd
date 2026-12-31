@@ -398,6 +398,7 @@ func _refresh_face_panel() -> void:
 	_face_name_edit.text = face_name
 	_face_slot_edit.text = str(face.get("slot", ""))
 	var positions: PackedVector3Array = face.get("positions", PackedVector3Array())
+	var all_positions: PackedVector3Array = face.get("all_positions", positions)
 	var normal: Vector3 = face.get("normal", Vector3.UP)
 	var tri_indices: PackedInt32Array = face.get("triangles", PackedInt32Array())
 	var area := 0.0
@@ -406,17 +407,22 @@ func _refresh_face_panel() -> void:
 			var ia: int = tri_indices[t]
 			var ib: int = tri_indices[t + 1]
 			var ic: int = tri_indices[t + 2]
-			if ia >= 0 and ib >= 0 and ic >= 0 and ia < positions.size() and ib < positions.size() and ic < positions.size():
-				area += (positions[ib] - positions[ia]).cross(positions[ic] - positions[ia]).length() * 0.5
-	elif positions.size() >= 3:
-		for i in range(1, positions.size() - 1):
-			area += (positions[i] - positions[0]).cross(positions[i + 1] - positions[0]).length() * 0.5
-	_face_info_label.text = "%d sommets · %d triangles · aire %.4f\nNormale (%.2f, %.2f, %.2f)" % [positions.size(), tri_indices.size() / 3, area, normal.x, normal.y, normal.z]
+			if ia >= 0 and ib >= 0 and ic >= 0 and ia < all_positions.size() and ib < all_positions.size() and ic < all_positions.size():
+				area += (all_positions[ib] - all_positions[ia]).cross(all_positions[ic] - all_positions[ia]).length() * 0.5
+	elif all_positions.size() >= 3:
+		for i in range(1, all_positions.size() - 1):
+			area += (all_positions[i] - all_positions[0]).cross(all_positions[i + 1] - all_positions[0]).length() * 0.5
+	var hole_count: int = (face.get("holes", []) as Array).size()
+	var info_text := "%d sommets" % all_positions.size()
+	if hole_count > 0:
+		info_text += " · %d trou%s" % [hole_count, "s" if hole_count > 1 else ""]
+	info_text += " · %d triangles · aire %.4f\nNormale (%.2f, %.2f, %.2f)" % [tri_indices.size() / 3, area, normal.x, normal.y, normal.z]
+	_face_info_label.text = info_text
 	var uvs: PackedVector2Array = face.get("uvs", PackedVector2Array())
 	if _selected_face_vertex >= uvs.size():
 		_selected_face_vertex = -1
 	if _uv_editor != null:
-		_uv_editor.set_uvs(uvs, _selected_face_vertex, tri_indices)
+		_uv_editor.set_uvs(uvs, _selected_face_vertex, tri_indices, face.get("loop_sizes", PackedInt32Array()))
 	_rebuild_uv_rows(uvs)
 	_updating_inspector = false
 
@@ -748,14 +754,39 @@ func _collect_faces() -> void:
 		var positions: PackedVector3Array = polygon.get("positions", PackedVector3Array())
 		if positions.size() < 3:
 			continue
+		var outer_uvs: PackedVector2Array = polygon.get("uvs", PackedVector2Array())
+		var all_positions := PackedVector3Array()
+		all_positions.append_array(positions)
+		var all_uvs := PackedVector2Array()
+		all_uvs.append_array(outer_uvs)
+		var loop_sizes := PackedInt32Array()
+		loop_sizes.append(positions.size())
+		var face_holes: Array = []
+		for hole_variant in polygon.get("holes", []):
+			if not (hole_variant is Dictionary):
+				continue
+			var hole: Dictionary = hole_variant
+			var hole_positions: PackedVector3Array = hole.get("positions", PackedVector3Array())
+			if hole_positions.size() < 3:
+				continue
+			var hole_uvs: PackedVector2Array = hole.get("uvs", PackedVector2Array())
+			if hole_uvs.size() != hole_positions.size():
+				hole_uvs.resize(hole_positions.size())
+			face_holes.append({"positions": hole_positions, "uvs": hole_uvs})
+			all_positions.append_array(hole_positions)
+			all_uvs.append_array(hole_uvs)
+			loop_sizes.append(hole_positions.size())
 		_faces.append({
 			"positions": positions,
+			"holes": face_holes,
+			"all_positions": all_positions,
 			"normal": _shape.face_normal(i),
 			"centroid": _shape.face_centroid(i),
 			"slot": str(polygon.get("slot", "")),
 			"name": str(polygon.get("name", "")),
-			"uvs": polygon.get("uvs", PackedVector2Array()),
+			"uvs": all_uvs,
 			"triangles": _shape.get_face_triangles(i),
+			"loop_sizes": loop_sizes,
 		})
 
 
