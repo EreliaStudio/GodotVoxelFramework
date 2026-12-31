@@ -55,6 +55,7 @@ game layer (`examples/`, Erelia, Vaylora, future projects).
 | Need | Current state | Proposal |
 | --- | --- | --- |
 | Rich voxel look (glow, torches, many materials/textures) | One `StandardMaterial3D` opaque + one translucent for the whole registry; single atlas | Material profiles (material-owned textures) + per-material render groups + per-slot materials + render parts + emissive/glow |
+| Voxel obstacles/collision decoupled from visuals | Collision derived from all rendered triangles; every non-air voxel is solid | Explicit `collision` per voxel: `none` (traversable vines/grass/flames/fluids) or dedicated lightweight collider data (boxes/convex, no slots/UV) independent from render shape/render parts |
 | Realistic voxel lighting | Sun/ambient hardcoded; no light emission | Emissive materials + data-driven pooled `OmniLight3D`/`SpotLight3D` with shadows/budget/culling derived from luminous voxels; Godot PBR/environment lighting; no voxel light propagation |
 | Animated voxel frames (torches, flames, panels) | None | First-class material flipbook/UV-scroll frames + voxel render parts (`cross_planes`, `quad`, `box`) with per-part materials and per-voxel phase; models/effects for moving geometry |
 | Generic entities/world objects | Pure visual entities only; placed by game code | Entity definitions/instances, components, streaming placement, replication, persistence |
@@ -111,6 +112,9 @@ game layer (`examples/`, Erelia, Vaylora, future projects).
 - Animated frames: flipbook sheets + rows/cols/fps/loop/phase as material data; decide how
   many render-part primitives in V1 (`quad`, `cross_planes`, `box`) and whether Studio needs
   sheet authoring/import tooling later.
+- Colliders: primitive set (boxes/convex/trimesh) and chunk collision build/caching strategy;
+  confirm `collision: none` vs collider id explicit on every voxel definition (no render
+  shape fallback).
 - Animation rigs: add an optional `articulation` name on model nodes (recommended), or a
   separate `rig` content type?
 - Entity extension: component composition (recommended) vs subclass-only, or both?
