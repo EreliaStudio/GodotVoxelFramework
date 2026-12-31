@@ -13,6 +13,7 @@ var server: VoxelServer
 
 var _bodies: Dictionary = {}
 var _inputs: Dictionary = {}
+var _forced: Dictionary = {}
 var _snapshot_timer: float = 0.0
 
 
@@ -36,6 +37,7 @@ func clear() -> void:
 			body.queue_free()
 	_bodies.clear()
 	_inputs.clear()
+	_forced.clear()
 
 
 func _disconnect_server() -> void:
@@ -92,6 +94,7 @@ func remove_player(peer_id: int) -> void:
 		body.queue_free()
 	_bodies.erase(peer_id)
 	_inputs.erase(peer_id)
+	_forced.erase(peer_id)
 
 
 ## Stores the latest sanitized input command for a player (server-side validation).
@@ -106,6 +109,7 @@ func teleport_player(peer_id: int, pos: Vector3, yaw = null, p_broadcast: bool =
 	var body := get_body(peer_id)
 	if body == null:
 		return false
+	_forced.erase(peer_id)
 	body.global_position = pos
 	body.velocity = Vector3.ZERO
 	if yaw != null:
@@ -115,6 +119,92 @@ func teleport_player(peer_id: int, pos: Vector3, yaw = null, p_broadcast: bool =
 	if p_broadcast:
 		_push_state(peer_id)
 	return true
+
+
+func is_forced(peer_id: int) -> bool:
+	return _forced.has(peer_id)
+
+
+static func _to_vec3(value: Variant) -> Variant:
+	if value is Vector3:
+		return value
+	if value is Array and (value as Array).size() >= 3:
+		return Vector3(float(value[0]), float(value[1]), float(value[2]))
+	return null
+
+
+## Server-side scripted/forced movement: drives the authoritative body along a polyline over
+## `duration` seconds (constant speed), ignoring client input and collisions; every state is
+## broadcast through the normal 20 Hz `set_player_state` path. `duration <= 0` teleports to the
+## last waypoint. A `yaw` (optional) is replicated to remote proxies.
+func force_move(peer_id: int, points: Array, duration: float, yaw = null) -> bool:
+	var body := get_body(peer_id)
+	if body == null or points.is_empty():
+		return false
+	var parsed: Array = []
+	for point in points:
+		var pos = _to_vec3(point)
+		if pos is Vector3:
+			parsed.append(pos)
+	if parsed.is_empty():
+		return false
+	if yaw != null:
+		var current: Dictionary = (_inputs.get(peer_id, MiniPlayerMotion.neutral_input(body.yaw, body.pitch, body.third_person)) as Dictionary).duplicate(true)
+		current["yaw"] = float(yaw)
+		_inputs[peer_id] = MiniPlayerMotion.sanitize_input(current)
+		body.yaw = float(current["yaw"])
+	if duration <= 0.0:
+		return teleport_player(peer_id, parsed[parsed.size() - 1], yaw, true)
+	var path: Array = [body.global_position]
+	for pos_variant in parsed:
+		if (pos_variant as Vector3).distance_squared_to(path[path.size() - 1]) > 0.000001:
+			path.append(pos_variant)
+	var segments: Array = []
+	var total := 0.0
+	for i in range(1, path.size()):
+		var seg_len: float = (path[i] as Vector3).distance_to(path[i - 1])
+		segments.append(seg_len)
+		total += seg_len
+	_forced[peer_id] = {
+		"path": path,
+		"segments": segments,
+		"total": total,
+		"elapsed": 0.0,
+		"duration": maxf(duration, 0.0001),
+	}
+	body.velocity = Vector3.ZERO
+	return true
+
+
+func _sample_forced(forced: Dictionary, t: float) -> Vector3:
+	var path: Array = forced.get("path", [])
+	if path.is_empty():
+		return Vector3.ZERO
+	var total := float(forced.get("total", 0.0))
+	if total <= 0.000001:
+		return path[path.size() - 1]
+	var distance := total * clampf(t, 0.0, 1.0)
+	var segments: Array = forced.get("segments", [])
+	for i in segments.size():
+		var seg_len := float(segments[i])
+		if distance <= seg_len or i == segments.size() - 1:
+			var local_t := clampf(distance / maxf(seg_len, 0.000001), 0.0, 1.0)
+			return (path[i] as Vector3).lerp(path[i + 1], local_t)
+		distance -= seg_len
+	return path[path.size() - 1]
+
+
+func _advance_forced(peer_id: int, body: CharacterBody3D, delta: float) -> void:
+	var forced: Dictionary = _forced[peer_id]
+	forced["elapsed"] = float(forced["elapsed"]) + delta
+	var t := clampf(float(forced["elapsed"]) / float(forced["duration"]), 0.0, 1.0)
+	var sample := _sample_forced(forced, t)
+	var old_pos := body.global_position
+	body.global_position = sample
+	body.velocity = (sample - old_pos) / maxf(delta, 0.0001) if delta > 0.0 else Vector3.ZERO
+	if t >= 1.0:
+		body.velocity = Vector3.ZERO
+		_forced.erase(peer_id)
 
 
 func _on_peer_joined(peer_id: int, info: Dictionary) -> void:
@@ -186,7 +276,9 @@ func _physics_process(delta: float) -> void:
 		var body := get_body(peer_id)
 		if body == null:
 			continue
-		if _chunks_loaded_for(body):
+		if _forced.has(peer_id):
+			_advance_forced(peer_id, body, delta)
+		elif _chunks_loaded_for(body):
 			var input: Dictionary = _inputs.get(peer_id, MiniPlayerMotion.neutral_input(body.yaw, body.pitch, body.third_person))
 			body.apply_input(input, delta)
 		if push_now:

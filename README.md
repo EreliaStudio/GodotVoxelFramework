@@ -1,6 +1,6 @@
 # Godot Voxel Framework
 
-**v0.23.0 — generic voxel framework (addon) + separate example game layer: generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, translucent voxels), pure streaming/meshing `VoxelWorld` with an external chunk source (no built-in terrain generator), example biomes driving generated terrain surfaces and tree density, generic pass/column-pass interfaces + pipeline engine (column cache, prefab buffer/markers, threaded execution) with **no built-in generation algorithm** (Perlin, data profiles, terrain rules, caves/ores/scatter live in the example/game layer) + native C++ pass interface header, server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet transport (`VoxelServer`/`VoxelClient`, multi-world hosting/switching, per-player streaming, optional server-authoritative player states; solo/host/dedicated/menu orchestration stays in the example game layer), server-simulated FPS/TPS movement with client prediction/reconciliation in the example, multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
+**v0.24.0 — generic voxel framework (addon) + separate example game layer: generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, translucent voxels), pure streaming/meshing `VoxelWorld` with an external chunk source (no built-in terrain generator), example biomes driving generated terrain surfaces and tree density, generic pass/column-pass interfaces + pipeline engine (column cache, prefab buffer/markers, threaded execution) with **no built-in generation algorithm** (Perlin, data profiles, terrain rules, caves/ores/scatter live in the example/game layer) + native C++ pass interface header, server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet transport (`VoxelServer`/`VoxelClient`, multi-world hosting/switching, per-player streaming, optional server-authoritative player states; solo/host/dedicated/menu orchestration stays in the example game layer), server-simulated FPS/TPS movement with client prediction/reconciliation in the example, generic data-only server script/timeline runner (`VoxelScriptRunner`, replicated to all clients; concrete actions like forced movement/cutscene camera live in the example), multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
 This repository separates **the framework from the game**:
 
 - **`addons/voxel_framework/`** — the reusable framework: data-only content packs, visual
@@ -114,6 +114,13 @@ descriptors or a full `VoxelCreatorPage` subclass — through `VoxelCreator.regi
 [`examples/mini_minecraft/mini_game_content.gd`](examples/mini_minecraft/mini_game_content.gd). Full guide:
 [docs/EXTENDING_CONTENT.md](docs/EXTENDING_CONTENT.md).
 
+**Server-side scripts** run data-only timelines on the authoritative server with game-registered
+actions and replicate their steps to every client through `VoxelScriptRunner` (`voxel_script`
+payloads): the example ships `mods/mini_minecraft/scripts/` (`spawn_cutscene.json`,
+`forced_walk.json`), `MiniServerScripts` (`force_move`, `camera`), server-side forced player
+paths in `MiniServerPlayers` and the client/host `MiniCutsceneDirector` (camera shots +
+control lock). See [docs/SCRIPTS.md](docs/SCRIPTS.md).
+
 Under the hood the world uses a **Sparkle-style occlusion mesher** (exact partial-face clipping,
 orientations, inner shells, neighbour-chunk occlusion, persistent template/cache reuse) and a
 **multi-observer streamer** (chunks streamed around the local player *and* networked players,
@@ -138,6 +145,7 @@ addons/voxel_framework/        THE FRAMEWORK (library, zero game rules, no impor
   runtime/prefab/              PrefabStore/Editor/Stage/FlyCamera + PrefabRuntime (blocks + markers)
   runtime/visual/              generic visual entity catalogue: entity content type/page, VoxelVisualEntity, VoxelVisualPreview
   runtime/generator/           generic VoxelGenerator engine + pass/column interfaces + VoxelPrefabBuffer (no concrete passes)
+  runtime/scripting/           VoxelScriptRunner: data-only server timelines, game-registered actions, voxel_script replication
   runtime/net/                 VoxelNetworkChannel, VoxelServer, VoxelClient (transport only, no session modes)
   runtime/save/                VoxelSaveStore JSON slots + journal capture/restore
 
@@ -146,13 +154,15 @@ examples/mini_minecraft/       EXAMPLE GAME LAYER (consumer, template to copy)
   mini_server_launcher.gd      example session helper: hidden `--voxel-server` subprocess launcher for solo
   mini_remote_player_proxy.gd  example remote-player avatar driven by replicated player state
   mini_player_motion.gd        shared input -> CharacterBody3D movement step (prediction + server bodies)
-  mini_server_players.gd       example server-side player simulation (input validation, 20 Hz state push)
+  mini_server_players.gd       example server-side player simulation (input validation, 20 Hz state push, forced paths)
+  mini_server_scripts.gd       example server script wrapper: loads mods scripts, registers force_move/camera
+  mini_cutscene_director.gd    example client/host visual handler: camera shots + control lock from voxel_script payloads
   mini_world_generator.gd      game pass pipeline (height + pack biomes + spawn prefabs at origin + biome-density trees/rocks)
   generation/                  game-layer passes (MiniGenerationData, MiniDataTerrainPass, MiniBiomePass, prefab/cave/ore/replace passes)
   mini_game_visuals.gd         game-seeded pure visual entities (golem sentinel, statue guardian)
   mini_game_content.gd         game custom content type + page example (`biome` / Biomes, used by generation)
   player.gd                    demo FPS/TPS controller (prefabs live in server-only mods/mini_minecraft/prefabs/)
-mods/mini_minecraft/          SERVER-ONLY data (never sent to clients, outside pack hash): prefabs/ + generation/
+mods/mini_minecraft/          SERVER-ONLY data (never sent to clients, outside pack hash): prefabs/ + generation/ + scripts/
 ```
 
 ### Generic visual entity catalogue (declared once, reused by every game)
@@ -423,6 +433,12 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   shared cache, subclass hook, no attached effect nodes/fields), 3D preview, Studio page CRUD
   and the example entities.
 - `tests/generator_test.gd` — **101 assertions** on the framework pass interface/engine and the example game-layer passes: context buffers/hashes/noise, pass ordering/callables/alias, column cache hits/bounded eviction, prefab buffer buckets/spill/eviction and markers, anchor marker placement (rotation, `origin` ignored, opt-out, placement pass, scatter reach), runtime `WorkerThreadPool` threaded generation, negative-Y generation/streaming, demo pipeline, and the example passes (`MiniDataTerrainPass` layers/flat regions/rules, `MiniBiomePass` biome selection/surface/tree-density scaling, `MiniPrefabPlacementPass`/`MiniPrefabScatterPass` filters/variants/jitter/markers, `MiniCavesPass`/`MiniOreVeinsPass`/`MiniReplacePass`).
+- `tests/script_test.gd` — **18 assertions**: generic `VoxelScriptRunner` (script validation,
+  JSON directory loading, sorted timeline steps, immediate `at = 0` steps, context override,
+  registered actions, unknown-action errors, stop/finished payloads) and example
+  server-side scripts on a real host session + real client subprocess (controls lock, host
+  camera override, remote `voxel_script` lifecycle/camera/force_move payloads, server-side
+  forced movement of all players visible in both authoritative and client states).
 - `tests/multiplayer_test.gd` — **61 real ENet assertions**: dedicated server subprocess +
   two client subprocesses at different areas (handshake/game_ready, 30-chunk per-player
   streaming union + remote-player auto observers, bidirectional edits, events, player table,
@@ -463,9 +479,9 @@ scripts/build.sh
 GODOT=/path/to/godot scripts/test.sh
 ```
 
-The full suite currently runs **803 headless assertions** (207 contract + 32 occlusion + 58
-streaming + 117 extensibility + 41 shared foundation + 44 visual entities + 101 generator + 61
-real ENet multiplayer + 60 save/load + 23 walkability + 59 studio integration).
+The full suite currently runs **821 headless assertions** (207 contract + 32 occlusion + 58
+streaming + 117 extensibility + 41 shared foundation + 44 visual entities + 101 generator + 18
+script runtime + 61 real ENet multiplayer + 60 save/load + 23 walkability + 59 studio integration).
 
 ## Repository layout
 
@@ -486,6 +502,7 @@ addons/voxel_framework/
   runtime/prefab/                 PrefabEditor, PrefabStage, PrefabFlyCamera, PrefabStore, PrefabRuntime
   src/world/voxel_generation_pass.hpp generic native C++ pass/column-pass interface (header only, no implementations)
   runtime/generator/              generic VoxelGenerator engine, pass/column interfaces, VoxelPrefabBuffer (no concrete passes)
+  runtime/scripting/              VoxelScriptRunner: data-only server timeline scripts, game actions, replication payloads
   runtime/net/                    VoxelNetworkChannel, VoxelServer, VoxelClient (transport only)
   runtime/save/voxel_save_store.gd JSON save slots + journal capture/restore helpers
   runtime/visual/                 VoxelVisualKit, VoxelVisualEntity, VoxelVisualPreview (pure visual entities catalogue)
@@ -493,6 +510,8 @@ examples/mini_minecraft/          separate example game layer built from the fra
   main.gd, main.tscn, player.gd   main menu, solo/host/join/dedicated sessions, saves, FPS/TPS player, studio wiring
   mini_server_launcher.gd         solo/dedicated subprocess launcher + CLI/arg/ready-file helpers (game layer)
   mini_remote_player_proxy.gd     example remote-player proxy avatar (game layer)
+  mini_server_scripts.gd          example server script wrapper + force_move/camera actions
+  mini_cutscene_director.gd       example camera/controls client handler for voxel_script payloads
   mini_world_generator.gd         example pipeline registering game-layer passes (no chunk algorithm in addon)
   generation/                     game-layer passes + data/profile loader (MiniGenerationData, MiniDataTerrainPass, MiniBiomePass, MiniPrefab*Pass, ...)
   mini_game_visuals.gd            example seeded pure visual entities
@@ -501,7 +520,7 @@ mods/mini_minecraft/              server-only mods data: prefabs/ (spawn_room, p
 starter_pack/                     bundled data-only content pack (v1.1.0)
 tools/                            starter pack generator, Sparkle shape fixtures, validate, capture
 tests/                            tests.gd, occlusion_test.gd, world_streaming_test.gd, extensibility_test.gd, shared_foundation_test.gd, visual_test.gd, generator_test.gd, multiplayer_test.gd, save_load_test.gd, walk_test.gd, studio_test.gd, fixtures/
-docs/                             ARCHITECTURE.md, VOXELS_AND_MODELS.md, MINI_MINECRAFT.md, COMMON_FOUNDATION.md, CONTENT_PACK.md, STUDIO.md, MULTIPLAYER.md, GENERATION.md, PROJECT_SKELETON.md, VISUAL_CONTENT.md, EXTENDING_CONTENT.md, screenshots
+docs/                             ARCHITECTURE.md, VOXELS_AND_MODELS.md, MINI_MINECRAFT.md, COMMON_FOUNDATION.md, CONTENT_PACK.md, STUDIO.md, MULTIPLAYER.md, GENERATION.md, SCRIPTS.md, PROJECT_SKELETON.md, VISUAL_CONTENT.md, EXTENDING_CONTENT.md, screenshots
 ```
 
 Start with **[docs/VOXELS_AND_MODELS.md](docs/VOXELS_AND_MODELS.md)** (base voxel/model
@@ -510,8 +529,8 @@ built and what to build next). Then see [docs/ARCHITECTURE.md](docs/ARCHITECTURE
 [docs/PROJECT_SKELETON.md](docs/PROJECT_SKELETON.md),
 [docs/COMMON_FOUNDATION.md](docs/COMMON_FOUNDATION.md), [docs/CONTENT_PACK.md](docs/CONTENT_PACK.md),
 [docs/GENERATION.md](docs/GENERATION.md), [docs/VISUAL_CONTENT.md](docs/VISUAL_CONTENT.md),
-[docs/STUDIO.md](docs/STUDIO.md), [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) and
-[docs/EXTENDING_CONTENT.md](docs/EXTENDING_CONTENT.md).
+[docs/STUDIO.md](docs/STUDIO.md), [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md),
+[docs/SCRIPTS.md](docs/SCRIPTS.md) and [docs/EXTENDING_CONTENT.md](docs/EXTENDING_CONTENT.md).
 
 ## Not implemented yet (next milestones)
 

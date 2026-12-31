@@ -231,6 +231,19 @@ The example game implements the full loop:
   authoritative body's snapshots. Save requests and host saves read the authoritative player
   record, so client-side teleports/edits to the local player never reach a save.
 
+### Server-side scripts (`VoxelScriptRunner`)
+
+Scripted sequences run on the authoritative server and are replicated to every player via
+`VoxelScriptRunner` (`runtime/scripting/voxel_script_runner.gd`): data-only timelines with
+timed steps, game-registered actions, `started`/`step`/`finished` signals and reliable
+`voxel_script` custom messages (`server.broadcast_message`) handled by clients through
+`message_received("voxel_script", payload)`. In a host process, the local player receives the
+same payloads through `runner.script_message`. Framework provides no concrete action; the
+example registers `force_move` (server-side forced player paths moved by `MiniServerPlayers`
+and visible everywhere through `player_state` broadcasts) and `camera` (client/host camera
+shots + local control lock via `MiniCutsceneDirector`). See [SCRIPTS.md](SCRIPTS.md). Scripts
+are server-only data in `mods/<game>/scripts/`.
+
 ### Events, players and game-ready
 
 - Generator data (prefabs, generation profiles) lives in server-only `mods/`; clients only

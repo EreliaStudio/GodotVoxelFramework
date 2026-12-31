@@ -60,6 +60,8 @@ var _net_client: VoxelClient
 var _net_server: VoxelServer
 var _server_launcher: MiniServerLauncher
 var _server_players: MiniServerPlayers
+var _server_scripts: MiniServerScripts
+var _cutscene_director: MiniCutsceneDirector
 var _world_generator: MiniVoxelWorldGenerator
 var _server_ready := false
 var _spawn_position: Vector3 = Vector3.ZERO
@@ -118,6 +120,10 @@ func _ready() -> void:
 	player.position = _spawn_position
 	add_child(player)
 	world.set_stream_target(player.get_path())
+	_cutscene_director = MiniCutsceneDirector.new()
+	_cutscene_director.name = "CutsceneDirector"
+	add_child(_cutscene_director)
+	_cutscene_director.setup(player)
 
 	showcase_root = Node3D.new()
 	showcase_root.name = "ShowcaseModels"
@@ -947,6 +953,7 @@ func _run_dedicated() -> void:
 	_net_server.event_received.connect(_on_network_event)
 	_net_server.message_received.connect(_on_server_client_message)
 	_ensure_server_players()
+	_ensure_server_scripts()
 	var started := _net_server.start(_dedicated_port, {"pack_hash": _pack_hash, "chunks_per_tick": 4, "allow_remote_interest": true})
 	if not started:
 		print("[voxel-server] failed to listen on UDP %d" % _dedicated_port)
@@ -1056,6 +1063,8 @@ func _reset_session_state() -> void:
 	_spawn_chunks_cache.clear()
 	_client_spawn = _spawn_position
 	_player_input_timer = 0.0
+	if _cutscene_director != null:
+		_cutscene_director.reset()
 	_clear_remote_proxies()
 	if player != null:
 		player.set_playing(false)
@@ -1070,8 +1079,12 @@ func _shutdown_network_session() -> void:
 		_server_launcher.stop()
 	if _net_server != null:
 		_net_server.stop()
+	if _server_scripts != null:
+		_server_scripts.stop_all()
 	if _server_players != null:
 		_server_players.clear()
+	if _cutscene_director != null:
+		_cutscene_director.reset()
 	_clear_remote_proxies()
 	if _world_generator != null and _world_generator.is_attached():
 		_world_generator.detach()
@@ -1138,6 +1151,7 @@ func _connect_client(host: String, port: int) -> void:
 		_net_client.player_left.connect(func(_id): _sync_remote_proxies_from_network())
 		_net_client.player_updated.connect(func(_info): _sync_remote_proxies_from_network())
 		_net_client.local_player_state_updated.connect(_on_local_player_state_updated)
+		_net_client.message_received.connect(_on_client_message)
 	_net_client.stop()
 	world.set_local_observer_enabled(true)
 	world.clear_stream_observers()
@@ -1192,6 +1206,9 @@ func _start_host(port: int) -> void:
 	_net_server.server_name = "%s — partie hébergée" % _player_name
 	_net_server.server_authoritative_players = true
 	_ensure_server_players()
+	_ensure_server_scripts()
+	if _cutscene_director != null:
+		_cutscene_director.local_peer_id = VoxelServer.LOCAL_PLAYER_ID
 	var started: bool = _net_server.start(port, {"pack_hash": _pack_hash, "chunks_per_tick": 4, "allow_remote_interest": true})
 	if not started:
 		_show_session_error("port UDP %d indisponible pour l'hébergement" % port)
@@ -1205,6 +1222,8 @@ func _start_host(port: int) -> void:
 func _on_client_joined(_info: Dictionary) -> void:
 	if _net_client == null:
 		return
+	if _cutscene_director != null:
+		_cutscene_director.local_peer_id = _net_client.get_local_peer_id()
 	_client_spawn = _net_client.get_spawn()
 	_server_ready = false
 	_structure_built = false
@@ -1262,6 +1281,36 @@ func _ensure_server_players() -> MiniServerPlayers:
 ## Sends the local player's input command (never its position) to the authoritative server.
 ## Host sessions feed the in-process server simulation directly; clients use an unreliable
 ## custom message handled by `MiniServerPlayers` on the server process.
+func _ensure_server_scripts() -> MiniServerScripts:
+	if _server_scripts == null:
+		_server_scripts = MiniServerScripts.new()
+		_server_scripts.name = "ServerScripts"
+		add_child(_server_scripts)
+		_server_scripts.script_message.connect(_on_script_message)
+	_server_scripts.setup(world, _net_server, _server_players)
+	return _server_scripts
+
+
+## Runs a data-only server-side script (from `mods/mini_minecraft/scripts/`); callable from
+## game/server logic (events, triggers, admin commands, tests). Returns the runner id or 0.
+func run_server_script(script_id: String, context: Dictionary = {}) -> int:
+	if _server_scripts == null:
+		return 0
+	return _server_scripts.run_script(script_id, context)
+
+
+## Host local visual side of server scripts (camera/lock); remote clients get the same
+## payloads through `VoxelClient.message_received("voxel_script", ...)`.
+func _on_script_message(payload: Dictionary) -> void:
+	if _session_mode == "host" and _cutscene_director != null:
+		_cutscene_director.handle_message(payload)
+
+
+func _on_client_message(kind: String, data: Variant) -> void:
+	if kind == "voxel_script" and data is Dictionary and _cutscene_director != null:
+		_cutscene_director.handle_message(data)
+
+
 func _update_player_input(delta: float) -> void:
 	if player == null or world == null:
 		return

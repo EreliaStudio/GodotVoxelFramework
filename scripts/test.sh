@@ -69,6 +69,13 @@ echo "== Pass-based world generator tests (context, passes, prefab scatter, stre
 }
 grep -E "\[gen\] (RESULT|PASS|FAIL)" "$LOG_DIR/vf_generator.log"
 
+echo "== Script runtime tests (VoxelScriptRunner + example server-side scripts/cutscene)"
+"$GODOT" --headless --path "$ROOT" -s tests/script_test.gd > "$LOG_DIR/vf_script.log" 2>&1 || {
+  grep -nE "FAIL|SCRIPT ERROR|ERROR:" -A3 "$LOG_DIR/vf_script.log" | head -60 >&2
+  exit 1
+}
+grep -E "\[script\] (RESULT|PASS|FAIL)" "$LOG_DIR/vf_script.log"
+
 echo "== Real ENet multiplayer tests (dedicated subprocess, listen host, 2 clients, streaming, edits)"
 "$GODOT" --headless --path "$ROOT" -s tests/multiplayer_test.gd > "$LOG_DIR/vf_multiplayer.log" 2>&1 || {
   grep -nE "FAIL|SCRIPT ERROR|ERROR:" -A3 "$LOG_DIR/vf_multiplayer.log" | head -60 >&2

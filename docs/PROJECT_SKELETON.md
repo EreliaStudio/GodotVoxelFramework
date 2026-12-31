@@ -85,6 +85,14 @@ Inside the game, **Échap** opens the pause menu: Studio, host/join controls, sa
 (`user://saves`), *Menu principal* and *Quitter*. Remote players are shown with lightweight
 `MiniRemotePlayerProxy` avatars (example game layer) and streaming follows every player.
 
+**Server-side scripts** are wired in the skeleton too: `MiniServerScripts` wraps the generic
+`VoxelScriptRunner`, loads `mods/mini_minecraft/scripts/*.json`, registers `force_move`
+(authoritative player paths) and `camera` (cutscene shots), and is triggered by server code
+via `main.run_server_script(script_id, {"invoker": peer_id})`; payloads are replicated to all
+clients as `voxel_script` messages and `MiniCutsceneDirector` applies camera/lock locally.
+Copy the pattern and register your own actions; the addon only provides the runner and the
+replication bridge (see [SCRIPTS.md](SCRIPTS.md)).
+
 **Player movement is server-authoritative** in the skeleton: clients send sanitized input
 commands (`player_input`, unreliable custom message), `MiniServerPlayers` runs one
 `CharacterBody3D` per player on the authoritative world with the shared `MiniPlayerMotion` step

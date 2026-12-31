@@ -17,6 +17,9 @@ const CORRECTION_RATE := 12.0
 
 var controls_enabled := false
 var physics_enabled := false
+## Set by a cutscene/script (server-replicated): movement/jump/sprint inputs are ignored while
+## local prediction and look/camera logic keep running.
+var input_locked := false
 var yaw := 0.0
 var pitch := 0.0
 var third_person := false
@@ -206,6 +209,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## Builds the current local input command from the keyboard/mouse state (sanitized).
 func get_input_state() -> Dictionary:
+	if input_locked:
+		return MiniPlayerMotion.sanitize_input({"yaw": yaw, "pitch": pitch, "third_person": third_person})
 	var input_2d := Vector2.ZERO
 	if Input.is_action_pressed("ui_up") or Input.is_physical_key_pressed(KEY_W):
 		input_2d.y -= 1.0

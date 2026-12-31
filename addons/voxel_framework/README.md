@@ -24,6 +24,11 @@ It provides:
   `set_player_state`, `local_player_state_updated`). Player physics/simulation remains game-layer.
   Session orchestration (solo launch, listen host, dedicated menu, join, process launching,
   remote avatar proxies) is **game-layer code**, demonstrated in `examples/mini_minecraft/`;
+- generic data-only script/timeline runner (`runtime/scripting/voxel_script_runner.gd`):
+  `VoxelScriptRunner` validates JSON script definitions, executes timed steps with
+  game-registered actions on the authoritative server and replicates lifecycle/step payloads
+  to all clients as `voxel_script` messages. **No concrete action is built in** (cutscenes,
+  forced movement, spawns... are game-layer handlers);
 - data-only save slots + journal export/import (`VoxelSaveStore`);
 - Voxel Studio, creator pages (`VoxelCreatorPage`, `VoxelCreatorSchemaPage`), prefab editor/runtime.
 

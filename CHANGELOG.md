@@ -2,6 +2,39 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.24.0] — 2026-12-31
+
+Generic server-side script timelines + example cutscenes and forced player movement.
+
+### Added
+
+- Framework `VoxelScriptRunner` (`addons/voxel_framework/runtime/scripting/
+  voxel_script_runner.gd`): data-only JSON scripts (`format: 1`, timed `steps` at/action/params,
+  optional duration/context), validation + file/directory loading, game-registered action
+  handlers, server-clock timeline execution (at=0 steps synchronous, sorted `at`, ties keep
+  order), `script_started`/`script_step`/`script_finished`/`script_error`/`script_message`
+  signals, `stop_script`/`stop_all`, and reliable `voxel_script` replication through a bound
+  `VoxelServer.broadcast_message` (same payloads locally via `script_message` for the host).
+- Example game layer: `MiniServerScripts` (loads `mods/mini_minecraft/scripts/*.json`,
+  registers `force_move` and `camera`, target resolution, exposed by
+  `main.run_server_script`); `MiniServerPlayers.force_move` (server-side constant-speed
+  polyline path over duration, ignoring input/collisions, broadcast via 20 Hz
+  `set_player_state`, visible to every client); `MiniCutsceneDirector` (host/client
+  `voxel_script` handler: `lock_controls` input lock, scripted `CutsceneCamera` shots with
+  interpolation and player-camera restore); `player.input_locked`.
+- Data scripts `mods/mini_minecraft/scripts/spawn_cutscene.json` (camera fly-through, controls
+  locked) and `forced_walk.json` (all players moved server-side + tracking camera).
+- Docs: new [SCRIPTS.md](docs/SCRIPTS.md); README, ARCHITECTURE, MULTIPLAYER,
+  COMMON_FOUNDATION, MINI_MINECRAFT, PROJECT_SKELETON, addon README and mods/README updated.
+
+### Tests
+
+- New `tests/script_test.gd` suite (18 checks): runner validation/loading/timeline/context/
+  actions/errors/stop payloads + real host session + real client subprocess verifying control
+  lock, host camera override, remote `voxel_script` payloads and server-forced movement of
+  all players.
+- Full suite 803 -> **821 assertions** (12 suites); version 0.24.0.
+
 ## [0.23.0] — 2026-12-31
 
 Server-authoritative player movement with client-side prediction and reconciliation.
