@@ -65,7 +65,9 @@ unit cube `[0,1]³`; each polygon has `positions`, `uvs` (normalized `[0,1]` ins
 image rectangle) and a `slot` name. The shared SketchUp-style workspace (**Crayon** +
 **Pousser/Tirer**, Undo/Redo, snap, shortcuts) draws free profiles on any visible face or on
 the y=0 ground plane and extrudes/carves them inside the unit cube (concave profiles are triangulated into convex
-polygons; new faces inherit the face slot or the chosen ground slot). It holds **all** visual geometry, including non-solid
+polygons; new faces inherit the face slot or the chosen ground slot). Shapes support optional
+per-face `name` metadata and face-slot renaming: the face inspector edits both and syncs the
+slot maps of voxels using the shape. It holds **all** visual geometry, including non-solid
 geometry such as crossed quads, grass or vines (no `render_parts`). Shapes stay inside the unit
 cell and are compiled into 8 oriented variants (4 horizontal turns × vertical flip; orientation
 bits `(turns & 3) | (flip ? 4 : 0)`).

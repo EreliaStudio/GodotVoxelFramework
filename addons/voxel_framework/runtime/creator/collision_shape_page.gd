@@ -15,6 +15,8 @@ var _name_edit: LineEdit
 var _info_label: Label
 var _validation_label: Label
 var _message_label: Label
+var _right_panel: PanelContainer
+var _root_box: HBoxContainer
 var _undo_button: Button
 var _box_min_edits: Array[SpinBox] = []
 var _box_max_edits: Array[SpinBox] = []
@@ -88,6 +90,8 @@ func _build() -> void:
 
 	var right := Ui.panel()
 	right.custom_minimum_size.x = 336
+	_right_panel = right
+	_root_box = root
 	root.add_child(right)
 	var right_scroll := Ui.scroll()
 	right.add_child(right_scroll)
@@ -179,6 +183,13 @@ func _on_import_menu_selected(render_id: String) -> void:
 	_import_confirm.popup_centered()
 
 
+func _on_workspace_tool_changed(tool: String) -> void:
+	if _right_panel != null:
+		_right_panel.visible = tool == "select"
+	if _root_box != null:
+		_root_box.queue_sort()
+
+
 func _workspace_config() -> Dictionary:
 	return {
 		"get_faces": Callable(self, "_workspace_faces"),
@@ -190,6 +201,7 @@ func _workspace_config() -> Dictionary:
 		"redo": Callable(self, "_on_redo"),
 		"can_undo": Callable(self, "_can_undo"),
 		"can_redo": Callable(self, "_can_redo"),
+		"tool_changed": Callable(self, "_on_workspace_tool_changed"),
 		"open_label": "Ouvrir une collision  ▾",
 		"items_provider": Callable(self, "_header_items"),
 		"current_provider": Callable(self, "_header_current_id"),

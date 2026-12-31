@@ -2,6 +2,37 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.29.0] — 2026-12-31
+
+Contextual face inspector for Forme and lighter modeling interface.
+
+### Added / Changed
+
+- **Per-face metadata in `VoxelShape`**: optional polygon `name` preserved through CSG
+  (CsgPolygon carries it, shape JSON save/load keeps it) + `get_face_name` /
+  `set_face_name` / `set_face_slot` bindings; `set_face_slot` updates the slot list
+  (replacing an unused old slot in place, keeping shared slots and adding new ones).
+- **Forme contextual inspector**: in Sélection mode, clicking a face highlights/selects it
+  and opens the **Inspecteur de face** (only current face: name LineEdit, slot LineEdit,
+  vertex count/area/normal, Désélectionner button). Clicking another face updates it;
+  clicking the selected face again does nothing; **Échap** (or clicking empty space)
+  deselects and shows **Infos de la forme** (properties, validation, ground slot picker and a
+  clickable face list). Renaming a face persists its `name`; renaming its slot updates the
+  shape slots and synchronizes the slot maps of every voxel referencing the shape (copying
+  tile/flipbook config from the previous slot, dropping removed slots). Face list and face
+  fields stay in sync; undo snapshots include face names/slots.
+- **Lighter modeling viewport**: the right inspector is hidden while a modeling tool
+  (Crayon / Pousser/Tirer) is active on Forme, Collision and Partie, giving a full-width 3D
+  viewport; returning to Sélection restores the inspector. `VoxelSketchWorkspace` gained
+  face-selection callbacks/overlay highlight, `selected_face_provider`, `tool_changed`
+  callback and `handle_escape()` (cancel active tool, else deselect face).
+- Tests: `tests/tests.gd` +8 checks (268 contract assertions; full suite **972 assertions**)
+  covering contextual face selection, click-again no-op, face rename persistence, slot rename
+  + voxel slot sync, face list, Escape deselect and inspector hidden/visible transitions.
+- Refreshed `creator-shape.png`, `screens-overview.png`; docs updated (README, ARCHITECTURE,
+  STUDIO, VOXELS_AND_MODELS, VISUAL_CONTENT, MINI_MINECRAFT, MINI_MINECRAFT_SCREENS, addon
+  README); version bumped to 0.29.0.
+
 ## [0.28.0] — 2026-12-31
 
 Ergonomic cleanup: viewport-first modeling, document bar with open menus, minimal inspectors,

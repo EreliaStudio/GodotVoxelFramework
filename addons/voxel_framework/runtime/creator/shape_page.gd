@@ -17,6 +17,16 @@ var _validation_label: Label
 var _message_label: Label
 var _open_button: Button
 var _ground_slot_select: OptionButton
+var _right_panel: PanelContainer
+var _root_box: HBoxContainer
+var _general_panel: VBoxContainer
+var _face_panel: VBoxContainer
+var _face_list_box: VBoxContainer
+var _face_title_label: Label
+var _face_name_edit: LineEdit
+var _face_slot_edit: LineEdit
+var _face_info_label: Label
+var _updating_inspector := false
 
 var _selected_id := ""
 var _shape: VoxelShape
@@ -61,6 +71,7 @@ func _build() -> void:
 	margin.add_theme_constant_override("margin_bottom", 14)
 	add_child(margin)
 	var root := Ui.hbox(12)
+	_root_box = root
 	margin.add_child(root)
 
 	# ---- Center column: shared SketchUp-style modeling workspace ----
@@ -79,37 +90,68 @@ func _build() -> void:
 	_workspace.configure(_workspace_config())
 	_preview = _workspace.preview
 
-	# ---- Right column: properties ----
-	var right := Ui.panel()
-	right.custom_minimum_size.x = 312
-	root.add_child(right)
+	# ---- Right column: contextual inspector (general shape info / face inspector) ----
+	_right_panel = Ui.panel()
+	_right_panel.custom_minimum_size.x = 312
+	root.add_child(_right_panel)
 	var right_scroll := Ui.scroll()
-	right.add_child(right_scroll)
+	_right_panel.add_child(right_scroll)
 	var props := Ui.vbox(8)
 	props.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_scroll.add_child(props)
-	props.add_child(Ui.section("PROPRIÉTÉS"))
-	props.add_child(Ui.muted("Nom affiché"))
+	_general_panel = Ui.vbox(8)
+	props.add_child(_general_panel)
+	_general_panel.add_child(Ui.section("INFOS DE LA FORME"))
+	_general_panel.add_child(Ui.muted("Nom affiché"))
 	_name_edit = Ui.line_edit("", "Nom de la forme")
 	_name_edit.text_changed.connect(_on_name_changed)
 	_name_edit.text_submitted.connect(func(_t): _refresh_list())
 	_name_edit.focus_exited.connect(_refresh_list)
-	props.add_child(_name_edit)
+	_general_panel.add_child(_name_edit)
 	_info_label = Ui.muted("")
-	props.add_child(_info_label)
+	_general_panel.add_child(_info_label)
 	_validation_label = Ui.label("", "CalloutLabel")
 	_validation_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	props.add_child(_validation_label)
-	props.add_child(Ui.divider())
-	props.add_child(Ui.section("PROFIL AU SOL"))
+	_general_panel.add_child(_validation_label)
+	_general_panel.add_child(Ui.divider())
+	_general_panel.add_child(Ui.section("PROFIL AU SOL"))
 	var slot_row := Ui.hbox(6)
-	props.add_child(slot_row)
+	_general_panel.add_child(slot_row)
 	var slot_lbl := Ui.muted("Slot")
 	slot_lbl.custom_minimum_size.x = 40
 	slot_row.add_child(slot_lbl)
 	_ground_slot_select = Ui.option([], "top")
 	_ground_slot_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slot_row.add_child(_ground_slot_select)
+	_general_panel.add_child(Ui.divider())
+	_general_panel.add_child(Ui.section("FACES"))
+	_face_list_box = Ui.vbox(3)
+	_general_panel.add_child(_face_list_box)
+
+	_face_panel = Ui.vbox(8)
+	_face_panel.visible = false
+	props.add_child(_face_panel)
+	_face_panel.add_child(Ui.section("INSPECTEUR DE FACE"))
+	_face_title_label = Ui.label("Face", "CalloutLabel")
+	_face_panel.add_child(_face_title_label)
+	_face_panel.add_child(Ui.muted("Nom de la face"))
+	_face_name_edit = Ui.line_edit("", "ex. Dessus")
+	_face_name_edit.text_changed.connect(_on_face_name_changed)
+	_face_panel.add_child(_face_name_edit)
+	_face_panel.add_child(Ui.muted("Slot de la face"))
+	_face_slot_edit = Ui.line_edit("", "ex. top")
+	_face_slot_edit.text_submitted.connect(func(_t): _apply_face_slot(_face_slot_edit.text))
+	_face_slot_edit.focus_exited.connect(func(): _apply_face_slot(_face_slot_edit.text))
+	_face_panel.add_child(_face_slot_edit)
+	_face_panel.add_child(Ui.wrapped_muted("Entrée ou clic ailleurs pour valider le slot. Les voxels utilisant cette forme sont synchronisés."))
+	_face_info_label = Ui.muted("")
+	_face_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_face_panel.add_child(_face_info_label)
+	var deselect_btn := Ui.button("Désélectionner  (Échap)")
+	deselect_btn.pressed.connect(_clear_face_selection)
+	_face_panel.add_child(deselect_btn)
+
+	props.add_child(Ui.divider())
 	_message_label = Ui.muted("")
 	_message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	props.add_child(_message_label)
@@ -149,6 +191,9 @@ func _workspace_config() -> Dictionary:
 		"redo": Callable(self, "_on_redo"),
 		"can_undo": Callable(self, "_can_undo"),
 		"can_redo": Callable(self, "_can_redo"),
+		"selected_face_provider": Callable(self, "_workspace_selected_face"),
+		"select_face_callback": Callable(self, "_on_workspace_face_clicked"),
+		"tool_changed": Callable(self, "_on_workspace_tool_changed"),
 		"open_label": "Ouvrir une forme  ▾",
 		"items_provider": Callable(self, "_header_items"),
 		"current_provider": Callable(self, "_header_current_id"),
@@ -221,7 +266,180 @@ func _workspace_commit_profile(profile: Array[Vector3], normal: Vector3, signed_
 
 
 func _on_workspace_refresh() -> void:
+	_selected_face = -1
 	_refresh_all()
+
+
+func _workspace_selected_face() -> int:
+	return _selected_face
+
+
+func _on_workspace_tool_changed(tool: String) -> void:
+	if _right_panel != null:
+		_right_panel.visible = tool == "select"
+	if _root_box != null:
+		_root_box.queue_sort()
+	if tool != "select" and _selected_face != -1:
+		_selected_face = -1
+		_refresh_inspector()
+
+
+func _on_workspace_face_clicked(index: int) -> void:
+	_select_face(index)
+
+
+func _select_face(index: int) -> void:
+	if _shape == null or index < 0 or index >= _faces.size():
+		if _selected_face == -1:
+			return
+		_selected_face = -1
+	else:
+		if index == _selected_face:
+			return
+		_selected_face = index
+	_refresh_inspector()
+	if _workspace != null:
+		_workspace.rebuild_overlay()
+		_workspace.refresh_ui()
+
+
+func _clear_face_selection() -> void:
+	_select_face(-1)
+
+
+func _refresh_inspector() -> void:
+	if _general_panel == null or _face_panel == null:
+		return
+	if _selected_face >= _faces.size():
+		_selected_face = -1
+	var face_mode := _shape != null and _selected_face >= 0 and _selected_face < _faces.size()
+	_general_panel.visible = not face_mode
+	_face_panel.visible = face_mode
+	if face_mode:
+		_refresh_face_panel()
+	else:
+		_refresh_face_list()
+
+
+func _refresh_face_list() -> void:
+	if _face_list_box == null:
+		return
+	Ui.clear(_face_list_box)
+	if _faces.is_empty():
+		_face_list_box.add_child(Ui.muted("Aucune face."))
+		return
+	for i in _faces.size():
+		var face: Dictionary = _faces[i]
+		var face_name := str(face.get("name", ""))
+		var slot := str(face.get("slot", ""))
+		var text := "Face %d" % (i + 1)
+		if face_name != "":
+			text += " — " + face_name
+		text += "  ·  " + slot
+		var btn := Ui.list_button(text, i == _selected_face, func(): _select_face(i))
+		_face_list_box.add_child(btn)
+
+
+func _refresh_face_panel() -> void:
+	if _face_title_label == null:
+		return
+	_updating_inspector = true
+	if _shape == null or _selected_face < 0 or _selected_face >= _faces.size():
+		_face_title_label.text = "Face"
+		_face_name_edit.text = ""
+		_face_slot_edit.text = ""
+		_face_info_label.text = ""
+		_updating_inspector = false
+		return
+	var face: Dictionary = _faces[_selected_face]
+	var face_name := str(face.get("name", ""))
+	_face_title_label.text = "Face %d%s" % [_selected_face + 1, (" · " + face_name) if face_name != "" else ""]
+	_face_name_edit.text = face_name
+	_face_slot_edit.text = str(face.get("slot", ""))
+	var positions: PackedVector3Array = face.get("positions", PackedVector3Array())
+	var normal: Vector3 = face.get("normal", Vector3.UP)
+	var area := 0.0
+	if positions.size() >= 3:
+		for i in range(1, positions.size() - 1):
+			area += (positions[i] - positions[0]).cross(positions[i + 1] - positions[0]).length() * 0.5
+	_face_info_label.text = "%d sommets · aire %.4f\nNormale (%.2f, %.2f, %.2f)" % [positions.size(), area, normal.x, normal.y, normal.z]
+	_updating_inspector = false
+
+
+func _persist_shape_data() -> void:
+	if _shape == null or _selected_id == "" or not pack.shape_defs.has(_selected_id):
+		return
+	pack.shape_defs[_selected_id]["data"] = VoxelContentPack.shape_to_dict(_shape)
+	pack.invalidate()
+	if creator != null:
+		creator.notify_changed("")
+
+
+func _on_face_name_changed(text: String) -> void:
+	if _updating_inspector or _shape == null or _selected_face < 0 or _selected_face >= _faces.size():
+		return
+	var err: String = _shape.set_face_name(_selected_face, text)
+	if err != "":
+		return
+	_faces[_selected_face]["name"] = text.strip_edges()
+	_face_title_label.text = "Face %d%s" % [_selected_face + 1, (" · " + text.strip_edges()) if text.strip_edges() != "" else ""]
+	_persist_shape_data()
+	_refresh_face_list()
+
+
+func _apply_face_slot(raw_text: String) -> void:
+	if _updating_inspector or _shape == null or _selected_face < 0 or _selected_face >= _faces.size():
+		return
+	var new_slot := VoxelContentPack.slug(raw_text, "slot")
+	_updating_inspector = true
+	if _face_slot_edit != null:
+		_face_slot_edit.text = new_slot
+	_updating_inspector = false
+	var polygon: Dictionary = _shape.get_polygon(_selected_face)
+	var old_slot := str(polygon.get("slot", ""))
+	if new_slot == old_slot:
+		return
+	var old_slots: Array = []
+	for slot in _shape.get_slots():
+		old_slots.append(str(slot))
+	var err: String = _shape.set_face_slot(_selected_face, new_slot)
+	if err != "":
+		_set_message(err, true)
+		return
+	var new_slots: Array = []
+	for slot in _shape.get_slots():
+		new_slots.append(str(slot))
+	_sync_voxel_slots_for_shape(old_slots, new_slots, old_slot)
+	_persist_shape_data()
+	_refresh_all()
+	_set_message("Slot de la face nommé « %s »." % new_slot)
+
+
+func _sync_voxel_slots_for_shape(_old_slots: Array, new_slots: Array, old_slot: String) -> void:
+	for id in pack.voxel_defs:
+		var vdef: Dictionary = pack.voxel_defs[id]
+		var render_info = vdef.get("render", null)
+		if not (render_info is Dictionary) or str((render_info as Dictionary).get("shape", "")) != _selected_id:
+			continue
+		var vslots: Dictionary = vdef.get("slots", {}) if vdef.get("slots", null) is Dictionary else {}
+		var old_config: Dictionary = {}
+		if vslots.get(old_slot, null) is Dictionary:
+			old_config = (vslots[old_slot] as Dictionary).duplicate(true)
+		var fallback_config: Dictionary = old_config.duplicate(true)
+		if fallback_config.is_empty():
+			for key in vslots:
+				if vslots[key] is Dictionary:
+					fallback_config = (vslots[key] as Dictionary).duplicate(true)
+					break
+		if fallback_config.is_empty():
+			fallback_config = {"tile": 0}
+		var updated: Dictionary = {}
+		for slot_name in new_slots:
+			if vslots.get(slot_name, null) is Dictionary:
+				updated[slot_name] = (vslots[slot_name] as Dictionary).duplicate(true)
+			else:
+				updated[slot_name] = fallback_config.duplicate(true)
+		vdef["slots"] = updated
 
 
 func _refresh_all() -> void:
@@ -236,6 +454,9 @@ func _refresh_all() -> void:
 	_refresh_ground_slot_options()
 	_update_info()
 	_refresh_preview()
+	if _selected_face >= _faces.size():
+		_selected_face = -1
+	_refresh_inspector()
 	if _workspace != null:
 		_workspace.rebuild_overlay()
 		_workspace.refresh_ui()
@@ -347,6 +568,7 @@ func _collect_faces() -> void:
 			"normal": _shape.face_normal(i),
 			"centroid": _shape.face_centroid(i),
 			"slot": str(polygon.get("slot", "")),
+			"name": str(polygon.get("name", "")),
 		})
 
 

@@ -810,6 +810,7 @@ namespace vx
 		{
 			CsgPolygon current;
 			current.slot = polygon.slot;
+			current.name = polygon.name;
 			for (const CsgVertex &vertex : polygon.vertices)
 			{
 				if (!current.vertices.empty() && (current.vertices.back().position - vertex.position).length() < 1.0e-6f)

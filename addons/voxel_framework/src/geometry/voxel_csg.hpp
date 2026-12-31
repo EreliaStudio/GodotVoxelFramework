@@ -39,6 +39,7 @@ namespace vx
 		std::vector<CsgVertex> vertices;
 		CsgPlane plane;
 		std::string slot;
+		std::string name;
 	};
 
 	[[nodiscard]] Vector3 csg_polygon_normal(const std::vector<CsgVertex> &vertices);

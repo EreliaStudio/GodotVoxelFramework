@@ -485,6 +485,9 @@ namespace vx
 		godot::ClassDB::bind_method(godot::D_METHOD("make_box", "size"), &VoxelShape::make_box, DEFVAL(1.0f));
 		godot::ClassDB::bind_method(godot::D_METHOD("polygon_count"), &VoxelShape::polygon_count);
 		godot::ClassDB::bind_method(godot::D_METHOD("get_polygon", "index"), &VoxelShape::get_polygon);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_face_name", "index"), &VoxelShape::get_face_name);
+		godot::ClassDB::bind_method(godot::D_METHOD("set_face_name", "index", "name"), &VoxelShape::set_face_name);
+		godot::ClassDB::bind_method(godot::D_METHOD("set_face_slot", "index", "slot"), &VoxelShape::set_face_slot);
 		godot::ClassDB::bind_method(godot::D_METHOD("get_shape_data"), &VoxelShape::get_shape_data);
 		godot::ClassDB::bind_method(godot::D_METHOD("set_shape_data", "data"), &VoxelShape::set_shape_data);
 		godot::ClassDB::bind_method(godot::D_METHOD("validate"), &VoxelShape::validate);
@@ -549,6 +552,14 @@ namespace vx
 			}
 			CsgPolygon polygon;
 			polygon.slot = std::string(extract_slot(_polygons[i]).utf8().get_data());
+			if (_polygons[i].get_type() == godot::Variant::DICTIONARY)
+			{
+				const godot::Dictionary dict = _polygons[i];
+				if (dict.has("name") && dict["name"].get_type() == godot::Variant::STRING)
+				{
+					polygon.name = std::string(godot::String(dict["name"]).utf8().get_data());
+				}
+			}
 			polygon.vertices.reserve(positions.size());
 			for (std::size_t k = 0; k < positions.size(); ++k)
 			{
@@ -591,6 +602,10 @@ namespace vx
 			}
 			dict["positions"] = positions;
 			dict["uvs"] = uvs;
+			if (!polygon.name.empty())
+			{
+				dict["name"] = godot::String(polygon.name.c_str());
+			}
 			_polygons.push_back(dict);
 		}
 	}
@@ -653,7 +668,125 @@ namespace vx
 		{
 			uvs.assign(positions.size(), Vector2(0, 0));
 		}
-		return make_polygon_dict(extract_slot(_polygons[index]), positions, uvs);
+		godot::Dictionary polygon = make_polygon_dict(extract_slot(_polygons[index]), positions, uvs);
+		if (_polygons[index].get_type() == godot::Variant::DICTIONARY)
+		{
+			const godot::Dictionary source = _polygons[index];
+			if (source.has("name") && source["name"].get_type() == godot::Variant::STRING)
+			{
+				polygon["name"] = source["name"];
+			}
+		}
+		return polygon;
+	}
+
+	godot::String VoxelShape::get_face_name(int index) const
+	{
+		if (index < 0 || index >= _polygons.size() || _polygons[index].get_type() != godot::Variant::DICTIONARY)
+		{
+			return {};
+		}
+		const godot::Dictionary dict = _polygons[index];
+		if (dict.has("name") && dict["name"].get_type() == godot::Variant::STRING)
+		{
+			return dict["name"];
+		}
+		return {};
+	}
+
+	godot::String VoxelShape::set_face_name(int index, const godot::String &name)
+	{
+		if (index < 0 || index >= _polygons.size() || _polygons[index].get_type() != godot::Variant::DICTIONARY)
+		{
+			return godot::String("Face invalide.");
+		}
+		godot::Dictionary dict = _polygons[index];
+		const godot::String trimmed = name.strip_edges();
+		if (trimmed.is_empty())
+		{
+			dict.erase("name");
+		}
+		else
+		{
+			dict["name"] = trimmed;
+		}
+		_polygons[index] = dict;
+		emit_changed();
+		return {};
+	}
+
+	godot::String VoxelShape::set_face_slot(int index, const godot::String &slot)
+	{
+		if (index < 0 || index >= _polygons.size() || _polygons[index].get_type() != godot::Variant::DICTIONARY)
+		{
+			return godot::String("Face invalide.");
+		}
+		const godot::String trimmed = slot.strip_edges();
+		if (trimmed.is_empty())
+		{
+			return godot::String("Le slot ne peut pas être vide.");
+		}
+		const godot::String old_slot = extract_slot(_polygons[index]);
+		if (old_slot == trimmed)
+		{
+			return {};
+		}
+		godot::Dictionary dict = _polygons[index];
+		dict["slot"] = trimmed;
+		_polygons[index] = dict;
+		bool old_used = false;
+		for (int64_t i = 0; i < _polygons.size(); ++i)
+		{
+			if (i != index && _polygons[i].get_type() == godot::Variant::DICTIONARY && extract_slot(_polygons[i]) == old_slot)
+			{
+				old_used = true;
+				break;
+			}
+		}
+		const bool new_exists = array_contains(_slots, trimmed);
+		godot::PackedStringArray updated;
+		if (old_used)
+		{
+			updated = _slots;
+			if (!new_exists)
+			{
+				updated.push_back(trimmed);
+			}
+		}
+		else
+		{
+			bool inserted = false;
+			for (int64_t i = 0; i < _slots.size(); ++i)
+			{
+				const godot::String entry = _slots[i];
+				if (entry == old_slot)
+				{
+					if (!new_exists)
+					{
+						updated.push_back(trimmed);
+						inserted = true;
+					}
+				}
+				else if (entry == trimmed)
+				{
+					if (!inserted || !new_exists)
+					{
+						updated.push_back(entry);
+					}
+				}
+				else
+				{
+					updated.push_back(entry);
+				}
+			}
+			if (!new_exists && !inserted)
+			{
+				updated.push_back(trimmed);
+			}
+		}
+		_slots = updated;
+		emit_changed();
+		return {};
 	}
 
 	godot::Dictionary VoxelShape::get_shape_data() const

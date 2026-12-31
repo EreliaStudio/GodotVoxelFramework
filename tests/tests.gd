@@ -446,6 +446,51 @@ func _run() -> void:
 		shape_ws.commit_push()
 		await process_frame
 		_check(shape_page._shape.polygon_count() > 5 and shape_page._shape.validate().is_empty(), "pushing a shape face outward adds a valid extruded prism")
+	# Contextual face inspector on Forme: select face, rename face, rename slot, Escape/back to general info.
+	shape_ws.set_tool("select")
+	await process_frame
+	_check(shape_page._right_panel.visible and shape_page._general_panel.visible and not shape_page._face_panel.visible, "form inspector shows general info in select mode")
+	shape_ws.set_tool("pencil")
+	await process_frame
+	var hidden_while_modeling: bool = not shape_page._right_panel.visible
+	shape_ws.set_tool("select")
+	await process_frame
+	_check(hidden_while_modeling and shape_page._right_panel.visible and shape_page._general_panel.visible and not shape_page._face_panel.visible, "form inspector hides while modeling and returns to general info in select mode")
+	shape_top = -1
+	for i in shape_page._faces.size():
+		var sn2: Vector3 = shape_page._faces[i].get("normal", Vector3.UP)
+		if sn2.y > 0.9:
+			shape_top = i
+			break
+	if shape_top >= 0:
+		var face_click: Vector2 = shape_page._preview.project(shape_page._faces[shape_top].get("centroid", Vector3.ZERO))
+		shape_ws.simulate_click(face_click)
+		await process_frame
+		_check(shape_page._selected_face == shape_top and shape_page._face_panel.visible and not shape_page._general_panel.visible, "clicking a form face selects it and opens the face inspector")
+		shape_ws.simulate_click(face_click)
+		await process_frame
+		_check(shape_page._selected_face == shape_top and shape_page._face_panel.visible, "clicking the already selected face keeps the inspector open without toggling")
+		shape_page._on_face_name_changed("Dessus")
+		var shaped_polygons: Array = _pack.shape_defs[new_shape_id]["data"]["polygons"]
+		_check(shape_page._shape.get_face_name(shape_top) == "Dessus" and str((shaped_polygons[shape_top] as Dictionary).get("name", "")) == "Dessus", "renaming a face stores its name in the shape data")
+		# Temporary voxel using the new shape to verify slot rename sync.
+		var temp_slots: Dictionary = {}
+		for slot_name in shape_page._shape.get_slots():
+			temp_slots[str(slot_name)] = {"tile": 0}
+		_pack.voxel_defs["slot_sync_test"] = {"id": "slot_sync_test", "name": "Slot sync", "registry_id": 900, "render": {"shape": new_shape_id}, "material": "starter", "slots": temp_slots}
+		shape_page._apply_face_slot("custom_face")
+		var temp_voxel: Dictionary = _pack.voxel_defs["slot_sync_test"]
+		_check(shape_page._shape.get_slots().has("custom_face") and (temp_voxel["slots"] as Dictionary).has("custom_face") and str((shape_page._shape.get_polygon(shape_top) as Dictionary).get("slot", "")) == "custom_face", "renaming a face slot updates the shape slot and syncs referencing voxel slots")
+		_pack.voxel_defs.erase("slot_sync_test")
+		# Face list selection + Escape deselect.
+		shape_page._clear_face_selection()
+		await process_frame
+		_check(shape_page._general_panel.visible and not shape_page._face_panel.visible and shape_page._face_list_box.get_child_count() == shape_page._faces.size(), "general shape info lists every face")
+		shape_page._select_face(shape_top)
+		await process_frame
+		var escape_handled: bool = shape_ws.handle_escape()
+		await process_frame
+		_check(escape_handled and shape_page._selected_face == -1 and shape_page._general_panel.visible and not shape_page._face_panel.visible, "Escape deselects the face and restores general shape info")
 	shape_page._on_delete()
 	_check(_pack.shape_defs.size() == shape_count, "shape page deletes shape")
 

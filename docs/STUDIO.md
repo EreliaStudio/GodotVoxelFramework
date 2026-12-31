@@ -98,11 +98,22 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   overlays and live candidate preview. **Crayon** draws a profile on a visible face or on the
   y=0 ground plane (empty geometry), closes on the first point / double-click and switches to
   **Pousser/Tirer** (click or Valider commits; positive adds, negative carves);
-  **Pousser/Tirer** also works on any existing face. The right inspector is intentionally
-  minimal: metadata/validation only (+ ground slot for Forme; articulation slots/texture for
-  Partie); legacy hole/box/prism buttons are gone from the UI (methods remain for scripts).
-- **Forme**: shared workspace constrained to the unit cube, slot picker for y=0 profiles,
-  clear via the document bar, Undo/Redo.
+  **Pousser/Tirer** also works on any existing face. While Crayon / Pousser/Tirer is active
+  the right inspector is hidden (full-width viewport) for lighter modeling. The right
+  inspector is intentionally minimal: metadata/validation only (+ contextual face inspector
+  and ground slot for Forme; articulation slots/texture for Partie); legacy hole/box/prism
+  buttons are gone from the UI (methods remain for scripts).
+- **Forme — contextual face inspector**: in Sélection, clicking a face highlights/selects it
+  and opens the **Inspecteur de face** (current face only: name, slot, vertex count/area/
+  normal). Clicking another face updates it without reopening; clicking the already selected
+  face does nothing. **Échap** (or clicking empty space) deselects the face and shows
+  **Infos de la forme** with a clickable face list, ground slot picker and validation.
+  Renaming a face stores optional `name` metadata on the polygon; editing the slot renames
+  the shape slot (splitting/merging as needed) and syncs the slot maps of every voxel using
+  that shape (existing tile/flipbook config preserved/copied).
+- **Forme**: shared workspace constrained to the unit cube, contextual face inspector +
+  general shape info (clickable face list), slot picker for y=0 profiles, clear via the
+  document bar, Undo/Redo.
 - **Collision**: geometry-only shared workspace constrained to the unit cube, clear via the
   document bar, Undo/Redo, explicit **Importer rendu → collision** copy menu with confirmation
   (no link).

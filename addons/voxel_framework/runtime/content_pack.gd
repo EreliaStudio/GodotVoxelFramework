@@ -570,7 +570,10 @@ static func shape_to_dict(shape: VoxelShape) -> Dictionary:
 			pos_json.append([point.x, point.y, point.z])
 		for uv in uvs:
 			uv_json.append([uv.x, uv.y])
-		out_polygons.append({"slot": str(polygon.get("slot", "side")), "positions": pos_json, "uvs": uv_json})
+		var out_poly: Dictionary = {"slot": str(polygon.get("slot", "side")), "positions": pos_json, "uvs": uv_json}
+		if polygon.has("name") and str(polygon.get("name", "")) != "":
+			out_poly["name"] = str(polygon.get("name", ""))
+		out_polygons.append(out_poly)
 	return {
 		"slots": Array(data.get("slots", PackedStringArray())),
 		"polygons": out_polygons,
@@ -595,7 +598,10 @@ static func shape_from_dict(data: Dictionary) -> VoxelShape:
 				uvs.append(Vector2(float(uv[0]), float(uv[1])))
 		if uvs.size() != positions.size():
 			uvs.resize(positions.size())
-		polygons.append({"slot": str(polygon.get("slot", "side")), "positions": positions, "uvs": uvs})
+		var poly_out: Dictionary = {"slot": str(polygon.get("slot", "side")), "positions": positions, "uvs": uvs}
+		if polygon.has("name") and str(polygon.get("name", "")) != "":
+			poly_out["name"] = str(polygon.get("name", ""))
+		polygons.append(poly_out)
 	shape.set_polygons(polygons)
 	return shape
 

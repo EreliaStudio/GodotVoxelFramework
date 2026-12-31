@@ -50,8 +50,10 @@ cues and rigs, visual effects/particles, fluids/water) live in
 (Crayon + Pousser/Tirer drawn profiles) landed in 0.26.0 and the shared modeling workspace
 (Forme + Collision + Partie) landed in 0.27.0 and the ergonomic cleanup (viewport-first
 document bar with « Ouvrir … » menus, no left panel, minimal inspectors, Undo/Redo, keyboard
-shortcuts) landed in 0.28.0 (see `docs/VOXEL_VERTICAL_SLICE.md` in the repository root); the
-remaining analyses are proposals, not implemented features.
+shortcuts) landed in 0.28.0 and the contextual Forme face inspector (face name/slot editing,
+Escape back to general shape info, inspector hidden while modeling) landed in 0.29.0 (see
+`docs/VOXEL_VERTICAL_SLICE.md` in the repository root); the remaining analyses are proposals,
+not implemented features.
 
 To use it in a game: copy this directory into your Godot project's `addons/` folder (keep the
 compiled binaries in `bin/`), then follow `docs/PROJECT_SKELETON.md` and

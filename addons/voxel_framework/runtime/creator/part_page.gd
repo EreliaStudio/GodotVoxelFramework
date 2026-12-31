@@ -29,6 +29,8 @@ var _texture_path_label: Label
 var _texture_hint: Label
 var _validation_label: Label
 var _message_label: Label
+var _right_panel: PanelContainer
+var _root_box: HBoxContainer
 var _delete_button: Button
 var _open_model_button: Button
 var _regenerate_button: Button
@@ -107,6 +109,8 @@ func _build() -> void:
 	# ---- Right: properties ----
 	var right := Ui.panel()
 	right.custom_minimum_size.x = 380
+	_right_panel = right
+	_root_box = root
 	root.add_child(right)
 	var right_scroll := Ui.scroll()
 	right.add_child(right_scroll)
@@ -824,6 +828,13 @@ func _on_open_model() -> void:
 # Shared SketchUp-style modeling workspace callbacks
 # ---------------------------------------------------------------------------
 
+func _on_workspace_tool_changed(tool: String) -> void:
+	if _right_panel != null:
+		_right_panel.visible = tool == "select"
+	if _root_box != null:
+		_root_box.queue_sort()
+
+
 func _workspace_config() -> Dictionary:
 	return {
 		"get_faces": Callable(self, "_workspace_faces"),
@@ -835,6 +846,7 @@ func _workspace_config() -> Dictionary:
 		"redo": Callable(self, "_on_redo"),
 		"can_undo": Callable(self, "_can_undo"),
 		"can_redo": Callable(self, "_can_redo"),
+		"tool_changed": Callable(self, "_on_workspace_tool_changed"),
 		"open_label": "Ouvrir une partie  ▾",
 		"items_provider": Callable(self, "_header_items"),
 		"current_provider": Callable(self, "_header_current_id"),

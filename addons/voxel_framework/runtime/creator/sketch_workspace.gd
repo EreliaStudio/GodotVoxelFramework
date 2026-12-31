@@ -52,6 +52,9 @@ var _undo_callback: Callable
 var _redo_callback: Callable
 var _can_undo_callback: Callable
 var _can_redo_callback: Callable
+var _selected_face_provider: Callable
+var _select_face_callback: Callable
+var _tool_changed_callback: Callable
 
 var _use_bounds := true
 var _bounds_min := Vector3.ZERO
@@ -108,6 +111,9 @@ func configure(params: Dictionary) -> void:
 	_redo_callback = params.get("redo", Callable())
 	_can_undo_callback = params.get("can_undo", Callable())
 	_can_redo_callback = params.get("can_redo", Callable())
+	_selected_face_provider = params.get("selected_face_provider", Callable())
+	_select_face_callback = params.get("select_face_callback", Callable())
+	_tool_changed_callback = params.get("tool_changed", Callable())
 	_open_label = str(params.get("open_label", "Ouvrir"))
 	_items_provider = params.get("items_provider", Callable())
 	_current_provider = params.get("current_provider", Callable())
@@ -360,6 +366,19 @@ func _overlay_panel_style() -> StyleBoxFlat:
 	return sb
 
 
+## Escape behavior: cancel active tool/operation, else deselect the selected face.
+func handle_escape() -> bool:
+	if _push_active or _pencil_drawing or not _pencil_points.is_empty() or _tool != "select":
+		cancel_active_operation()
+		return true
+	if _selected_face() >= 0 and not _select_face_callback.is_null():
+		_select_face_callback.call(-1)
+		rebuild_overlay()
+		refresh_ui()
+		return true
+	return false
+
+
 func _can_undo() -> bool:
 	if _can_undo_callback.is_null():
 		return false
@@ -413,8 +432,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if ctrl or key.alt_pressed:
 		return
 	if key.keycode == KEY_ESCAPE:
-		if _push_active or _pencil_drawing or not _pencil_points.is_empty() or _tool != "select":
-			cancel_active_operation()
+		if handle_escape():
 			get_viewport().set_input_as_handled()
 	elif key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER:
 		if _push_active:
@@ -493,6 +511,7 @@ func reset() -> void:
 	if _overlay_node != null and is_instance_valid(_overlay_node):
 		_overlay_node.queue_free()
 	_overlay_node = null
+	_notify_tool_changed()
 	refresh_ui()
 
 
@@ -539,11 +558,27 @@ func refresh_ui() -> void:
 		else:
 			text = "Pousser/Tirer — aucune face : dessinez d'abord un profil avec le Crayon (ou au sol y=0)."
 	else:
+		var selected_face := _selected_face()
 		if has_geometry:
-			text = "Sélection — cliquez Crayon pour dessiner, Pousser/Tirer pour extruder une face."
+			if selected_face >= 0:
+				text = "Sélection — face %d sélectionnée · Échap ou clic dans le vide pour désélectionner." % (selected_face + 1)
+			else:
+				text = "Sélection — cliquez une face pour l'inspecter, ou Crayon / Pousser/Tirer pour modeler."
 		else:
 			text = "Sélection — aucune forme : cliquez Crayon puis dessinez sur le sol (y=0)."
 	_status_label.text = text
+
+
+func _selected_face() -> int:
+	if _selected_face_provider.is_null():
+		return -1
+	var value = _selected_face_provider.call()
+	return int(value) if value != null else -1
+
+
+func _notify_tool_changed() -> void:
+	if not _tool_changed_callback.is_null():
+		_tool_changed_callback.call(_tool)
 
 
 func _has_geometry() -> bool:
@@ -572,6 +607,8 @@ func _set_tool(tool: String) -> void:
 		return
 	if _tool == tool and not _push_active and not _pencil_drawing:
 		return
+	if tool != "select" and _selected_face() >= 0 and not _select_face_callback.is_null():
+		_select_face_callback.call(-1)
 	var had_push_preview := _push_preview_shown
 	_clear_pencil_state()
 	_clear_push_state()
@@ -580,6 +617,7 @@ func _set_tool(tool: String) -> void:
 		_frame_ground_camera()
 	if had_push_preview:
 		_refresh_host()
+	_notify_tool_changed()
 	rebuild_overlay()
 	refresh_ui()
 
@@ -654,6 +692,7 @@ func cancel_active_operation() -> void:
 	if _tool != "select":
 		_tool = "select"
 		_clear_pencil_state()
+		_notify_tool_changed()
 		rebuild_overlay()
 		refresh_ui()
 
@@ -981,6 +1020,13 @@ func _on_preview_clicked(screen_position: Vector2) -> void:
 		return
 	if _get_faces.is_null():
 		return
+	if _tool == "select":
+		var hit_face := _pick_face_at(screen_position, true)
+		if not _select_face_callback.is_null():
+			_select_face_callback.call(hit_face)
+		rebuild_overlay()
+		refresh_ui()
+		return
 	if _tool == "pencil":
 		_on_pencil_click(screen_position)
 	elif _tool == "pushpull":
@@ -1052,6 +1098,12 @@ func rebuild_overlay() -> void:
 			var line_color := Color(0.35, 0.95, 0.6, 0.95) if _push_depth > 0.0 else Color(1.0, 0.4, 0.35, 0.95)
 			_add_line_segment(_overlay_node, _push_origin + normal * 0.01, tip + normal * 0.01, line_color, true)
 			_add_dot(_overlay_node, tip, 0.035, line_color, true)
+		return
+	if _tool == "select":
+		var select_faces := _faces()
+		var selected_face := _selected_face()
+		if selected_face >= 0 and selected_face < select_faces.size():
+			_add_face_highlight(_overlay_node, select_faces[selected_face], Color(0.22, 0.74, 1.0, 0.34))
 		return
 	if _tool == "pencil":
 		var faces := _faces()
