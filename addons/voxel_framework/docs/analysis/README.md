@@ -31,6 +31,13 @@ game layer (`examples/`, Erelia, Vaylora, future projects).
 6. [Fluids — water](fluids.md) — Minecraft-like water: data model, chunk/network/save impact,
    server-side flow simulation, meshing/rendering, swimming/collision hooks, phases.
 
+## Open questions / decision checklist
+
+Before implementing any of this, fill the scope questionnaire in [`questions/`](questions/README.md):
+Q1–Q49 covering generic boundary, voxel materials/shapes/collision/tags, entities,
+animations/audio, VFX, fluids, out-of-scope areas and workflow. Unanswered questions are not
+approved for implementation.
+
 ## Current baseline (what already exists)
 
 - Voxel world: CSG shapes, oriented voxels, single-atlas sprites/fallback colours,
