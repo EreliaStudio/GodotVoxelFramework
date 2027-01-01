@@ -480,7 +480,10 @@ func _update_info() -> void:
 	if _sketch != null and not _sketch.is_empty():
 		_info_label.text += "\nEsquisse : %d trait(s) · %d face(s) plane(s)" % [_sketch.stroke_count(), _sketch.face_count()]
 	var errors: Array = _shape.validate()
-	if errors.is_empty():
+	if errors.size() == 1 and str(errors[0]).contains("aucune face") and _sketch != null and not _sketch.is_empty():
+		_validation_label.text = "Esquisse valide."
+		_validation_label.add_theme_color_override("font_color", Color("#34D399"))
+	elif errors.is_empty():
 		_validation_label.text = "Collision valide."
 		_validation_label.add_theme_color_override("font_color", Color("#34D399"))
 	else:

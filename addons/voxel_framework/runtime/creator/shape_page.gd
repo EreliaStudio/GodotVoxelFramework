@@ -212,7 +212,7 @@ func _build() -> void:
 		for axis in 3:
 			var spin := Ui.spin(-100.0, 100.0, 0.01, 0.0, 3)
 			spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			spin.prefix = ["X", "Y", "Z"][axis]
+			spin.tooltip_text = ["X", "Y", "Z"][axis]
 			spin.get_line_edit().custom_minimum_size.x = 16
 			spin.value_changed.connect(_on_stroke_point_spin_changed.bind(point_index, axis))
 			point_row.add_child(spin)
@@ -1112,7 +1112,10 @@ func _update_info() -> void:
 	if _sketch != null and not _sketch.is_empty():
 		_info_label.text += "\nEsquisse : %d trait(s)  ·  %d face(s) plane(s)" % [_sketch.stroke_count(), _sketch.face_count()]
 	var errors: Array = _shape.validate()
-	if errors.is_empty():
+	if errors.size() == 1 and str(errors[0]).contains("aucune face") and _sketch != null and not _sketch.is_empty():
+		_validation_label.text = "Esquisse valide."
+		_validation_label.add_theme_color_override("font_color", Color("#34D399"))
+	elif errors.is_empty():
 		_validation_label.text = "Forme valide."
 		_validation_label.add_theme_color_override("font_color", Color("#34D399"))
 	else:

@@ -118,7 +118,9 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   remains; a negative extrusion that would collapse the volume back onto its origin plane
   clears the solid and converts the face boundary back into sketch segments in reverse
   order. Sketch strokes/faces are stored separately in the shape/collision/part JSON
-  (`sketch`), with Undo/Redo and persistence. While a modeling tool is active the right
+  (`sketch`), with Undo/Redo and persistence. A shape/collision containing only sketch
+  geometry is shown as valid (`Esquisse valide.`) and does not add a pack validation error
+  until it is extruded into a solid. While a modeling tool is active the right
   inspector is hidden (full-width viewport) for lighter modeling; the settings panel stays
   available from the toolbar. Collision and Partie share the same stroke pencil, sketch
   faces, extrusion consumption and Delete/Suppr stroke removal; the full stroke inspector

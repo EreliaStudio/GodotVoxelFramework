@@ -1093,6 +1093,13 @@ func build_snapshot(force: bool = false) -> Dictionary:
 # Validation
 # ---------------------------------------------------------------------------
 
+static func _sketch_has_content(sketch) -> bool:
+	if not (sketch is Dictionary):
+		return false
+	var data: Dictionary = sketch
+	return not ((data.get("strokes", []) as Array).is_empty() and (data.get("faces", []) as Array).is_empty())
+
+
 func validate() -> Array:
 	var errors: Array = []
 	for id in material_defs:
@@ -1101,7 +1108,10 @@ func validate() -> Array:
 	for id in shape_defs:
 		var shape := shape_resource(id)
 		if shape != null:
-			for err in shape.validate():
+			var shape_errors: Array = shape.validate()
+			if shape_errors.size() == 1 and str(shape_errors[0]).contains("aucune face") and _sketch_has_content((shape_defs[id] as Dictionary).get("sketch", {})):
+				shape_errors = []
+			for err in shape_errors:
 				errors.append("Forme %s : %s" % [id, err])
 	for id in collision_shape_defs:
 		for err in _validate_collision_shape_def(str(id)):
@@ -1267,6 +1277,8 @@ func _validate_collision_shape_def(id: String) -> Array:
 				break
 	var shape := collision_shape_from_dict(data)
 	for err in shape.validate():
+		if str(err).contains("aucune face") and _sketch_has_content(def.get("sketch", {})):
+			continue
 		errors.append(str(err))
 	return errors
 

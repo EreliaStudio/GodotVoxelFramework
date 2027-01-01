@@ -2,6 +2,23 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.40.0] — 2027-01-01
+
+Sketch-only validity and cleaner stroke inspector fields.
+
+### Changed
+
+- **Sketch-only validation**: shapes/collision shapes that contain only sketch strokes/faces
+  are no longer reported as errors by `VoxelContentPack.validate()` (the kernel's "aucune
+  face" error is ignored while the `sketch` layer has content). The Forme/Collision inspector
+  displays a green **« Esquisse valide. »** instead of the red error until a face is extruded;
+  the top-right pack status stays valid during sketching.
+- **Stroke inspector fields**: removed the visible `X` / `Y` / `Z` prefixes inside the three
+  endpoint text fields (order remains X, Y, Z; tooltips keep the axis name), keeping the point
+  label, fields and lock on one line.
+- **Tests**: contract suite 345 assertions (+1), full suite **1049 assertions** green;
+  docs/version 0.40.0.
+
 ## [0.39.0] — 2027-01-01
 
 Stroke-first snapping and segment splitting on point placement.

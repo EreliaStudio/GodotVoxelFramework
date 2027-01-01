@@ -984,6 +984,7 @@ func _run() -> void:
 	await process_frame
 	_check(shape_ws.get_tool() == "pencil" and shape_page._sketch.stroke_count() == 4 and shape_page._sketch.face_count() == 1, "closing the fourth stroke creates one planar sketch face and stays in pencil")
 	_check(_pack.shape_defs[new_shape_id].has("sketch") and not ((_pack.shape_defs[new_shape_id]["sketch"] as Dictionary).get("strokes", []) as Array).is_empty(), "sketch strokes and faces are persisted in shape data")
+	_check(_pack.validate().is_empty() and shape_page._validation_label.text == "Esquisse valide.", "a sketch-only shape with planar faces validates as a sketch without pack errors")
 	shape_page._on_undo()
 	await process_frame
 	_check(shape_page._sketch.stroke_count() == 3 and shape_page._sketch.face_count() == 0, "undo removes the closing stroke and its detected face")
