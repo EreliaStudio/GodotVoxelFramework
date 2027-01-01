@@ -1,6 +1,6 @@
 # Godot Voxel Framework
 
-**v0.50.1 — generic voxel framework (addon) + separate example game layer: voxel vertical slice (per-voxel material atlases + fixed base voxel shader, slot flipbook tiles, one chunk mesh with one surface per material render group, render/collision shape split with geometry-only collision shapes + greedy collision cache, free voxel tags + callable raycast filter, pooled realistic lights), generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, alpha_blend materials), pure streaming/meshing `VoxelWorld` with an external chunk source (no built-in terrain generator), example biomes driving generated terrain surfaces and tree density, generic pass/column-pass interfaces + pipeline engine (column cache, prefab buffer/markers, threaded execution) with **no built-in generation algorithm** (Perlin, data profiles, terrain rules, caves/ores/scatter live in the example/game layer) + native C++ pass interface header, server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet transport (`VoxelServer`/`VoxelClient`, multi-world hosting/switching, per-player streaming, optional server-authoritative player states; solo/host/dedicated/menu orchestration stays in the example game layer), server-simulated FPS/TPS movement with client prediction/reconciliation in the example, generic data-only server script/timeline runner (`VoxelScriptRunner`, replicated to all clients; concrete actions like forced movement/cutscene camera live in the example), multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
+**v0.51.0 — generic voxel framework (addon) + separate example game layer: voxel vertical slice (per-voxel material atlases + fixed base voxel shader, slot flipbook tiles, one chunk mesh with one surface per material render group, render/collision shape split with geometry-only collision shapes + greedy collision cache, free voxel tags + callable raycast filter, pooled realistic lights), generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, alpha_blend materials), pure streaming/meshing `VoxelWorld` with an external chunk source (no built-in terrain generator), example biomes driving generated terrain surfaces and tree density, generic pass/column-pass interfaces + pipeline engine (column cache, prefab buffer/markers, threaded execution) with **no built-in generation algorithm** (Perlin, data profiles, terrain rules, caves/ores/scatter live in the example/game layer) + native C++ pass interface header, server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet transport (`VoxelServer`/`VoxelClient`, multi-world hosting/switching, per-player streaming, optional server-authoritative player states; solo/host/dedicated/menu orchestration stays in the example game layer), server-simulated FPS/TPS movement with client prediction/reconciliation in the example, generic data-only server script/timeline runner (`VoxelScriptRunner`, replicated to all clients; concrete actions like forced movement/cutscene camera live in the example), multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
 This repository separates **the framework from the game**:
 
 - **`addons/voxel_framework/`** — the reusable framework: data-only content packs, visual
@@ -328,10 +328,14 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   `animation`) share the same generic API.
 - **Custom creator pages** (`VoxelCreator` / `VoxelStudio`): `register_page(spec)` /
   `unregister_page(id)` and `studio.register_content_page(spec)` /
-  `unregister_content_page(id)` add script or factory pages as extra tabs in the content
-  document (before or after setup), with ordering, config, dirty/validation/save integration
-  and lifecycle (`VoxelCreatorPage`: `configure`, `prepare_pack`, `_build_page`, `refresh`,
-  `on_shown`/`on_hidden`, `notify_changed`, `make_standard_layout`).
+  `unregister_content_page(id)` add script or factory pages to the content document (before
+  or after setup), with ordering, `group`/`group_title`/`group_order` metadata, config,
+  dirty/validation/save integration and lifecycle (`VoxelCreatorPage`: `configure`,
+  `prepare_pack`, `_build_page`, `refresh`, `on_shown`/`on_hidden`, `notify_changed`,
+  `make_standard_layout`). Pages are shown in a compact **grouped navigation bar**
+  (single-page group = direct button, multi-page group = radio-checked menu, active page
+  title next to it); built-ins + visual entities share the **Visuels** group, custom pages
+  default to **Jeu**.
 - **Declarative schema page** (`VoxelCreatorSchemaPage`): generate a complete list/CRUD/form
   page from field descriptors (`string`, `text`, `int`, `float`, `bool`, `color`, `vec3`,
   `option`, `content_ref`), validators, auto-registered content type, optional preview

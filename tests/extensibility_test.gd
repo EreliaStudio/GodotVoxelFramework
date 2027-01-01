@@ -168,9 +168,12 @@ func _run() -> void:
 	var creator := VoxelCreator.new()
 	root.add_child(creator)
 	var fixture_script: Script = preload("res://tests/custom_page_fixture.gd")
-	_check(creator._tab_scroll != null and creator._tab_row.get_parent() == creator._tab_scroll and creator._tab_scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_AUTO, "creator tabs are hosted in a horizontal scroll container")
+	_check(creator._nav_row != null and creator._nav_row.name == "PageNav" and creator._page_label != null and creator._nav_row.get_child_count() == 1, "creator header hosts the grouped page navigation bar")
+	_check(creator._group_buttons.has("assets") and creator._group_buttons["assets"] is MenuButton and str(creator._group_buttons["assets"].text).begins_with("Visuels"), "built-in pages share the Visuels group rendered as a menu")
+	var initial_groups := creator.get_page_groups()
+	_check(initial_groups.size() == 1 and str(initial_groups[0]["id"]) == "assets" and str(initial_groups[0]["title"]) == "Visuels" and (initial_groups[0]["pages"] as Array).size() == 7, "get_page_groups exposes the built-in group and its pages")
 	_check(creator.register_page({"id": "notes", "title": "Notes du jeu", "script": fixture_script, "config": {"tag": "demo"}, "order": 20}), "register_page accepts a custom VoxelCreatorPage script before setup")
-	_check(creator.get_page("notes") != null and creator.get_page_ids().has("notes") and creator._tab_row.get_child_count() == 8, "custom page is instantiated and a tab is added")
+	_check(creator.get_page("notes") != null and creator.get_page_ids().has("notes") and creator._group_buttons.has("game") and creator._group_buttons["game"] is Button and str(creator._group_buttons["game"].text) == "Jeu" and creator._nav_row.get_child_count() == 2, "a custom page without group joins the Jeu single-page group button")
 	_check(not creator.register_page({"id": "notes", "script": fixture_script}), "duplicate page ids are rejected")
 	_check(not creator.register_page({"id": "shape", "script": fixture_script}), "built-in page ids cannot be overridden")
 	_check(not creator.register_page({"id": "", "script": fixture_script}) and not creator.register_page({"id": "no_impl", "title": "X"}), "invalid page descriptors are rejected")
@@ -183,6 +186,7 @@ func _run() -> void:
 	creator.open_page("notes")
 	_check(creator.current_page_id == "notes" and creator.get_active_page() == notes_page and notes_page.visible, "open_page activates the custom page")
 	_check(notes_page.build_count == 1 and notes_page.shown_count == 1 and notes_page.label.text.contains("Custom notes"), "custom page _build_page/refresh/on_shown run once and receive the pack")
+	_check((creator._group_buttons["game"] as Button).button_pressed and str(creator._page_label.text) == "Notes du jeu", "open_page highlights the active group button and shows the active page title")
 	var dirty_events: Array = []
 	creator.dirty_changed.connect(func(is_dirty): dirty_events.append(is_dirty))
 	notes_page.notify_changed("Message custom", true)
@@ -195,7 +199,7 @@ func _run() -> void:
 	creator.open_page("notes")
 	_check(notes_page.build_count == 1 and notes_page.shown_count == 2 and notes_page.refresh_count == 2, "reopening a custom page refreshes without rebuilding its UI")
 
-	# Register after setup with a factory callable + ordering.
+	# Register after setup with a factory callable + ordering + explicit single-page group.
 	var factory_calls := [0]
 	var factory_page := [null]
 	var factory := func(_spec: Dictionary) -> Control:
@@ -205,14 +209,30 @@ func _run() -> void:
 		factory_page[0] = made
 		return made
 	_check(creator.register_page({"id": "quick", "title": "Quick", "factory": factory, "order": 10}), "register_page accepts a factory callable after setup")
-	_check(factory_calls[0] == 1 and creator.get_page("quick") != null and creator._tab_row.get_child_count() == 9, "factory page is instantiated once and its tab is added immediately")
-	_check(creator.get_page_ids() == ["material", "shape", "collision_shape", "voxel", "part", "model", "animation", "quick", "notes"], "custom pages are sorted by order after built-ins")
+	_check(factory_calls[0] == 1 and creator.get_page("quick") != null and creator._group_buttons["game"] is MenuButton and str(creator._group_buttons["game"].text).begins_with("Jeu") and creator._nav_row.get_child_count() == 2, "factory page is instantiated once and the Jeu group becomes a menu")
+	_check(creator.register_page({"id": "home", "title": "Accueil", "script": fixture_script, "order": -10, "group": "home", "group_title": "Accueil", "group_order": 0}), "register_page accepts explicit group metadata (single-page direct group)")
+	_check(creator._group_buttons.has("home") and creator._group_buttons["home"] is Button and creator._nav_row.get_child_count() == 3 and creator._nav_row.get_child(0) == creator._group_buttons["home"], "single-page group with lower group_order renders first as a direct button")
+	_check(creator.get_page_ids() == ["home", "material", "shape", "collision_shape", "voxel", "part", "model", "animation", "quick", "notes"], "custom pages are sorted by page order around built-ins")
+	var group_ids: Array = []
+	for group in creator.get_page_groups():
+		group_ids.append(str(group["id"]))
+	_check(group_ids == ["home", "assets", "game"], "get_page_groups orders groups by group_order then registration")
 	var specs := creator.get_page_specs()
-	_check(specs.size() == 9 and not bool(specs[7].get("builtin", true)) and bool(specs[0].get("builtin", false)), "get_page_specs exposes builtin/custom metadata")
+	_check(specs.size() == 10 and specs[0]["id"] == "home" and str(specs[0]["group"]) == "home" and bool(specs[1]["builtin"]) and str(specs[1]["group"]) == "assets" and not bool(specs[8]["builtin"]) and str(specs[8]["group"]) == "game", "get_page_specs exposes builtin/custom and group metadata")
 	creator.open_page("quick")
 	_check(creator.get_active_page() == factory_page[0] and factory_page[0].visible and notes_page.hidden_count == 2, "factory page opens through the same lifecycle")
-	_check(not creator.unregister_page("shape") and creator.unregister_page("notes") and creator.get_page("notes") == null and creator._tab_row.get_child_count() == 8, "unregister_page removes custom pages but refuses built-ins")
-	_check(creator.unregister_page("quick") and creator._tab_row.get_child_count() == 7 and creator.current_page_id != "quick" and not creator.unregister_page("quick"), "removing the active custom page falls back to a built-in page")
+	_check((creator._group_buttons["game"] as MenuButton).button_pressed and str(creator._page_label.text) == "Quick", "opening a page from a menu group updates the active state")
+	var game_popup: PopupMenu = (creator._group_buttons["game"] as MenuButton).get_popup()
+	creator._populate_group_menu("game", game_popup)
+	_check(game_popup.item_count == 2 and str(game_popup.get_item_metadata(0)) == "quick" and str(game_popup.get_item_metadata(1)) == "notes" and game_popup.is_item_checked(0) and not game_popup.is_item_checked(1), "group popup lists its pages in page order with the active page checked")
+	creator._on_group_menu_pressed(game_popup, 1)
+	_check(creator.current_page_id == "notes" and str(creator._page_label.text) == "Notes du jeu", "selecting a group popup entry opens that page")
+	creator.open_page("quick")
+	_check(not creator.unregister_page("shape") and creator.unregister_page("notes") and creator.get_page("notes") == null and creator._group_buttons["game"] is Button and creator._nav_row.get_child_count() == 3, "unregister_page removes custom pages but refuses built-ins and keeps remaining group pages")
+	var groups_after_unregister := creator.get_page_groups()
+	_check(groups_after_unregister.size() == 3 and (groups_after_unregister[2]["pages"] as Array).size() == 1 and str((groups_after_unregister[2]["pages"] as Array)[0]["id"]) == "quick", "removing a page updates its group contents")
+	_check(creator.unregister_page("quick") and not creator._group_buttons.has("game") and creator._nav_row.get_child_count() == 2 and creator.current_page_id != "quick" and not creator.unregister_page("quick"), "removing the last page of a group removes the group button and falls back to a built-in page")
+	_check(creator.unregister_page("home") and creator._nav_row.get_child_count() == 1 and creator.get_page_groups().size() == 1, "removing the single-page home group restores only the built-in group")
 	_check(creator.register_page({"id": "notes", "title": "Notes", "script": fixture_script}), "a removed custom page id can be registered again")
 	creator.queue_free()
 	await process_frame
@@ -378,6 +398,7 @@ func _run() -> void:
 	_check(studio.register_content_page(extra_page) and studio_editor.get_page("recipes_extra") != null and studio_editor.get_page_ids().has("recipes_extra"), "studio.register_content_page adds a page after the content document exists")
 	_check(studio.unregister_content_page("recipes_extra") and studio_editor.get_page("recipes_extra") == null and not studio.unregister_content_page("recipes_extra"), "studio.unregister_content_page removes the page and clears its tab")
 	_check(studio.open_prefab_document("") and studio.get_active_prefab_editor() != null, "custom content pages do not disturb prefab documents in the studio")
+	_check(studio.open_content_document() == studio_editor and studio.is_open() and studio.get_active_document_id() == "pack" and studio_editor.visible, "open_content_document switches from a prefab tab back to the content document and returns the pack editor")
 	studio.close_studio()
 	await process_frame
 	studio.queue_free()

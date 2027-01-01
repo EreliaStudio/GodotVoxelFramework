@@ -2,6 +2,23 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.51.0] — 2027-01-01
+
+- **Grouped creator page navigation** (no more truncated tab strip): `VoxelCreator.register_page()`
+  accepts optional `group`, `group_title` and `group_order` metadata. The creator header
+  renders one compact button per group — a direct button for single-page groups, a
+  radio-checked menu for multi-page groups — followed by the active page title. Built-in
+  pages and the visual entity catalogue page share the **Visuels** (`assets`) group (order
+  40); custom pages without `group` default to the **Jeu** (`game`) group. New
+  `get_page_groups()` returns the ordered groups with their pages; `get_page_specs()` now
+  exposes the group metadata. Active group buttons get a clear accent style.
+- **Studio API**: new `VoxelStudio.open_content_document()` opens the studio directly on the
+  content pack document (even when a prefab tab was active) and returns the `VoxelCreator`;
+  `open_studio()` behaviour is unchanged.
+- Docs: `docs/EXTENDING_CONTENT.md` (page descriptor groups + grouped navigation),
+  `docs/STUDIO.md` (content tab navigation), `README.md`.
+- Tests: extensibility **130** (+12), full suite **1101 assertions** green; version 0.51.0.
+
 ## [0.50.1] — 2027-01-01
 
 - **Voxel Creator scrollable tab bar**: the creator header now hosts its page tabs in a

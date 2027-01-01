@@ -123,18 +123,31 @@ creator.register_page({
     "config": {...},             # optional, passed to configure(config)
     "order": 20,                 # optional, default 100+
     "tooltip": "Optional tab tooltip",
+    "group": "world",            # optional nav group id (default "game")
+    "group_title": "Monde",      # optional group label (first non-empty wins)
+    "group_order": 30,           # optional group order (lower comes first)
 })
 creator.unregister_page("biomes")  # built-ins are protected
 creator.get_page_ids()             # sorted Array[String]
-creator.get_page_specs()           # public descriptor metadata (id, title, order, builtin…)
+creator.get_page_specs()           # public descriptor metadata (id, title, order, builtin, group…)
+creator.get_page_groups()          # ordered groups: [{id, title, order, pages: [{id, title, tooltip}]}]
 ```
+
+- Creator pages are displayed in a **grouped navigation bar** in the creator header: each
+  group renders as a direct button when it contains a single page, or as a compact menu
+  (radio-checked list of its pages + active page title next to it) when it contains several.
+  This avoids truncated horizontal tab strips when a game registers many pages. Built-in
+  pages (and the visual entity catalogue page) live in the `assets` / **Visuels** group
+  (order 40); custom pages without `group` join the `game` / **Jeu** group (order 100).
+  Pick `group_order` values that leave room for built-ins (e.g. 0/10/20/30 before 40).
 
 - `VoxelCreator.register_page(spec)` works before or after `setup(pack)`, and before or after
   `_ready()`. Invalid/duplicate descriptors return `false`; `pages_changed` is emitted.
-- The default creator remains the seven built-in pages (Matériaux, Forme, Collision, Voxel, Partie, Modèle, Animation); custom pages appear as extra tabs in
-  the creator header (`Forme | Voxel | Partie | Modèle | Animation | …custom`). The tab row
-  scrolls horizontally when there are many custom pages, so the inspector and action buttons
-  stay inside the viewport.
+- The default creator remains the seven built-in pages (Matériaux, Forme, Collision, Voxel, Partie, Modèle, Animation), grouped under **Visuels**. Custom pages
+  appear as grouped entries in the creator header (`Visuels ▾ | Monde ▾ | …`), with the
+  active page title displayed next to the groups. Single-page groups are direct buttons;
+  multi-page groups open a menu. The header never overflows: no horizontal tab strip is
+  needed, so the inspector and action buttons stay inside the viewport.
 - In a studio-enabled game, register pages once at startup on the studio instead:
 
 ```gdscript

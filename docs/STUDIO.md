@@ -40,6 +40,7 @@ player through `opened` / `closed` (in the demo, `main.gd` does exactly that).
 | --- | --- |
 | `setup(pack, snapshot := {})` | Bind the working `VoxelContentPack` and C++ snapshot (built from the pack if omitted). |
 | `open_studio(prefab_name := "")` | **Main open call.** Opens the studio on the last active document (or the content pack); with a name, opens/activates that prefab document. |
+| `open_content_document() -> VoxelCreator` | Opens the studio directly on the content pack document (creator pages), even when a prefab tab was active, and returns the pack editor. |
 | `new_prefab_document(prefab_name := "")` | Opens the studio and creates a new empty prefab tab (unique name if omitted). |
 | `open_prefab_document(prefab_name)` | Opens the studio and loads a saved prefab into a tab, or activates its existing tab; returns `{ok, doc_id, name, id, blocks, markers, marker_list, ...}`. Pristine active prefab tabs are reused. |
 | `close_studio()` | Hides the studio, restores the previous camera/mouse/lights and emits `closed`. |
@@ -66,10 +67,14 @@ player-hosted session; remote clients must reload the same pack.
 ## Open-files bar (top HUD)
 
 - **Content tab** — `Contenu · <pack name>` (with `●` when the pack has unsaved edits). It hosts
-  the seven Voxel Creator pages: **Matériaux**, **Forme** (render shape), **Collision**
-  (geometry-only collision editor), **Voxel**, **Partie**, **Modèle**, **Animation**, plus
-  any **custom game pages** registered with `register_content_page()`, with validation status
-  and **Enregistrer**.
+  the seven Voxel Creator pages (**Matériaux**, **Forme**, **Collision**, **Voxel**,
+  **Partie**, **Modèle**, **Animation**), the visual entity page and any **custom game
+  pages** registered with `register_content_page()`, with validation status and
+  **Enregistrer**. Pages are grouped in a compact **grouped navigation bar**: single-page
+  groups are direct buttons, multi-page groups open a radio-checked menu (pages sharing a
+  `group` id are listed together, e.g. built-ins + Entités under **Visuels**). The active
+  page title is shown next to the groups; the header never uses a horizontally scrolling tab
+  strip.
 - **Prefab tabs** — `Prefab · <name>` (with `●` when dirty), each with a `×` close button. Any
   number of prefabs can stay open simultaneously; each tab keeps its own stage, camera, hotbar,
   markers and modal state. Clicking a tab activates its editor/camera/UI.
