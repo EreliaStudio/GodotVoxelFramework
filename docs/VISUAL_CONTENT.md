@@ -43,7 +43,7 @@ edited in Voxel Studio or written by tools. The framework provides schemas and r
 | **Part** | Partie | A reusable 3D piece: SketchUp-style Crayon / Rectangle / Cercle + Pousser/Tirer (drawn or parametric profiles on faces or y=0 ground, live extrude/carve, hierarchical ground grid), articulation **slots**, baked mesh + variable-size proportional UV atlas (pixels-per-unit setting) and generated PNG texture. Existing CSG box/prism forms in data remain supported. Arms, legs, heads, weapons, armour pieces, machine parts are all parts; a "new arm type" is a part with its own slots/texture. | `VoxelModelPart` in snapshot. |
 | **Model** | Modèle | Hierarchy of parts attached through slots (rigid articulation tree). | `VoxelModelInstance.setup_from_snapshot(snapshot, model_id, cache)`. |
 | **Animation** | Animation | Sparkle-style rigid transform clips: joint rotations `(parent node, slot)`, node translation/scale, easing, duration/loop. | `VoxelModelInstance.play/seek`, shared by all entities using the model. |
-| **Entity visuelle** | Entités | Pure visual entity definition: `model`, `scale`, role→animation map (`animation_idle/walk/run/attack/hurt/death`), `walk_threshold`/`run_threshold`. **No gameplay, no pre-attached effect.** | `VoxelVisualEntity`: `setup_from_snapshot`, `set_move_velocity`, `play_idle/walk/run/attack/hurt/death`, signal `role_changed`, open subclass hook. |
+| **Entity visuelle** | Entités | Pure visual entity definition: `model`, `scale`, free key→animation dictionary (`animations`, e.g. `{"idle":"idle","walk":"walk","attack":"walk"}`), `walk_threshold`/`run_threshold`. **No gameplay, no pre-attached effect.** | `VoxelVisualEntity`: `setup_from_snapshot`, strict `play_animation(key)` (engine error + false when missing), `has_animation(key)`, `get_animation_id(key)`, `set_move_velocity` (uses conventional `idle`/`walk`/`run` keys when present), signal `animation_changed(key, animation_id)`, open subclass hook. |
 | **Custom types** | Game pages | Game-specific data: `biome` (example), future `monster`, `feat`, `equipment`, `recipe`... registered by the game via `VoxelContentPack.register_content_type` + `VoxelStudio.register_content_page`. | Snapshot `custom`, generic CRUD/validation/build, hash/zip/save. |
 
 The visual entity catalogue is installed on demand (games choose whether they want it):
@@ -78,20 +78,23 @@ it in *Modèle* on a parent's shoulder slot; animate joints in *Animation*. Decl
 using the model.
 
 **New enemy / ally type** — declare an `entity` definition (`model` = shared model, `scale`,
-animation roles) in *Entités*; add a game-specific content type (e.g. Vaylora's `monster` with
-HP/feats/AI parameters) that references the visual entity id. Spawn `VoxelVisualEntity` from
-the visual def and drive gameplay/animation roles in your own script or subclass:
+`animations` dictionary of free keys → animations) in *Entités*; add a game-specific content
+type (e.g. Vaylora's `monster` with HP/feats/AI parameters) that references the visual entity
+id. Spawn `VoxelVisualEntity` from the visual def and drive gameplay/animation keys in your
+own script or subclass:
 
 ```gdscript
 var monster := VoxelVisualEntity.new()
 add_child(monster)
 monster.setup_from_snapshot(snapshot, "golem_sentinel", shared_cache)
-monster.set_move_velocity(velocity)      # idle / walk / run by thresholds
-monster.play_attack()                     # attack role (fallback idle)
+monster.set_move_velocity(velocity)      # uses idle/walk/run keys when defined
+monster.play_animation("attack")         # free key from the animations dictionary
+# Missing keys log an engine error and return false; probe with has_animation(key).
 ```
 
 **New animation** — Studio → *Animation*: pick a model, add rotation tracks on joints or
-translation/scale tracks, keyframes and easing; map it to an entity role.
+translation/scale tracks, keyframes and easing; add a free key → animation entry in the
+entity's `animations` dictionary.
 
 ## Visual effects — removed for now, future design notes
 
@@ -177,7 +180,7 @@ The framework exposes extension points instead of hard-coding anyone's gameplay:
 - Content types `monster` (references `entity_id`, HP, speed, feat ids) and `feat` (name,
   description, effects) — registered by Vaylora scripts/pages.
 - A `VoxelVisualEntity` subclass or wrapper adds AI/health; `set_move_velocity` drives
-  idle/walk/run, `play_attack` triggers attack animations; feat board state is game data/events.
+  idle/walk/run when those keys exist, `play_animation("attack")` triggers attack animations; feat board state is game data/events.
 - `MonsterSpawnPass extends VoxelGenerationPass` uses prefab/prefab markers to place spawns.
 
 **Erelia (equipment)**

@@ -574,6 +574,9 @@ func _run() -> void:
 	creator.open_page("material")
 	var material_page = creator.get_page("material")
 	var material_count := _pack.material_defs.size()
+	var material_menu: PopupMenu = material_page._document_bar.open_button.get_popup()
+	material_page._document_bar._populate(material_menu)
+	_check(not ("_list_box" in material_page) and material_page._document_bar != null and material_page._document_bar.open_button.tooltip_text == "Ouvrir un matériau" and material_menu.item_count == material_count and material_page._delete_button.text == "" and material_page._document_bar.get_button("import").text == "", "material page has no left list and exposes icon-only document-bar actions with an Ouvrir un matériau menu")
 	material_page._on_new()
 	_check(_pack.material_defs.size() == material_count + 1, "material page creates a new material")
 	var new_material_id: String = material_page._selected_id
@@ -1218,6 +1221,9 @@ func _run() -> void:
 	creator.open_page("voxel")
 	var voxel_page = creator.get_page("voxel")
 	var voxel_count := _pack.voxel_defs.size()
+	var voxel_menu: PopupMenu = voxel_page._document_bar.open_button.get_popup()
+	voxel_page._document_bar._populate(voxel_menu)
+	_check(not ("_list_box" in voxel_page) and voxel_page._document_bar != null and voxel_page._document_bar.open_button.tooltip_text == "Ouvrir un voxel" and voxel_menu.item_count == voxel_count and voxel_page._delete_button.text == "", "voxel page has no left list and exposes icon-only document-bar actions with an Ouvrir un voxel menu")
 	voxel_page._on_new()
 	_check(_pack.voxel_defs.size() == voxel_count + 1, "voxel page creates a new voxel")
 	var new_voxel_id: String = voxel_page._selected_id
@@ -1392,6 +1398,9 @@ func _run() -> void:
 	var anim_page = creator.get_page("animation")
 	anim_page._select("idle", true)
 	var anim_count := _pack.anim_defs.size()
+	var anim_menu: PopupMenu = anim_page._document_bar.open_button.get_popup()
+	anim_page._document_bar._populate(anim_menu)
+	_check(not ("_list_box" in anim_page) and anim_page._document_bar != null and anim_page._document_bar.open_button.tooltip_text == "Ouvrir une animation" and anim_menu.item_count == anim_count and anim_page._delete_button.text == "" and anim_page._document_bar.get_button("open_model").text == "", "animation page has no left list and exposes icon-only document-bar actions with an Ouvrir une animation menu")
 	anim_page._on_new()
 	_check(_pack.anim_defs.size() == anim_count + 1, "animation page creates a new animation")
 	var new_anim_id: String = anim_page._selected_id

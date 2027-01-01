@@ -21,7 +21,7 @@ build next.
 | `examples/mini_minecraft/mini_world_generator.gd` | Example pass pipeline: data-only height/climate profile + pack-biome pass (`MiniBiomePass`) + plain spawn prefabs inserted at origin + biome-density tree/rock scatter. Replace with your own `VoxelGenerator` pipeline and attach it to the authoritative `VoxelWorld` as its external chunk source. |
 | `mods/` | **Server-only** data/resources (never distributed to players, not in pack hash): `mods/mini_minecraft/prefabs/` (`spawn_room.json` with `spawn` marker, `physics_course.json`, `tree_oak.json`, `rock.json`) and `mods/mini_minecraft/generation/mini_meadow.json` generation profile. |
 | `examples/mini_minecraft/mini_game_content.gd` | Example custom content type (`biome`) and custom creator page (`Biomes`) installed in Studio; biomes drive generated surfaces and tree density through `MiniBiomePass`. |
-| `examples/mini_minecraft/mini_game_visuals.gd` | Example visual seeds using the framework entity catalogue: pure entities `golem_sentinel` and `statue_guardian` (shared models + animation roles, no effects). |
+| `examples/mini_minecraft/mini_game_visuals.gd` | Example visual seeds using the framework entity catalogue: pure entities `golem_sentinel` and `statue_guardian` (shared models + free key → animation dictionary, no effects). |
 | `examples/mini_minecraft/player.gd` | Demo FPS/TPS controller. Spawn room and physics course are plain data prefabs in `mods/mini_minecraft/prefabs/`, inserted at world origin by `MiniPrefabPlacementPass` (spawn comes from the `spawn` marker). |
 | `starter_pack/` | Seed data-only content pack (JSON + PNG). Copied into `user://pack` on first launch. |
 | `tests/`, `tools/`, `scripts/` | Headless test suites, validators, screenshot capture helper and build/test scripts. |
@@ -36,10 +36,11 @@ Everything visual lives in the data-only pack and is edited in Voxel Studio:
   models assembled through articulation slots, rigid transform animation clips.
 - **Entités visuelles** (generic visual kit): `VoxelVisualKit.install(pack, studio)` registers
   the `entity` content type + Studio **Entités** page with a 3D preview. An entity definition
-  is a pure visual: shared model, scale, animation roles (`idle`, `walk`, `run`, `attack`,
-  `hurt`, `death`), walk/run thresholds — **no gameplay and no attached effects**. Runtime
-  `VoxelVisualEntity` plays roles (`set_move_velocity`, `play_attack`, ...) and exposes
-  `_on_definition_applied` for gameplay subclasses.
+  is a pure visual: shared model, scale, free `animations` key → animation dictionary,
+  walk/run thresholds — **no gameplay and no attached effects**. Runtime `VoxelVisualEntity`
+  plays keys strictly (`play_animation(key)`, engine error + false when missing;
+  `has_animation(key)` to probe), `set_move_velocity` uses conventional idle/walk/run keys
+  when present, and `_on_definition_applied` is the gameplay subclass hook.
 - **Effets visuels** : retirés du framework pour l'instant. Les notes de conception pour plus
   tard (effets statiques/mobiles, effets enfants, textures flipbook, shaders paramétrés) sont
   dans [VISUAL_CONTENT.md](VISUAL_CONTENT.md#visual-effects--removed-for-now-future-design-notes).

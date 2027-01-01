@@ -296,6 +296,9 @@ to the root:
   full-width 3D preview with the animation bar underneath and a minimal right inspector that
   creates nodes from available parts, picks parent/slot, edits local transforms, previews and
   plays linked animations. Validation reports missing parts, slots or invalid hierarchy.
+- All other Studio content pages (Matériaux, Voxel, Animation, schema pages / Biomes / Entités)
+  follow the same viewport-first rule: no left list, an icon-only **Ouvrir …** document-bar
+  menu with Nouveau/Dupliquer/Suppr., preview in the center and the inspector on the right.
 
 ## 5. Animations — rigid transforms, no skinning
 
@@ -330,10 +333,14 @@ joint per `(parent node, slot)`, and plays clips with `play(id)`, `seek(t)`, `st
 across every instance using that cache. Character parts still use StandardMaterial3D until the
 character base-shader chantier.
 
-For gameplay, `VoxelVisualEntity` wraps a model and maps roles to animations:
-`animation_idle/walk/run/attack/hurt/death`; `set_move_velocity(velocity)` picks idle/walk/run
-using `walk_threshold`/`run_threshold`; `play_attack()` etc.; `role_changed` signal; subclass
-hook `_on_definition_applied(definition, snapshot)` to attach gameplay.
+For gameplay, `VoxelVisualEntity` wraps a model and maps a **free key → animation dictionary**
+(`animations`, e.g. `{"idle": "idle", "walk": "walk", "attack": "walk"}`). Call
+`play_animation(key, restart)` to play the animation mapped to a key; it emits
+`animation_changed(key, animation_id)` and logs a strict engine error + returns false when the
+key is undefined (GDScript has no catchable throw) — use `has_animation(key)` /
+`get_animation_id(key)` to probe first. `set_move_velocity(velocity)` picks the conventional
+`idle` / `walk` / `run` keys **when present** using `walk_threshold`/`run_threshold`; subclass
+hook `_on_definition_applied(definition, snapshot)` attaches gameplay.
 
 ## 6. Building, loading and validating the pack
 

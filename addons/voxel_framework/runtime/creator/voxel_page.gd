@@ -3,6 +3,7 @@ extends Control
 ## tiles + flipbook parameters, free tags, optional dynamic light profile, textured preview.
 
 const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
+const DocumentBar = preload("res://addons/voxel_framework/runtime/creator/document_bar.gd")
 
 
 class AtlasGrid extends Control:
@@ -54,7 +55,7 @@ var pack: VoxelContentPack
 var creator = null
 
 var _built := false
-var _list_box: VBoxContainer
+var _document_bar
 var _preview: VoxelPreviewStage
 var _name_edit: LineEdit
 var _id_spin: SpinBox
@@ -154,41 +155,31 @@ func _build() -> void:
 	var root := Ui.hbox(12)
 	margin.add_child(root)
 
-	var left := Ui.panel()
-	left.custom_minimum_size.x = 252
-	root.add_child(left)
-	var left_box := Ui.vbox(8)
-	left.add_child(left_box)
-	left_box.add_child(Ui.section("VOXELS"))
-	left_box.add_child(Ui.wrapped_muted("Un voxel = une forme de rendu, une collision optionnelle, un matériau, des slots (tuiles + flipbook), des tags et une lumière optionnelle."))
-	var list_scroll := Ui.scroll()
-	list_scroll.custom_minimum_size.y = 420
-	left_box.add_child(list_scroll)
-	_list_box = Ui.vbox(4)
-	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list_scroll.add_child(_list_box)
-	var actions := Ui.hbox(6)
-	left_box.add_child(actions)
-	var new_btn := Ui.button("Nouveau", true)
-	new_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	new_btn.pressed.connect(_on_new)
-	actions.add_child(new_btn)
-	var dup_btn := Ui.button("Dupliquer")
-	dup_btn.pressed.connect(_on_duplicate)
-	actions.add_child(dup_btn)
-	_delete_button = Ui.button("Suppr.", false, true)
-	_delete_button.pressed.connect(_on_delete)
-	actions.add_child(_delete_button)
-
 	var center_panel := Ui.panel("InspectorPanel")
 	center_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_child(center_panel)
+	var center_box := Ui.vbox(0)
+	center_panel.add_child(center_box)
+	_document_bar = DocumentBar.new()
+	center_box.add_child(_document_bar)
+	_document_bar.setup(
+		"Ouvrir un voxel",
+		Callable(self, "_open_menu_items"),
+		Callable(self, "_current_id"),
+		[
+			{"id": "new", "icon": "new", "tooltip": "Nouveau voxel", "callback": Callable(self, "_on_new")},
+			{"id": "duplicate", "icon": "duplicate", "tooltip": "Dupliquer le voxel", "callback": Callable(self, "_on_duplicate")},
+			{"id": "delete", "icon": "delete", "tooltip": "Supprimer le voxel", "danger": true, "callback": Callable(self, "_on_delete")},
+		],
+		"Aucun voxel")
+	_document_bar.open_requested.connect(func(voxel_id: String): _select(voxel_id, true))
+	_delete_button = _document_bar.get_button("delete")
 	var preview_wrap := Control.new()
 	preview_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	preview_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	preview_wrap.clip_contents = true
-	center_panel.add_child(preview_wrap)
+	center_box.add_child(preview_wrap)
 	_preview = VoxelPreviewStage.new()
 	_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	preview_wrap.add_child(_preview)
@@ -229,6 +220,7 @@ func _build() -> void:
 	right_scroll.add_child(props)
 
 	props.add_child(Ui.section("DÉFINITION"))
+	props.add_child(Ui.wrapped_muted("Un voxel = une forme de rendu, une collision optionnelle, un matériau, des slots (tuiles + flipbook), des tags et une lumière optionnelle."))
 	props.add_child(Ui.muted("Nom affiché"))
 	_name_edit = Ui.line_edit("", "Nom du voxel")
 	_name_edit.text_changed.connect(_on_name_changed)
@@ -451,17 +443,25 @@ func _add_spin_row(parent: VBoxContainer, label_text: String, minimum: float, ma
 	return spin
 
 
-func _refresh_list() -> void:
-	if _list_box == null:
-		return
-	Ui.clear(_list_box)
-	for id in _sorted_ids():
+func _open_menu_items() -> Array:
+	var items: Array = []
+	for id_variant in _sorted_ids():
+		var id := str(id_variant)
 		var def: Dictionary = pack.voxel_defs[id]
-		var text := "%d · %s" % [int(def.get("registry_id", 0)), str(def.get("name", id))]
-		var btn := Ui.list_button(text, str(id) == _selected_id, func(): _select(str(id), true))
-		var render_info: Dictionary = def.get("render", {})
-		btn.tooltip_text = "id: %s · rendu: %s · matériau: %s" % [id, str(render_info.get("shape", "")), str(def.get("material", ""))]
-		_list_box.add_child(btn)
+		items.append({"id": id, "label": "%d · %s" % [int(def.get("registry_id", 0)), str(def.get("name", id))]})
+	return items
+
+
+func _current_id() -> String:
+	return _selected_id
+
+
+func _refresh_list() -> void:
+	var has_voxel := _selected_id != "" and pack.voxel_defs.has(_selected_id)
+	if _document_bar != null:
+		_document_bar.set_open_disabled(pack.voxel_defs.is_empty())
+		_document_bar.set_button_disabled("duplicate", not has_voxel)
+		_document_bar.set_button_disabled("delete", not has_voxel)
 
 
 func _select(id: String, reset_camera: bool) -> void:

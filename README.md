@@ -1,6 +1,6 @@
 # Godot Voxel Framework
 
-**v0.44.0 — generic voxel framework (addon) + separate example game layer: voxel vertical slice (per-voxel material atlases + fixed base voxel shader, slot flipbook tiles, one chunk mesh with one surface per material render group, render/collision shape split with geometry-only collision shapes + greedy collision cache, free voxel tags + callable raycast filter, pooled realistic lights), generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, alpha_blend materials), pure streaming/meshing `VoxelWorld` with an external chunk source (no built-in terrain generator), example biomes driving generated terrain surfaces and tree density, generic pass/column-pass interfaces + pipeline engine (column cache, prefab buffer/markers, threaded execution) with **no built-in generation algorithm** (Perlin, data profiles, terrain rules, caves/ores/scatter live in the example/game layer) + native C++ pass interface header, server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet transport (`VoxelServer`/`VoxelClient`, multi-world hosting/switching, per-player streaming, optional server-authoritative player states; solo/host/dedicated/menu orchestration stays in the example game layer), server-simulated FPS/TPS movement with client prediction/reconciliation in the example, generic data-only server script/timeline runner (`VoxelScriptRunner`, replicated to all clients; concrete actions like forced movement/cutscene camera live in the example), multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
+**v0.45.0 — generic voxel framework (addon) + separate example game layer: voxel vertical slice (per-voxel material atlases + fixed base voxel shader, slot flipbook tiles, one chunk mesh with one surface per material render group, render/collision shape split with geometry-only collision shapes + greedy collision cache, free voxel tags + callable raycast filter, pooled realistic lights), generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, alpha_blend materials), pure streaming/meshing `VoxelWorld` with an external chunk source (no built-in terrain generator), example biomes driving generated terrain surfaces and tree density, generic pass/column-pass interfaces + pipeline engine (column cache, prefab buffer/markers, threaded execution) with **no built-in generation algorithm** (Perlin, data profiles, terrain rules, caves/ores/scatter live in the example/game layer) + native C++ pass interface header, server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet transport (`VoxelServer`/`VoxelClient`, multi-world hosting/switching, per-player streaming, optional server-authoritative player states; solo/host/dedicated/menu orchestration stays in the example game layer), server-simulated FPS/TPS movement with client prediction/reconciliation in the example, generic data-only server script/timeline runner (`VoxelScriptRunner`, replicated to all clients; concrete actions like forced movement/cutscene camera live in the example), multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
 This repository separates **the framework from the game**:
 
 - **`addons/voxel_framework/`** — the reusable framework: data-only content packs, visual
@@ -19,7 +19,7 @@ Visual content is declared **before gameplay**, as data-only JSON + PNG in the p
 (atlas PNG + tile grid + render params), render shapes, geometry-only collision shapes, voxels
 (one material, slot tile/flipbook config, free tags, optional light profile), free-form parts
 (arms, legs, weapons...), models assembled through slots, rigid animations and pure visual
-entities (shared model + scale + animation roles; no gameplay, no attached effects). The **ready-made in-game Voxel Studio** edits all of it with an open-files
+entities (shared model + scale + free key → animation dictionary; no gameplay, no attached effects). The **ready-made in-game Voxel Studio** edits all of it with an open-files
 bar, 3D previews and prefab documents (empty 1×1 grid at `y=0`, creative fly, inventory +
 shortcut bar, oriented blocks, tagged markers). Visual effects are **not part of the framework
 right now**; the intended future design (static/mobile effects, child effects, texture
@@ -37,7 +37,7 @@ where Erelia/Vaylora gameplay plugs in.
 
 ![Pause menu](docs/screenshots/pause-menu.png)
 
-**Generic visual entity catalogue in Voxel Studio** — data-only pure visual entities (shared model + scale + animation roles), with a live 3D preview:
+**Generic visual entity catalogue in Voxel Studio** — data-only pure visual entities (shared model + scale + key → animation dictionary), with a live 3D preview:
 
 ![Studio visual entities](docs/screenshots/studio-entities.png)
 
@@ -195,11 +195,12 @@ mods/mini_minecraft/          SERVER-ONLY data (never sent to clients, outside p
 `VoxelVisualKit.install(pack, studio)` adds a game-agnostic content type and its Studio page
 with a live 3D preview:
 
-- **`entity`** (`entities/*.json`) — a pure visual entity: shared model, scale, role →
-  animation mapping (`idle`, `walk`, `run`, `attack`, `hurt`, `death`), walk/run thresholds.
-  **No gameplay stats/AI/loot and no attached effect.** Runtime: `VoxelVisualEntity`
-  (`setup_from_snapshot`, `set_move_velocity`, `play_idle/walk/run/attack/hurt/death`,
-  `role_changed`, `_on_definition_applied` hook for gameplay subclasses).
+- **`entity`** (`entities/*.json`) — a pure visual entity: shared model, scale, free
+  key → animation dictionary (`animations`, e.g. `{"idle": "idle", "attack": "walk"}`), and
+  walk/run thresholds. **No gameplay stats/AI/loot and no attached effect.** Runtime:
+  `VoxelVisualEntity` (`setup_from_snapshot`, `play_animation(key)`, `has_animation(key)`,
+  `get_animation_id(key)`, `set_move_velocity`, `animation_changed`, `_on_definition_applied`
+  hook for gameplay subclasses). Missing keys log a strict engine error and return false.
 
 Example game seeds (`examples/mini_minecraft/mini_game_visuals.gd`): `golem_sentinel` and
 `statue_guardian` — pure visuals using the shared golem/statue models. The framework ships no
@@ -458,9 +459,10 @@ world. Helpers: `open_studio(prefab_name)`, `new_prefab_document(name)`,
   prefab runtime rotation/placement/markers/`apply_to_world`, and game-layer data-driven
   terrain supplied through the external generator (layers, generator swap + reload, no legacy
   `VoxelWorld` terrain API).
-- `tests/visual_test.gd` — **44 assertions** on the generic visual entity catalogue:
+- `tests/visual_test.gd` — **54 assertions** on the generic visual entity catalogue:
   `VoxelVisualKit` entity type/validator/builder/page (no effect type or runtime exists),
-  data-only save/reload/hash, pure `VoxelVisualEntity` (roles, velocity mapping/fallbacks,
+  data-only save/reload/hash, generic key → animation dictionary validation/UI,
+  pure `VoxelVisualEntity` (free keys, strict missing-key error, velocity mapping/fallbacks,
   shared cache, subclass hook, no attached effect nodes/fields), 3D preview, Studio page CRUD
   and the example entities.
 - `tests/generator_test.gd` — **101 assertions** on the framework pass interface/engine and the example game-layer passes: context buffers/hashes/noise, pass ordering/callables/alias, column cache hits/bounded eviction, prefab buffer buckets/spill/eviction and markers, anchor marker placement (rotation, `origin` ignored, opt-out, placement pass, scatter reach), runtime `WorkerThreadPool` threaded generation, negative-Y generation/streaming, demo pipeline, and the example passes (`MiniDataTerrainPass` layers/flat regions/rules, `MiniBiomePass` biome selection/surface/tree-density scaling, `MiniPrefabPlacementPass`/`MiniPrefabScatterPass` filters/variants/jitter/markers, `MiniCavesPass`/`MiniOreVeinsPass`/`MiniReplacePass`).
@@ -510,7 +512,7 @@ scripts/build.sh
 GODOT=/path/to/godot scripts/test.sh
 ```
 
-The full suite currently runs **1059 headless assertions** (355 contract + 85 voxel slice +
+The full suite currently runs **1072 headless assertions** (358 contract + 85 voxel slice +
 34 occlusion + 58 streaming + 117 extensibility + 41 shared foundation + 44 visual entities +
 101 generator + 18 script runtime + 61 real ENet multiplayer + 60 save/load + 23 walkability +
 62 studio integration).

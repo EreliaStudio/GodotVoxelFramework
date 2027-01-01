@@ -514,8 +514,8 @@ func _spawn_showcase() -> void:
 		if sentinel.setup_from_snapshot(snapshot, MiniVoxelVisuals.ENTITY_GOLEM, showcase_mesh_cache):
 			sentinel.position = Vector3(3.6, SHOWCASE_HALL_FLOOR_Y, 6.8)
 			sentinel.rotation_degrees = Vector3(0.0, -28.0, 0.0)
-			if not sentinel.play_role("walk"):
-				sentinel.play_role("idle")
+			if not sentinel.play_animation("walk"):
+				sentinel.play_animation("idle")
 		else:
 			sentinel.queue_free()
 		var idle_sentinel := VoxelVisualEntity.new()
@@ -523,7 +523,7 @@ func _spawn_showcase() -> void:
 		if idle_sentinel.setup_from_snapshot(snapshot, MiniVoxelVisuals.ENTITY_GOLEM, showcase_mesh_cache):
 			idle_sentinel.position = Vector3(2.0, SHOWCASE_SMALL_FLOOR_Y, -8.8)
 			idle_sentinel.rotation_degrees = Vector3(0.0, 24.0, 0.0)
-			idle_sentinel.play_role("idle")
+			idle_sentinel.play_animation("idle")
 		else:
 			idle_sentinel.queue_free()
 		var guardian := VoxelVisualEntity.new()

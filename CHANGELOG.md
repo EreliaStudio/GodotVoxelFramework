@@ -2,6 +2,45 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.45.0] — 2027-01-01
+
+No left panel in creator pages; entity animations become a free key → animation dictionary.
+
+### Changed
+
+- **No left list/inspector panel anywhere in the Voxel Creator**: added the shared
+  `VoxelDocumentBar` (`runtime/creator/document_bar.gd`) — an icon-only **« Ouvrir … »** menu
+  with radio-checked current entry plus icon-only Nouveau/Dupliquer/Suppr./contextual actions
+  and tooltips. `Matériaux`, `Voxel`, `Animation` and all `VoxelCreatorSchemaPage` pages
+  (Biomes, Entités, custom types) now use it above a full-width preview with the minimal
+  inspector on the right, like Forme/Collision/Partie/Modèle. `VoxelCreatorPage.make_standard_layout()`
+  is now a 2-column center/right layout (no `left`/`left_panel`).
+- **Entity animations are no longer hardcoded roles**: entity data now stores a free
+  `animations` dictionary `{ "key": "animation_id" }`. The Entités inspector no longer lists
+  six fixed role dropdowns; the generic `VoxelCreatorSchemaPage` gains a **`map`** field type
+  (dynamic string key → content reference rows with add/remove buttons) used for entity
+  animations. Validation rejects non-dictionary maps, empty/duplicate keys, missing animation
+  values and unknown animation ids; the builder strips the legacy `animation_*` fields.
+- **`VoxelVisualEntity` key API (breaking)**: `play_animation(key, restart)` plays the
+  animation mapped to any free key and emits `animation_changed(key, animation_id)`;
+  missing/unknown keys log a strict engine error (`push_error`; GDScript has no catchable
+  throw) and return false. `has_animation(key)` / `get_animation_id(key)` probe safely;
+  `set_move_velocity` uses the conventional `idle`/`walk`/`run` keys only when present.
+  Removed `ROLE_FIELDS`, `play_role`, `get_role_animation`, `play_idle/walk/run/attack/hurt/death`,
+  `current_role` and `role_changed`; example seeds (`golem_sentinel`, `statue_guardian`) and
+  showcase calls migrated to the `animations` dictionary.
+- Docs updated (`STUDIO.md`, `VOXELS_AND_MODELS.md`, `VISUAL_CONTENT.md`, `ARCHITECTURE.md`,
+  `EXTENDING_CONTENT.md`, `COMMON_FOUNDATION.md`, `PROJECT_SKELETON.md`, README, screens),
+  version **0.45.0**.
+
+### Tests
+
+- Contract suite **358 assertions** (+3): Matériaux, Voxel and Animation pages have no left
+  list and expose icon-only document bars with their « Ouvrir … » menus. Extensibility suite
+  checks the schema page document bar (no left list) and the **Entités** visual suite now
+  covers the free animation map validation/UI/add-row, strict missing-key error, legacy field
+  removal and example seeds (**54 assertions**, +10). Full suite **1072 assertions** green.
+
 ## [0.44.0] — 2027-01-01
 
 Grid occlusion behind edited parts, viewport-first Modèle page, grouped part atlas faces.

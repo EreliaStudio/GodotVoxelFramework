@@ -3,6 +3,7 @@ extends Control
 ## translation and scale on elements) with timeline preview.
 
 const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
+const DocumentBar = preload("res://addons/voxel_framework/runtime/creator/document_bar.gd")
 
 const INTERPOLATIONS := ["linear", "quadratic", "cubic", "logarithmic", "step"]
 const TARGETS := [{"id": "rotation", "label": "Rotation (joint)"}, {"id": "translation", "label": "Translation (nœud)"}, {"id": "scale", "label": "Échelle (nœud)"}]
@@ -11,7 +12,7 @@ var pack: VoxelContentPack
 var creator = null
 
 var _built := false
-var _list_box: VBoxContainer
+var _document_bar
 var _preview: VoxelPreviewStage
 var _instance: VoxelModelInstance
 var _name_edit: LineEdit
@@ -97,50 +98,28 @@ func _build() -> void:
 	var root := Ui.hbox(12)
 	margin.add_child(root)
 
-	# ---- Left ----
-	var left := Ui.panel()
-	left.custom_minimum_size.x = 236
-	root.add_child(left)
-	var left_box := Ui.vbox(8)
-	left.add_child(left_box)
-	left_box.add_child(Ui.section("ANIMATIONS"))
-	left_box.add_child(Ui.wrapped_muted("Clips réutilisables : rotation d'un joint (nœud parent + slot), translation et échelle d'un nœud."))
-	var list_scroll := Ui.scroll()
-	list_scroll.custom_minimum_size.y = 330
-	left_box.add_child(list_scroll)
-	_list_box = Ui.vbox(4)
-	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list_scroll.add_child(_list_box)
-	var actions := Ui.hbox(6)
-	left_box.add_child(actions)
-	var new_btn := Ui.button("Nouvelle", true)
-	new_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	new_btn.pressed.connect(_on_new)
-	actions.add_child(new_btn)
-	var dup_btn := Ui.button("Dupliquer")
-	dup_btn.pressed.connect(_on_duplicate)
-	actions.add_child(dup_btn)
-	_delete_button = Ui.button("Suppr.", false, true)
-	_delete_button.pressed.connect(_on_delete)
-	actions.add_child(_delete_button)
-	left_box.add_child(Ui.divider())
-	var open_model := Ui.button("Ouvrir l'éditeur Modèle")
-	open_model.pressed.connect(func():
-		if creator != null and creator.has_method("open_page"):
-			creator.open_page("model")
-	)
-	left_box.add_child(open_model)
-	var tip := Ui.muted("Aucune déformation de sommets : la géométrie bakeée est seulement transformée par les nœuds et les joints.")
-	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left_box.add_child(tip)
-
 	# ---- Center ----
 	var center_panel := Ui.panel("InspectorPanel")
 	center_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_child(center_panel)
-	var center_box := Ui.vbox(8)
+	var center_box := Ui.vbox(0)
 	center_panel.add_child(center_box)
+	_document_bar = DocumentBar.new()
+	center_box.add_child(_document_bar)
+	_document_bar.setup(
+		"Ouvrir une animation",
+		Callable(self, "_open_menu_items"),
+		Callable(self, "_current_id"),
+		[
+			{"id": "new", "icon": "new", "tooltip": "Nouvelle animation", "callback": Callable(self, "_on_new")},
+			{"id": "duplicate", "icon": "duplicate", "tooltip": "Dupliquer l'animation", "callback": Callable(self, "_on_duplicate")},
+			{"id": "delete", "icon": "delete", "tooltip": "Supprimer l'animation", "danger": true, "callback": Callable(self, "_on_delete")},
+			{"id": "open_model", "icon": "model", "tooltip": "Ouvrir l'éditeur Modèle", "callback": Callable(self, "_open_model_editor")},
+		],
+		"Aucune animation")
+	_document_bar.open_requested.connect(func(anim_id: String): _select(anim_id, true))
+	_delete_button = _document_bar.get_button("delete")
 	var preview_wrap := Control.new()
 	preview_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	preview_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -276,6 +255,8 @@ func _build() -> void:
 	_message_label = Ui.muted("")
 	_message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	props.add_child(_message_label)
+	props.add_child(Ui.divider())
+	props.add_child(Ui.wrapped_muted("Aucune déformation de sommets : la géométrie bakeée est seulement transformée par les nœuds et les joints."))
 
 
 # ---------------------------------------------------------------------------
@@ -338,15 +319,31 @@ func _labeled(text: String, control: Control) -> HBoxContainer:
 # List / selection / refresh
 # ---------------------------------------------------------------------------
 
-func _refresh_list() -> void:
-	if _list_box == null:
-		return
-	Ui.clear(_list_box)
-	for id in _sorted_ids():
+func _open_menu_items() -> Array:
+	var items: Array = []
+	for id_variant in _sorted_ids():
+		var id := str(id_variant)
 		var def: Dictionary = pack.anim_defs[id]
-		var text := "%s   [%s]" % [str(def.get("name", id)), str(def.get("model", "—"))]
-		var btn := Ui.list_button(text, str(id) == _selected_id, func(): _select(str(id), true))
-		_list_box.add_child(btn)
+		items.append({"id": id, "label": "%s   [%s]" % [str(def.get("name", id)), str(def.get("model", "—"))]})
+	return items
+
+
+func _current_id() -> String:
+	return _selected_id
+
+
+func _open_model_editor() -> void:
+	if creator != null and creator.has_method("open_page"):
+		creator.open_page("model")
+
+
+func _refresh_list() -> void:
+	var has_anim := _selected_id != "" and pack.anim_defs.has(_selected_id)
+	if _document_bar != null:
+		_document_bar.set_open_disabled(pack.anim_defs.is_empty())
+		_document_bar.set_button_disabled("duplicate", not has_anim)
+		_document_bar.set_button_disabled("delete", not has_anim)
+		_document_bar.set_button_disabled("open_model", not has_anim)
 
 
 func _select(id: String, reset_camera: bool) -> void:

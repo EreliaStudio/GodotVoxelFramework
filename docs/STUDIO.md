@@ -86,11 +86,15 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
 - **Matériaux**: material CRUD, atlas PNG import, tile grid columns/rows with overlay, tint,
   roughness, metallic, alpha_mode/cull_mode, emission color/energy and a live 3D preview with
   the fixed base voxel shader + editor-only environment toggle (day/neutral/dark with glow).
+- **Every content page is viewport-first with no left list/inspector panel.** Each page puts
+  its entries behind an icon-only document-bar **« Ouvrir un matériau / voxel / forme /
+  collision / partie / modèle / animation / biome / entité »** menu (radio-checked current
+  entry, `VoxelDocumentBar`) above the viewport, plus direct icon-only actions with tooltips
+  (Nouveau, Dupliquer, Suppr., contextual actions such as Vider, Éditeur Voxel/Modèle/Partie,
+  Importer un atlas PNG, Importer rendu). The minimal right inspector stays visible (hidden
+  while a modeling tool is active on Forme/Collision/Partie).
 - **Forme / Collision / Partie** share the same **viewport-first SketchUp-style workspace**
-  (`VoxelSketchWorkspace`). There is **no left list/inspector panel**: a compact document bar
-  above the viewport hosts an **« Ouvrir une forme / collision / partie »** menu plus direct icon-only actions with tooltips
-  (Nouvelle, Dupliquer, Suppr., Vider, Éditeur Voxel/Modèle; Collision also exposes an
-  icon-only **Importer rendu** menu). All modeling/toolbar/action buttons are icon-only
+  (`VoxelSketchWorkspace`). All modeling/toolbar/action buttons are icon-only
   (`addons/voxel_framework/icons/*.svg`) with tooltips and keyboard shortcuts. Modeling itself happens directly in the 3D preview: floating
   **Sélection / Crayon / Rectangle / Cercle / Pousser/Tirer** palette, **Annuler / Rétablir**
   buttons (Ctrl+Z / Ctrl+Shift+Z), snap toggle (follows the grid step, 0.05 by default),
@@ -174,11 +178,15 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
 - **Collision**: geometry-only shared workspace constrained to the unit cube, clear via the
   document bar, Undo/Redo, explicit **Importer rendu → collision** copy menu with confirmation
   (no link).
-- **Voxel**: single material picker, render shape, optional collision shape ("none —
-  traversable"), per-slot tile picker + tile span + flipbook fields (start tile, frame count,
-  duration ms, frame stride) with animated preview, free tag chips, optional light profile
-  fields (omni/spot, color/energy/range/attenuation/offset/shadow/priority/flicker/spot
-  direction/angle), orientation preview.
+- **Matériaux**: document bar (**Ouvrir un matériau**, Nouveau, Dupliquer, Suppr., Importer un
+  atlas PNG) above the 3D preview; the right inspector edits names, atlas grid, tint/PBR,
+  alpha/cull and emission.
+- **Voxel**: document bar (**Ouvrir un voxel**, Nouveau, Dupliquer, Suppr.) above the 3D
+  preview; right inspector keeps the single material picker, render shape, optional collision
+  shape ("none — traversable"), per-slot tile picker + tile span + flipbook fields (start
+  tile, frame count, duration ms, frame stride) with animated preview, free tag chips,
+  optional light profile fields (omni/spot, color/energy/range/attenuation/offset/shadow/
+  priority/flicker/spot direction/angle), orientation preview.
 - **Partie** reuses the same **VoxelSketchWorkspace** modeling UI/UX (document bar with
   « Ouvrir une partie », toolbar, shortcuts, status bar, snap, overlays, live preview) with
   open part bounds instead of the unit cube. The inspector exposes a **Pixels / unité**
@@ -191,11 +199,21 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   snapshots; the inspector keeps only metadata/validation, articulation slots and texture
   generation/export/reload. (A future part collision mode will reuse the same workspace and
   document bar.)
-- **Modèle** is viewport-first too: no left model list; a compact document bar above the 3D
-  preview provides an icon-only **Ouvrir un modèle** menu plus direct icon-only actions
-  (Nouveau, Dupliquer, Suppr., Ouvrir l'éditeur Partie). The minimal right inspector keeps
-  model properties, the node hierarchy and the add-node controls, and the animation preview
-  bar sits under the viewport. **Animation** retains its timeline preview page.
+- **Modèle**: document bar above the 3D preview (**Ouvrir un modèle**, Nouveau, Dupliquer,
+  Suppr., Ouvrir l'éditeur Partie); minimal right inspector for properties, node hierarchy
+  and add-node controls, animation preview bar under the viewport.
+- **Animation**: document bar (**Ouvrir une animation**, Nouvelle, Dupliquer, Suppr., Ouvrir
+  l'éditeur Modèle) above the 3D preview; timeline/play bar under the viewport; right
+  inspector edits the clip, model, duration/loop, tracks, keys and easing.
+- **Schema pages (Biomes, Entités, custom types)**: no left list either; the document bar
+  opens entries (**Ouvrir un biome / une entité / …**), with icon-only Nouveau/Dupliquer/
+  Suppr., the preview below and the inspector form on the right. The generic form field type
+  **`map`** edits string → value dictionaries as dynamic key/value rows (used by Entités for
+  the free `animations` key → animation dictionary).
+- **Entités**: the right inspector no longer hardcodes animation roles; it edits a free
+  `animations` dictionary (string key → animation reference, add/remove rows). Runtime
+  `VoxelVisualEntity.play_animation(key)` plays the mapped animation and logs a strict engine
+  error + returns false when the key does not exist (`has_animation(key)` probes safely).
 Each game can add its own content types and pages (declarative `VoxelCreatorSchemaPage` or
 bespoke `VoxelCreatorPage`) without modifying the addon — see
 [EXTENDING_CONTENT.md](EXTENDING_CONTENT.md) and the demo `examples/mini_minecraft/mini_game_content.gd`.

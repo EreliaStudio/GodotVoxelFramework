@@ -71,10 +71,11 @@ func open_page(other_page_id: String) -> void:
 		creator.open_page(other_page_id)
 
 
-## Builds the standard 3-column creator layout: left list panel, expandable center
-## preview panel and right scrollable inspector panel. Returns the inner boxes plus
-## the panel nodes: {root, left, left_panel, center_panel, right, right_panel}.
-func make_standard_layout(left_width: int = 248, right_width: int = 340, center_variation: String = "InspectorPanel") -> Dictionary:
+## Builds the standard viewport-first creator layout: an expandable center preview workspace
+## (hosts the page document bar at the top) and a right scrollable inspector panel. There is
+## no left list panel: entries are opened from the document bar's « Ouvrir … » menu.
+## Returns the inner boxes plus the panel nodes: {root, center_panel, center_box, right, right_panel}.
+func make_standard_layout(right_width: int = 340, center_variation: String = "InspectorPanel") -> Dictionary:
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 14)
@@ -85,16 +86,12 @@ func make_standard_layout(left_width: int = 248, right_width: int = 340, center_
 	var root := Ui.hbox(12)
 	margin.add_child(root)
 
-	var left_panel := Ui.panel()
-	left_panel.custom_minimum_size.x = left_width
-	root.add_child(left_panel)
-	var left_box := Ui.vbox(8)
-	left_panel.add_child(left_box)
-
 	var center_panel := Ui.panel(center_variation)
 	center_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_child(center_panel)
+	var center_box := Ui.vbox(0)
+	center_panel.add_child(center_box)
 
 	var right_panel := Ui.panel()
 	right_panel.custom_minimum_size.x = right_width
@@ -107,9 +104,8 @@ func make_standard_layout(left_width: int = 248, right_width: int = 340, center_
 
 	return {
 		"root": root,
-		"left": left_box,
-		"left_panel": left_panel,
 		"center_panel": center_panel,
+		"center_box": center_box,
 		"right": right_box,
 		"right_panel": right_panel,
 	}

@@ -1,36 +1,26 @@
 class_name VoxelVisualEntity
 extends Node3D
 ## Generic visual entity built from a data-only `entity` definition
-## (`snapshot["custom"]["entity"][id]`): shared model (`VoxelModelInstance`), scale and role ->
-## animation mapping (idle / walk / run / attack / hurt / death). It contains **no gameplay**
-## (health, AI, loot, feat board, equipment) and no visual-effect logic: games drive
-## animations from their own gameplay scripts and subclass it, overriding
+## (`snapshot["custom"]["entity"][id]`): shared model (`VoxelModelInstance`), scale and a
+## free key -> animation dictionary (`animations`). It contains **no gameplay** (health,
+## AI, loot, feat board, equipment) and no visual-effect logic: games drive animations
+## from their own gameplay scripts via `play_animation(key)` and subclass it, overriding
 ## `_on_definition_applied` if useful. New enemy/ally visuals are therefore pure data
-## (model + scale + animations) and reusable across Erelia/Vaylora.
+## (model + scale + key -> animation dictionary) and reusable across Erelia/Vaylora.
 
-signal role_changed(role: String, animation_id: String)
+signal animation_changed(key: String, animation_id: String)
 signal animation_finished(animation_id: String)
-
-const ROLE_FIELDS := {
-	"idle": "animation_idle",
-	"walk": "animation_walk",
-	"run": "animation_run",
-	"attack": "animation_attack",
-	"hurt": "animation_hurt",
-	"death": "animation_death",
-}
 
 var entity_id: String = ""
 var definition: Dictionary = {}
 var snapshot: Dictionary = {}
 var model_instance: VoxelModelInstance
-var current_role: String = ""
+var current_animation_key: String = ""
 var mesh_cache: Dictionary = {}
 
 
 func _ready() -> void:
 	pass
-
 
 
 ## Looks up `entity_id` in `snapshot["custom"]["entity"]` and builds the visual entity.
@@ -48,6 +38,15 @@ func setup_definition(p_definition: Dictionary, p_snapshot: Dictionary, p_mesh_c
 	snapshot = p_snapshot if p_snapshot != null else {}
 	mesh_cache = p_mesh_cache if p_mesh_cache != null else {}
 	entity_id = p_entity_id if p_entity_id != "" else str(definition.get("id", ""))
+	# Normalize the free key -> animation dictionary (keys and ids trimmed, empty keys dropped).
+	var animations: Dictionary = {}
+	var raw_animations = definition.get("animations", {})
+	if raw_animations is Dictionary:
+		for key_variant in (raw_animations as Dictionary):
+			var key := str(key_variant).strip_edges()
+			if key != "":
+				animations[key] = str((raw_animations as Dictionary)[key_variant]).strip_edges()
+	definition["animations"] = animations
 	var model_id := str(definition.get("model", ""))
 	if model_id == "":
 		return false
@@ -63,8 +62,8 @@ func setup_definition(p_definition: Dictionary, p_snapshot: Dictionary, p_mesh_c
 	if not model_instance.animation_finished.is_connected(_on_model_animation_finished):
 		model_instance.animation_finished.connect(_on_model_animation_finished)
 	_on_definition_applied(definition, snapshot)
-	if get_role_animation("idle") != "":
-		play_role("idle")
+	if has_animation("idle"):
+		play_animation("idle")
 	return true
 
 
@@ -78,17 +77,24 @@ func clear() -> void:
 		remove_child(child)
 		child.queue_free()
 	model_instance = null
-	current_role = ""
+	current_animation_key = ""
 	definition = {}
 	snapshot = {}
 	entity_id = ""
 
 
-## Returns the animation id mapped to a role (`idle`, `walk`, `run`, `attack`, `hurt`,
-## `death` or any `animation_<role>` field present in the definition).
-func get_role_animation(role: String) -> String:
-	var key := str(ROLE_FIELDS.get(role, "animation_" + role))
-	return str(definition.get(key, "")).strip_edges()
+func get_animations() -> Dictionary:
+	var raw = definition.get("animations", {})
+	return raw if raw is Dictionary else {}
+
+
+## Returns the animation id mapped to a free key, or "" when the key is absent/empty.
+func get_animation_id(key: String) -> String:
+	return str(get_animations().get(key, "")).strip_edges()
+
+
+func has_animation(key: String) -> bool:
+	return get_animation_id(key) != ""
 
 
 func get_visual_scale() -> float:
@@ -97,54 +103,30 @@ func get_visual_scale() -> float:
 	return model_instance.scale.x
 
 
-## Plays the animation mapped to `role`. Falls back gracefully (run -> walk -> idle, other
-## action roles -> idle) and returns false when no usable animation/model exists.
-func play_role(role: String, restart: bool = false) -> bool:
+## Strictly plays the animation mapped to `key`. Missing/unknown keys log an engine error
+## (GDScript has no catchable throw) and return false; use `has_animation(key)` to probe.
+func play_animation(key: String, restart: bool = false) -> bool:
 	if model_instance == null:
+		push_error("VoxelVisualEntity '%s': impossible de jouer l'animation '%s' (modèle absent)." % [entity_id, key])
 		return false
-	var animation_id := get_role_animation(role)
-	if animation_id == "" and role == "run":
-		animation_id = get_role_animation("walk")
-	if animation_id == "" and (role == "walk" or role == "run" or role == "attack" or role == "hurt"):
-		animation_id = get_role_animation("idle")
+	var animation_id := get_animation_id(key)
 	if animation_id == "":
+		push_error("VoxelVisualEntity '%s': clé d'animation inconnue '%s'." % [entity_id, key])
 		return false
-	if current_role == role and model_instance.current_animation_id == animation_id and model_instance.playing and not restart:
+	if current_animation_key == key and model_instance.current_animation_id == animation_id and model_instance.playing and not restart:
 		return true
 	if not model_instance.play(animation_id, true):
+		push_error("VoxelVisualEntity '%s': animation '%s' (clé '%s') introuvable dans le modèle." % [entity_id, animation_id, key])
 		return false
-	current_role = role
-	role_changed.emit(role, animation_id)
+	current_animation_key = key
+	animation_changed.emit(key, animation_id)
 	return true
 
 
-func play_idle(restart: bool = false) -> bool:
-	return play_role("idle", restart)
-
-
-func play_walk(restart: bool = false) -> bool:
-	return play_role("walk", restart)
-
-
-func play_run(restart: bool = false) -> bool:
-	return play_role("run", restart)
-
-
-func play_attack(restart: bool = false) -> bool:
-	return play_role("attack", restart)
-
-
-func play_hurt(restart: bool = false) -> bool:
-	return play_role("hurt", restart)
-
-
-func play_death(restart: bool = false) -> bool:
-	return play_role("death", restart)
-
-
-## Picks idle / walk / run from a velocity's horizontal speed using definition thresholds
-## (`walk_threshold`, `run_threshold`). Safe to call every frame: the same role is not
-## restarted.
+## Picks the conventional "idle" / "walk" / "run" keys from a velocity's horizontal speed
+## using definition thresholds (`walk_threshold`, `run_threshold`) when those keys exist in
+## the entity's animations dictionary. Safe to call every frame: the same key is not
+## restarted, and missing keys are skipped without raising.
 func set_move_velocity(velocity: Vector3, restart: bool = false) -> bool:
 	var speed := Vector2(velocity.x, velocity.z).length()
 	var walk_value = definition.get("walk_threshold", 0.15)
@@ -152,10 +134,14 @@ func set_move_velocity(velocity: Vector3, restart: bool = false) -> bool:
 	var walk_threshold := maxf(0.0, float(walk_value) if (walk_value is float or walk_value is int) else 0.15)
 	var run_threshold := maxf(walk_threshold, float(run_value) if (run_value is float or run_value is int) else 4.0)
 	if speed <= walk_threshold:
-		return play_role("idle", restart)
-	if speed >= run_threshold and get_role_animation("run") != "":
-		return play_role("run", restart)
-	return play_role("walk", restart)
+		return play_animation("idle", restart) if has_animation("idle") else false
+	if speed >= run_threshold and has_animation("run"):
+		return play_animation("run", restart)
+	if has_animation("walk"):
+		return play_animation("walk", restart)
+	if has_animation("idle"):
+		return play_animation("idle", restart)
+	return false
 
 
 func _on_model_animation_finished(animation_id: String) -> void:

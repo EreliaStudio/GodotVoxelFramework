@@ -14,7 +14,7 @@ There are two extension levels:
    pack folder, with validation, optional runtime builder, snapshot output, hash/zip support
    and generic CRUD helpers (works from code and from the creator).
 2. **Custom creator pages** in `VoxelCreator` / `VoxelStudio` — either a declarative
-   `VoxelCreatorSchemaPage` (list + form generated from a field schema) or a full custom
+   `VoxelCreatorSchemaPage` (document-bar « Ouvrir … » menu + form generated from a field schema) or a full custom
    `VoxelCreatorPage` subclass with its own UI/preview.
 
 A complete working example ships in the demo game:
@@ -163,17 +163,17 @@ func prepare_pack(p_pack: VoxelContentPack) -> void:
         p_pack.register_content_type({...})
 
 func _build_page() -> void:
-    var layout := make_standard_layout(248, 360)
-    layout["left"].add_child(VoxelCreatorUi.section("ITEMS"))
-    _list = VoxelCreatorUi.vbox(4)
-    layout["left"].add_child(_list)
-    layout["center_panel"].visible = false   # or add a VoxelPreviewStage
+    var layout := make_standard_layout(360)
+    var bar := preload("res://addons/voxel_framework/runtime/creator/document_bar.gd").new()
+    layout["center_box"].add_child(bar)
+    bar.setup("Ouvrir un item", Callable(self, "_open_items"), Callable(self, "_current_id"), [
+        {"id": "new", "icon": "new", "tooltip": "Nouvel item", "callback": Callable(self, "_on_new")},
+    ])
+    layout["center_box"].add_child(preview_host)   # your preview or placeholder
     layout["right"].add_child(VoxelCreatorUi.muted("Sélectionnez un item."))
 
 func refresh() -> void:
-    VoxelCreatorUi.clear(_list)
-    for id in pack.get_content_defs("item"):
-        _list.add_child(VoxelCreatorUi.list_button(str(id), false, func(): pass))
+    pass   # the document bar reads entries from _open_items() when opened
 
 func on_shown() -> void:
     pass
@@ -193,8 +193,10 @@ Lifecycle:
   (updates top-bar message, validation badge, dirty marker and `dirty_changed`). Remember to
   call `pack.invalidate()` after changing its data.
 - `open_page(id)` — jump to another creator page.
-- `make_standard_layout(left_width = 248, right_width = 340)` — standard 3-column layout:
-  `{root, left, left_panel, center_panel, right, right_panel}` using the Slate & Cyan theme.
+- `make_standard_layout(right_width = 340)` — standard viewport-first 2-column layout (no left
+  list panel): `{root, center_panel, center_box, right, right_panel}` using the Slate & Cyan
+  theme. Put a `VoxelDocumentBar` at the top of `center_box` for the **« Ouvrir … »** menu
+  and icon-only document actions; `right` is the scrollable inspector.
 - Shared widgets: `VoxelCreatorUi` (`panel`, `button`, `line_edit`, `spin`, `option`, `scroll`,
   `list_button`, `section`, `muted`, `vec3_row`, `color_row`, `clear`, …) and
   `VoxelPreviewStage` for 3D previews.
@@ -208,8 +210,10 @@ Duck-typed pages (a plain `Control` script with `setup(pack, creator)` and optio
 ## 3. Declarative schema page (`VoxelCreatorSchemaPage`)
 
 For ordinary CRUD content (items, recipes, biomes, entities, dialogue entries, loot tables…)
-you write **no UI code**: describe fields and the page generates the list, CRUD buttons,
-inspector form, validation badge, preview host and JSON persistence.
+you write **no UI code**: describe fields and the page generates the document-bar **« Ouvrir … »**
+menu, CRUD icon buttons, inspector form, validation badge, preview host and JSON persistence.
+Field types include `string`, `text`, `int`, `float`, `bool`, `color`, `vec3`, `option`,
+`content_ref` and `map` (free string key → value dictionary rows, e.g. entity animations).
 
 ```gdscript
 studio.register_content_page({

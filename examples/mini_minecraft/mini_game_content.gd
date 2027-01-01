@@ -71,6 +71,10 @@ static func biome_page_spec() -> Dictionary:
 				{"key": "description", "label": "Description", "type": "text", "default": ""},
 			],
 			"hint": "Exemple de page custom fournie par le jeu : ajoutez vos propres types de contenu avec VoxelContentPack.register_content_type() puis enregistrez une page sur VoxelCreator / VoxelStudio.",
+			"open_tooltip": "Ouvrir un biome",
+			"new_tooltip": "Nouveau biome",
+			"duplicate_tooltip": "Dupliquer le biome",
+			"delete_tooltip": "Supprimer le biome",
 			"default_name": "Nouveau biome",
 			"id_prefix": "biome",
 			"preview": func(page, id: String, data: Dictionary) -> Control:

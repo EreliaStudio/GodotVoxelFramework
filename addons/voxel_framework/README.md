@@ -18,7 +18,7 @@ It provides:
   `raycast_voxel(from, dir, max_distance, filter)`);
 - shared model/material caches (`VoxelModelInstance`);
 - generic visual entity catalogue (`runtime/visual/`): `VoxelVisualKit` (`entity` content type
-  + Studio **Entités** page), `VoxelVisualEntity` (pure visual model/scale/roles, open subclass
+  + Studio **Entités** page), `VoxelVisualEntity` (pure visual model/scale/free key → animation dictionary, strict `play_animation(key)`, open subclass
   hook, no auto-attached effects) and `VoxelVisualPreview`; visual effects are not part of the
   framework for now (future design notes in `docs/VISUAL_CONTENT.md`);
 - generic world-generation interfaces and engine only: `VoxelGenerationPass` (chunk pass +
@@ -67,7 +67,7 @@ overflow, configurable step/overflow/visibility with a visual preview), and 0.38
 Crayon into an edge/stroke tool with automatic planar-face detection/splitting, persistent
 `VoxelSketchLayer` stroke data, a Forme stroke inspector (endpoints, locks, length, angle,
 delete/Suppr), sketch-face extrusion consuming old strokes, and negative collapse restoring
-reversed sketch segments; 0.39.0 made stroke snapping take priority over the grid and splits an existing segment whenever a new point lands on it, 0.42.0 replaced the uniform square part UV grid with variable-size face rects proportional to physical dimensions via a `pixels_per_unit` setting, 0.43.0 merged coplanar CSG fragments into maximal simple part faces, and 0.44.0 depth-masks the ground grid behind opaque preview geometry, removes the Modèle page left list in favour of an « Ouvrir un modèle » document-bar menu, and packs touching coplanar part face fragments as one logical atlas group preserving their 2D layout (see
+reversed sketch segments; 0.39.0 made stroke snapping take priority over the grid and splits an existing segment whenever a new point lands on it, 0.42.0 replaced the uniform square part UV grid with variable-size face rects proportional to physical dimensions via a `pixels_per_unit` setting, 0.43.0 merged coplanar CSG fragments into maximal simple part faces, 0.44.0 depth-masks the ground grid behind opaque preview geometry, removes the Modèle page left list in favour of an « Ouvrir un modèle » document-bar menu, and packs touching coplanar part face fragments as one logical atlas group preserving their 2D layout, and 0.45.0 removes the left list panel from every remaining creator page (Matériaux, Voxel, Animation, schema pages such as Biomes/Entités) in favour of the shared document-bar « Ouvrir … » menu and replaces hardcoded entity animation fields with a free `animations` key → animation dictionary and strict `VoxelVisualEntity.play_animation(key)` (see
 `docs/VOXEL_VERTICAL_SLICE.md` in the repository root); the remaining analyses are proposals,
 not implemented features.
 

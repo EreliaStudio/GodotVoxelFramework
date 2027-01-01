@@ -1,5 +1,7 @@
 class_name VoxelCreatorSchemaPage
 extends VoxelCreatorPage
+
+const DocumentBar = preload("res://addons/voxel_framework/runtime/creator/document_bar.gd")
 ## Declarative CRUD content page driven by a schema dictionary. It creates the standard
 ## list / preview / inspector UI for a custom content type and edits its JSON definitions.
 ##
@@ -24,10 +26,11 @@ var _fields: Array = []
 var _config_resolved := false
 var _selected_id := ""
 
-var _list_box: VBoxContainer
+var _document_bar
 var _fields_box: VBoxContainer
 var _preview_host: Control
 var _center_panel: PanelContainer
+var _center_box: VBoxContainer
 var _right_panel: PanelContainer
 var _id_label: Label
 var _validation_label: Label
@@ -36,6 +39,7 @@ var _delete_button: Button
 var _duplicate_button: Button
 var _field_nodes: Dictionary = {}
 var _updating := false
+var _next_map_row_uid := 1
 
 
 func configure(config: Dictionary) -> void:
@@ -103,49 +107,36 @@ func _type_plural() -> String:
 
 func _build_page() -> void:
 	_resolve_config()
-	var layout := make_standard_layout(
-		int(page_config.get("left_width", 248)),
-		int(page_config.get("right_width", 360)))
+	var layout := make_standard_layout(int(page_config.get("right_width", 360)))
 	_center_panel = layout["center_panel"]
+	_center_box = layout["center_box"]
 	_right_panel = layout["right_panel"]
-	var left: VBoxContainer = layout["left"]
 	var right: VBoxContainer = layout["right"]
 
-	# ---- Left: entry list + CRUD actions -------------------------------------
-	left.add_child(Ui.section(_type_plural().to_upper()))
-	var hint_text := str(page_config.get("hint", "Définitions JSON du pack pour ce type de contenu custom."))
-	var hint := Ui.wrapped_muted(hint_text)
-	left.add_child(hint)
-	var list_scroll := Ui.scroll()
-	list_scroll.custom_minimum_size.y = 320
-	left.add_child(list_scroll)
-	_list_box = Ui.vbox(4)
-	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list_scroll.add_child(_list_box)
-	var actions := Ui.hbox(6)
-	left.add_child(actions)
-	var new_btn := Ui.button(str(page_config.get("new_label", "Nouveau")), true)
-	new_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	new_btn.pressed.connect(_on_new)
-	actions.add_child(new_btn)
-	_duplicate_button = Ui.button(str(page_config.get("duplicate_label", "Dupliquer")))
-	_duplicate_button.pressed.connect(_on_duplicate)
-	actions.add_child(_duplicate_button)
-	_delete_button = Ui.button(str(page_config.get("delete_label", "Suppr.")), false, true)
-	_delete_button.pressed.connect(_on_delete)
-	actions.add_child(_delete_button)
-	left.add_child(Ui.divider())
-	_message_label = Ui.wrapped_muted("")
-	left.add_child(_message_label)
+	_document_bar = DocumentBar.new()
+	_center_box.add_child(_document_bar)
+	_document_bar.setup(
+		str(page_config.get("open_tooltip", "Ouvrir un élément")),
+		Callable(self, "_open_menu_items"),
+		Callable(self, "_current_id"),
+		[
+			{"id": "new", "icon": "new", "tooltip": str(page_config.get("new_tooltip", page_config.get("new_label", "Nouveau"))), "callback": Callable(self, "_on_new")},
+			{"id": "duplicate", "icon": "duplicate", "tooltip": str(page_config.get("duplicate_tooltip", page_config.get("duplicate_label", "Dupliquer"))), "callback": Callable(self, "_on_duplicate")},
+			{"id": "delete", "icon": "delete", "tooltip": str(page_config.get("delete_tooltip", "Supprimer")), "danger": true, "callback": Callable(self, "_on_delete")},
+		],
+		"Aucune entrée")
+	_document_bar.open_requested.connect(func(entry_id: String): select_entry(entry_id))
+	_duplicate_button = _document_bar.get_button("duplicate")
+	_delete_button = _document_bar.get_button("delete")
 
-	# ---- Center: optional preview --------------------------------------------
+	# ---- Center: optional preview below the document bar ---------------------
 	var preview_callable: Callable = page_config.get("preview", Callable())
 	if preview_callable.is_valid():
 		var preview_wrap := Control.new()
 		preview_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		preview_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		preview_wrap.clip_contents = true
-		_center_panel.add_child(preview_wrap)
+		_center_box.add_child(preview_wrap)
 		var preview_title := Ui.label("APERÇU", "SectionLabel")
 		preview_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		preview_title.position = Vector2(14, 10)
@@ -155,8 +146,14 @@ func _build_page() -> void:
 		_preview_host.offset_top = 34.0
 		preview_wrap.add_child(_preview_host)
 	else:
-		_center_panel.visible = false
-		_right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var placeholder := CenterContainer.new()
+		placeholder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		placeholder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var hint := Ui.wrapped_muted(str(page_config.get("hint", "Définitions JSON du pack pour ce type de contenu custom.")))
+		hint.custom_minimum_size.x = 360
+		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		placeholder.add_child(hint)
+		_center_box.add_child(placeholder)
 
 	# ---- Right: inspector form ------------------------------------------------
 	right.add_child(Ui.section("PROPRIÉTÉS"))
@@ -170,6 +167,30 @@ func _build_page() -> void:
 	_fields_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.add_child(_fields_box)
 	_build_fields()
+	_message_label = Ui.wrapped_muted("")
+	right.add_child(Ui.divider())
+	right.add_child(_message_label)
+
+
+func _open_menu_items() -> Array:
+	var items: Array = []
+	if pack == null:
+		return items
+	var defs := pack.get_content_defs(content_type)
+	var ids: Array = defs.keys()
+	ids.sort()
+	for id_variant in ids:
+		var id := str(id_variant)
+		var def: Dictionary = defs[id] if defs[id] is Dictionary else {}
+		var text := str(def.get("name", id)).strip_edges()
+		if text == "":
+			text = id
+		items.append({"id": id, "label": text})
+	return items
+
+
+func _current_id() -> String:
+	return _selected_id
 
 
 func _build_fields() -> void:
@@ -193,6 +214,19 @@ func _build_fields() -> void:
 			check.toggled.connect(func(value): _on_control_changed(key, value))
 			wrapper.add_child(check)
 			entry["node"] = check
+		elif field_type == "map":
+			wrapper.add_child(Ui.muted(str(field.get("label", key))))
+			var map_editor := Ui.vbox(4)
+			var rows_box := Ui.vbox(4)
+			map_editor.add_child(rows_box)
+			var add_button := Ui.button(str(field.get("add_label", "Ajouter")), false, false, true)
+			add_button.pressed.connect(func(): _on_map_add(key))
+			map_editor.add_child(add_button)
+			wrapper.add_child(map_editor)
+			entry["node"] = map_editor
+			entry["rows_box"] = rows_box
+			entry["add_button"] = add_button
+			entry["rows"] = []
 		else:
 			wrapper.add_child(Ui.muted(str(field.get("label", key))))
 			var control := _build_field_control(key, field, entry)
@@ -331,6 +365,9 @@ func _default_for_field(field: Dictionary) -> Variant:
 			return str(first.get("id", "")) if first is Dictionary else str(first)
 		"content_ref":
 			return str(field.get("default", "")) if has_default else ""
+		"map":
+			var raw_map = field.get("default", {})
+			return raw_map.duplicate(true) if raw_map is Dictionary else {}
 		"text":
 			return str(field.get("default", "")) if has_default else ""
 		_:
@@ -365,6 +402,8 @@ func _write_control(entry: Dictionary, value: Variant) -> void:
 				# Keep stale references visible so the user can fix them.
 				_add_option(option, wanted, "%s (introuvable)" % wanted)
 				VoxelCreatorUi.option_select(option, wanted)
+		"map":
+			_rebuild_map_rows(entry, value)
 		_:
 			(entry["node"] as LineEdit).text = str(value)
 
@@ -385,6 +424,21 @@ func _set_control_enabled(entry: Dictionary, enabled: bool) -> void:
 				(spin as SpinBox).editable = enabled
 		"option", "content_ref":
 			(entry["node"] as OptionButton).disabled = not enabled
+		"map":
+			var add_button: Button = entry.get("add_button", null)
+			if add_button != null:
+				add_button.disabled = not enabled
+			for row_variant in entry.get("rows", []):
+				var row: Dictionary = row_variant
+				(row["key_edit"] as LineEdit).editable = enabled
+				var value_control = row["value"]
+				if value_control is OptionButton:
+					(value_control as OptionButton).disabled = not enabled
+				elif value_control is LineEdit:
+					(value_control as LineEdit).editable = enabled
+				var remove_button: Button = row.get("remove_button", null)
+				if remove_button != null:
+					remove_button.disabled = not enabled
 		_:
 			(entry["node"] as LineEdit).editable = enabled
 
@@ -403,8 +457,150 @@ func _coerce_value(entry: Dictionary, value: Variant) -> Variant:
 			return VoxelContentPack.acolor(VoxelContentPack.color_of(value))
 		"vec3":
 			return VoxelContentPack.a3(value)
+		"map":
+			var result: Dictionary = {}
+			if value is Dictionary:
+				for key_variant in (value as Dictionary):
+					var map_key := str(key_variant).strip_edges()
+					if map_key != "":
+						result[map_key] = str((value as Dictionary)[key_variant]).strip_edges()
+			return result
 		_:
 			return str(value)
+
+
+func _build_map_value_control(field: Dictionary, current: String) -> Control:
+	var value_type := str(field.get("value_type", "content_ref"))
+	if value_type == "content_ref":
+		var option := OptionButton.new()
+		option.focus_mode = Control.FOCUS_NONE
+		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_populate_map_content_options(option, field, current)
+		return option
+	var line := Ui.line_edit(current, str(field.get("value_placeholder", "valeur")))
+	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return line
+
+
+func _populate_map_content_options(option: OptionButton, field: Dictionary, current: String) -> void:
+	VoxelCreatorUi.clear_option(option)
+	_add_option(option, "", str(field.get("empty_label", "(aucune)")))
+	if pack != null:
+		var defs := pack.get_content_defs(str(field.get("content", "voxel")))
+		var ids: Array = defs.keys()
+		ids.sort()
+		for id_variant in ids:
+			var id := str(id_variant)
+			var def: Dictionary = defs[id] if defs[id] is Dictionary else {}
+			var label := str(def.get("name", id))
+			_add_option(option, id, "%s (%s)" % [label, id] if label != id else id)
+	var wanted := current.strip_edges()
+	VoxelCreatorUi.option_select(option, wanted)
+	if wanted != "" and VoxelCreatorUi.option_value(option) != wanted:
+		_add_option(option, wanted, "%s (introuvable)" % wanted)
+		VoxelCreatorUi.option_select(option, wanted)
+
+
+func _rebuild_map_rows(entry: Dictionary, value: Variant) -> void:
+	var rows_box: VBoxContainer = entry["rows_box"]
+	Ui.clear(rows_box)
+	var field: Dictionary = entry["field"]
+	var map_value: Dictionary = value if value is Dictionary else {}
+	var keys: Array = map_value.keys()
+	keys.sort()
+	var rows: Array = []
+	entry["rows"] = rows
+	for key_variant in keys:
+		var key_text := str(key_variant)
+		var row := Ui.hbox(4)
+		rows_box.add_child(row)
+		var key_edit := Ui.line_edit(key_text, str(field.get("key_placeholder", "clé")))
+		key_edit.custom_minimum_size.x = 104
+		key_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(key_edit)
+		var value_control := _build_map_value_control(field, str(map_value[key_variant]))
+		value_control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(value_control)
+		var remove_button := Ui.button("Retirer", false, true, true)
+		remove_button.custom_minimum_size = Vector2(66, 30)
+		remove_button.add_theme_font_size_override("font_size", 12)
+		row.add_child(remove_button)
+		var row_data := {
+			"uid": _next_map_row_uid,
+			"row": row,
+			"key_edit": key_edit,
+			"value": value_control,
+			"remove_button": remove_button,
+		}
+		_next_map_row_uid += 1
+		rows.append(row_data)
+		key_edit.text_changed.connect(func(_text): _on_map_row_changed(entry))
+		if value_control is OptionButton:
+			(value_control as OptionButton).item_selected.connect(func(_index): _on_map_row_changed(entry))
+		elif value_control is LineEdit:
+			(value_control as LineEdit).text_changed.connect(func(_text): _on_map_row_changed(entry))
+		remove_button.pressed.connect(func(): _on_map_remove(entry, int(row_data["uid"])))
+
+
+func _collect_map_rows(entry: Dictionary) -> Dictionary:
+	var result: Dictionary = {}
+	for row_variant in entry.get("rows", []):
+		var row: Dictionary = row_variant
+		var key := (row["key_edit"] as LineEdit).text.strip_edges()
+		if key == "":
+			continue
+		var value_control = row["value"]
+		var value := ""
+		if value_control is OptionButton:
+			value = str(VoxelCreatorUi.option_value(value_control))
+		elif value_control is LineEdit:
+			value = (value_control as LineEdit).text.strip_edges()
+		result[key] = value
+	return result
+
+
+func _on_map_row_changed(entry: Dictionary) -> void:
+	if _updating:
+		return
+	_store_field_value(str((entry["field"] as Dictionary).get("key", "")), _collect_map_rows(entry), false)
+
+
+func _on_map_add(key: String) -> void:
+	if _updating:
+		return
+	var entry: Dictionary = _field_nodes.get(key, {})
+	if entry.is_empty():
+		return
+	var current := _collect_map_rows(entry)
+	var base := str((entry["field"] as Dictionary).get("new_key_base", "cle"))
+	var candidate := base
+	var suffix := 2
+	while current.has(candidate):
+		candidate = "%s_%d" % [base, suffix]
+		suffix += 1
+	current[candidate] = ""
+	_store_field_value(key, current, true)
+
+
+func _on_map_remove(entry: Dictionary, uid: int) -> void:
+	if _updating:
+		return
+	var current: Dictionary = {}
+	for row_variant in entry.get("rows", []):
+		var row: Dictionary = row_variant
+		if int(row.get("uid", -1)) == uid:
+			continue
+		var row_key := (row["key_edit"] as LineEdit).text.strip_edges()
+		if row_key == "":
+			continue
+		var value_control = row["value"]
+		var value := ""
+		if value_control is OptionButton:
+			value = str(VoxelCreatorUi.option_value(value_control))
+		elif value_control is LineEdit:
+			value = (value_control as LineEdit).text.strip_edges()
+		current[row_key] = value
+	_store_field_value(str((entry["field"] as Dictionary).get("key", "")), current, true)
 
 
 func _on_control_changed(key: String, value: Variant) -> void:
@@ -477,23 +673,12 @@ func refresh() -> void:
 
 
 func _refresh_list() -> void:
-	if _list_box == null:
-		return
-	Ui.clear(_list_box)
-	if pack == null:
-		return
-	var defs := pack.get_content_defs(content_type)
-	var ids: Array = defs.keys()
-	ids.sort()
-	for id_variant in ids:
-		var id := str(id_variant)
-		var def: Dictionary = defs[id] if defs[id] is Dictionary else {}
-		var text := str(def.get("name", id)).strip_edges()
-		if text == "":
-			text = id
-		var button := Ui.list_button(text, id == _selected_id, func(): select_entry(id))
-		button.tooltip_text = id
-		_list_box.add_child(button)
+	var has_selection := pack != null and _selected_id != "" and pack.has_content(content_type, _selected_id)
+	var has_entries := pack != null and not pack.get_content_defs(content_type).is_empty()
+	if _document_bar != null:
+		_document_bar.set_open_disabled(not has_entries)
+		_document_bar.set_button_disabled("duplicate", not has_selection)
+		_document_bar.set_button_disabled("delete", not has_selection)
 
 
 func _refresh_props() -> void:
