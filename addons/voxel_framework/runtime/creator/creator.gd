@@ -375,7 +375,9 @@ func _rebuild_nav() -> void:
 			_nav_row.add_child(button)
 			_group_buttons[group_id] = button
 		else:
-			var menu := MenuButton.new()
+			# Regular toggle button + child PopupMenu so the active group uses the same
+			# pressed/accent style as single-page groups (MenuButton ignores it).
+			var menu := Button.new()
 			menu.name = "PageGroup_%s" % group_id
 			menu.text = title + " ▾"
 			menu.theme_type_variation = "TabButton"
@@ -387,12 +389,24 @@ func _rebuild_nav() -> void:
 			for page_variant in pages:
 				page_titles.append(str((page_variant as Dictionary).get("title", "")))
 			menu.tooltip_text = "Pages : %s" % ", ".join(page_titles)
-			var popup: PopupMenu = menu.get_popup()
+			var popup := PopupMenu.new()
+			popup.name = "GroupMenu"
+			menu.add_child(popup)
 			popup.about_to_popup.connect(_populate_group_menu.bind(group_id, popup))
 			popup.index_pressed.connect(_on_group_menu_pressed.bind(popup))
+			popup.popup_hide.connect(_sync_nav_state)
+			menu.pressed.connect(_open_group_menu.bind(group_id, menu, popup))
 			_nav_row.add_child(menu)
 			_group_buttons[group_id] = menu
 	_sync_nav_state()
+
+
+func _open_group_menu(group_id: String, button: Button, popup: PopupMenu) -> void:
+	_populate_group_menu(group_id, popup)
+	if button.is_inside_tree():
+		popup.position = Vector2i(button.get_screen_position()) + Vector2i(0, int(button.size.y) + 2)
+	popup.reset_size()
+	popup.popup()
 
 
 func _populate_group_menu(group_id: String, popup: PopupMenu) -> void:
@@ -411,8 +425,8 @@ func _populate_group_menu(group_id: String, popup: PopupMenu) -> void:
 		break
 
 
-func _on_group_menu_pressed(popup: PopupMenu, index: int) -> void:
-	if popup.is_item_disabled(index):
+func _on_group_menu_pressed(index: int, popup: PopupMenu) -> void:
+	if popup == null or popup.is_item_disabled(index):
 		return
 	var page_id := str(popup.get_item_metadata(index))
 	if page_id != "":

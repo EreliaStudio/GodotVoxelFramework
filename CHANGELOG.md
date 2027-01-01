@@ -17,7 +17,7 @@ All notable changes to the Godot Voxel Framework are recorded here.
   `open_studio()` behaviour is unchanged.
 - Docs: `docs/EXTENDING_CONTENT.md` (page descriptor groups + grouped navigation),
   `docs/STUDIO.md` (content tab navigation), `README.md`.
-- Tests: extensibility **130** (+12), full suite **1101 assertions** green; version 0.51.0.
+- Tests: extensibility **131** (+13), full suite **1102 assertions** green; version 0.51.0.
 
 ## [0.50.1] — 2027-01-01
 
