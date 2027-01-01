@@ -1019,8 +1019,10 @@ func refresh_ui() -> void:
 	elif _tool == "pushpull":
 		if has_geometry:
 			text = "Pousser/Tirer — cliquez une face, ou dessinez un profil avec le Crayon."
+		elif not _sketch_faces().is_empty():
+			text = "Pousser/Tirer — cliquez une face d'esquisse pour l'extruder."
 		else:
-			text = "Pousser/Tirer — aucune face : dessinez d'abord un profil avec le Crayon (ou au sol y=0)."
+			text = "Pousser/Tirer — aucune face : dessinez d'abord des traits avec le Crayon (ou au sol y=0)."
 	else:
 		var selected_face := _selected_face()
 		if has_geometry:
@@ -1028,6 +1030,8 @@ func refresh_ui() -> void:
 				text = "Sélection — face %d sélectionnée · Échap ou clic dans le vide pour désélectionner." % (selected_face + 1)
 			else:
 				text = "Sélection — cliquez une face ou un trait pour l'inspecter, ou Crayon / Pousser/Tirer pour modeler."
+		elif _sketch_stroke_mode() and (not _sketch_strokes().is_empty() or not _sketch_faces().is_empty()):
+			text = "Sélection — cliquez un trait pour l'inspecter, ou Pousser/Tirer pour extruder une face d'esquisse."
 		else:
 			text = "Sélection — aucune forme : cliquez Crayon puis dessinez sur le sol (y=0)."
 	_status_label.text = text
@@ -2158,8 +2162,9 @@ func _add_sketch_overlay(parent: Node3D) -> void:
 		var positions = face.get("positions", PackedVector3Array())
 		var normal: Vector3 = face.get("normal", Vector3.UP)
 		if positions.size() >= 3:
-			_add_polygon_fill(parent, positions, normal, Color(0.28, 0.72, 1.0, 0.16))
-			_add_polygon_outline(parent, positions, normal, Color(0.45, 0.85, 1.0, 0.9))
+			var hue := fmod(0.56 + float(i) * 0.13, 1.0)
+			_add_polygon_fill(parent, positions, normal, Color.from_hsv(hue, 0.55, 1.0, 0.20))
+			_add_polygon_outline(parent, positions, normal, Color.from_hsv(hue, 0.42, 1.0, 0.95))
 	var strokes := _sketch_strokes()
 	var selected := _selected_stroke_index()
 	for i in strokes.size():
