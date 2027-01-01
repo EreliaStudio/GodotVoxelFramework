@@ -241,8 +241,9 @@ status/measurement bar. The ground grid is always visible: thin lines at the gri
 (default 0.05), medium lines every 0.1, bold lines at multiples of 0.5 (0/0.5/1 on the unit
 cube), overflowing 0.2 outside the modeled space with open ends (no outer boundary square).
 **Crayon** places edge strokes directly on a visible face or on the ground plane y=0 (click
-adds a segment from the previous point, existing vertices/edges snap, double-click/Enter ends
-the chain). After every stroke the persistent sketch layer checks for a closed coplanar loop
+adds a segment from the previous point, vertices/edges snap with priority over the grid —
+a point landing on an existing segment splits it in two — and double-click/Enter ends the
+chain). After every stroke the persistent sketch layer checks for a closed coplanar loop
 and creates a planar sketch face; a stroke cutting a sketch face splits it into two faces and
 deleting that stroke merges them back. Selecting a stroke opens the Forme stroke inspector
 (editable endpoints constrained to the support plane, lock per endpoint, length moving the

@@ -1037,6 +1037,39 @@ func _run() -> void:
 	_check(deleted_via_workspace and shape_page._sketch.stroke_count() == 4 and shape_page._sketch.face_count() == 1 and shape_page._selected_stroke == -1, "deleting the cutting stroke through the workspace merges the two faces back into one")
 	var split_result: Dictionary = shape_page._sketch.add_stroke(Vector3(0.5, 0.0, 0.2), Vector3(0.5, 0.0, 0.8), Vector3.ZERO, Vector3.UP, "top")
 	_check(bool(split_result.get("ok", false)) and shape_page._sketch.face_count() == 2, "a chord between edge midpoints splits a face in two")
+	# Snap priority: existing stroke (vertex/edge) first, then grid; a point placed on an existing segment splits it.
+	shape_page._on_clear_shape()
+	await process_frame
+	shape_ws.set_tool("pencil")
+	await process_frame
+	shape_ws._snap_toggle.button_pressed = true
+	var diag_a := Vector3(0.1, 0.0, 0.1)
+	var diag_b := Vector3(0.9, 0.0, 0.9)
+	shape_ws.simulate_pointer_moved(shape_page._preview.project(diag_a))
+	shape_ws.simulate_click(shape_page._preview.project(diag_a))
+	await process_frame
+	shape_ws.simulate_pointer_moved(shape_page._preview.project(diag_b))
+	shape_ws.simulate_click(shape_page._preview.project(diag_b))
+	await process_frame
+	shape_ws._finish_pencil_chain()
+	await process_frame
+	var p_on_edge := Vector3(0.3667, 0.0, 0.3667)
+	shape_ws.simulate_pointer_moved(shape_page._preview.project(p_on_edge))
+	await process_frame
+	_check(shape_ws._hover_valid and absf(shape_ws._hover_point.x - p_on_edge.x) < 0.006 and absf(shape_ws._hover_point.z - p_on_edge.z) < 0.006 and absf(shape_ws._hover_point.x - 0.35) > 0.005, "snap prioritizes existing strokes over the grid")
+	shape_ws.simulate_click(shape_page._preview.project(p_on_edge))
+	await process_frame
+	shape_ws.simulate_pointer_moved(shape_page._preview.project(Vector3(0.7, 0.0, 0.2)))
+	shape_ws.simulate_click(shape_page._preview.project(Vector3(0.7, 0.0, 0.2)))
+	await process_frame
+	var has_split_vertex := false
+	for vertex_variant in shape_page._sketch.vertices:
+		if ((vertex_variant as Dictionary)["pos"] as Vector3).distance_to(p_on_edge) < 0.01:
+			has_split_vertex = true
+	_check(shape_page._sketch.stroke_count() == 3 and has_split_vertex, "placing a new point on an existing segment splits the old segment in two at that point")
+	shape_ws.simulate_pointer_moved(shape_page._preview.project(Vector3(0.52, 0.0, 0.02)))
+	await process_frame
+	_check(shape_ws._hover_valid and shape_ws._hover_point.distance_to(Vector3(0.5, 0.0, 0.0)) < 0.002, "grid snap applies as fallback when no stroke is nearby")
 	shape_page._on_clear_shape()
 	await process_frame
 	shape_ws.set_tool("pencil")

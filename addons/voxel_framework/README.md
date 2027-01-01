@@ -67,7 +67,7 @@ overflow, configurable step/overflow/visibility with a visual preview), and 0.38
 Crayon into an edge/stroke tool with automatic planar-face detection/splitting, persistent
 `VoxelSketchLayer` stroke data, a Forme stroke inspector (endpoints, locks, length, angle,
 delete/Suppr), sketch-face extrusion consuming old strokes, and negative collapse restoring
-reversed sketch segments (see
+reversed sketch segments; 0.39.0 made stroke snapping take priority over the grid and splits an existing segment whenever a new point lands on it (see
 `docs/VOXEL_VERTICAL_SLICE.md` in the repository root); the remaining analyses are proposals,
 not implemented features.
 

@@ -98,7 +98,9 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   (signed numeric depth + Valider / Annuler), keyboard shortcuts (Espace = Sélection, L =
   Crayon, R = Rectangle, C = Cercle, P = Pousser/Tirer, Échap = annuler, Entrée = valider),
   ground grid / face / point / outline overlays and live candidate preview. **Crayon** places edge strokes on a visible face or on the y=0 ground plane: click after
-  click adds segments to the chain, endpoints/edges snap to existing sketch geometry, and
+  click adds segments to the chain, endpoints/edges snap to existing sketch geometry with
+  **stroke-first priority over the grid** (a new point dropped on an existing segment splits
+  that segment in two at the snapped location; grid snapping is the fallback), and
   after **every** added stroke the sketch layer checks whether a closed coplanar loop now
   exists — if so it creates a planar sketch face (fill + outline), and a stroke cutting an
   existing sketch face splits it into two faces (deleting the cutting stroke merges them

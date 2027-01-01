@@ -1,6 +1,6 @@
 # Mini Minecraft — validated screens & framework/game boundary
 
-Status: **v0.38.0** — 13 test suites / **1045 assertions** green. All screenshots below are
+Status: **v0.39.0** — 13 test suites / **1048 assertions** green. All screenshots below are
 real 1280×800 Forward+ captures of the example game and Voxel Studio, generated with
 `tools/capture.gd`.
 

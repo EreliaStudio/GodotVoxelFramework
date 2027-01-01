@@ -1341,11 +1341,11 @@ func _valid_plane_point(point: Vector3, face_index: int, plane_origin: Vector3) 
 	return true
 
 
-func _snap_to_sketch_vertex(screen_position: Vector2, point: Vector3, plane_origin: Vector3, plane_normal: Vector3) -> Vector3:
+func _snap_to_sketch_point(screen_position: Vector2, point: Vector3, plane_origin: Vector3, plane_normal: Vector3) -> Dictionary:
 	if preview == null:
-		return point
+		return {"found": false, "point": point}
 	var n := plane_normal.normalized()
-	var best := point
+	var best_vertex := point
 	var best_vertex_dist := 14.0
 	var vertex_world_limit := maxf(0.02, _ground_grid_step * 3.0)
 	var edge_world_limit := maxf(0.02, _ground_grid_step * 2.0)
@@ -1367,10 +1367,10 @@ func _snap_to_sketch_vertex(screen_position: Vector2, point: Vector3, plane_orig
 			var dist := preview.project(v).distance_to(screen_position)
 			if dist < best_vertex_dist:
 				best_vertex_dist = dist
-				best = v
+				best_vertex = v
 				found_vertex = true
 	if found_vertex:
-		return best
+		return {"found": true, "point": best_vertex}
 	var best_edge = null
 	var best_edge_dist := 10.0
 	for stroke_variant in strokes:
@@ -1398,8 +1398,8 @@ func _snap_to_sketch_vertex(screen_position: Vector2, point: Vector3, plane_orig
 			best_edge_dist = dist
 			best_edge = closest
 	if best_edge is Vector3:
-		return best_edge
-	return best
+		return {"found": true, "point": best_edge}
+	return {"found": false, "point": point}
 
 
 func _project_hover_point(screen_position: Vector2) -> void:
@@ -1407,13 +1407,16 @@ func _project_hover_point(screen_position: Vector2) -> void:
 	if not bool(hit.get("hit", false)):
 		return
 	var point: Vector3 = hit["point"]
-	point = _snap_point(point, _hover_plane_origin, _hover_plane_normal)
+	if _sketch_stroke_mode():
+		var sketch_snap := _snap_to_sketch_point(screen_position, point, _hover_plane_origin, _hover_plane_normal)
+		if bool(sketch_snap.get("found", false)):
+			point = sketch_snap["point"]
+		else:
+			point = _snap_point(point, _hover_plane_origin, _hover_plane_normal)
+	else:
+		point = _snap_point(point, _hover_plane_origin, _hover_plane_normal)
 	if not _valid_plane_point(point, _hover_face, _hover_plane_origin):
 		return
-	if _sketch_stroke_mode():
-		point = _snap_to_sketch_vertex(screen_position, point, _hover_plane_origin, _hover_plane_normal)
-		if not _valid_plane_point(point, _hover_face, _hover_plane_origin):
-			return
 	_hover_point = point
 	_hover_valid = true
 

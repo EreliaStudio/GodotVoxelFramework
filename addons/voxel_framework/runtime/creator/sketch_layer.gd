@@ -398,13 +398,20 @@ func add_stroke(a: Vector3, b: Vector3, plane_origin: Vector3, plane_normal: Vec
 		return {"ok": false, "error": "Trait hors des limites."}
 	if pa.distance_to(pb) < MIN_LENGTH:
 		return {"ok": false, "error": "Trait trop court."}
+	var backup_vertices := vertices.duplicate(true)
+	var backup_strokes := strokes.duplicate(true)
+	var backup_faces := faces.duplicate(true)
+	var backup_next_stroke := _next_stroke_id
+	var backup_next_face := _next_face_id
 	var va := _vertex_at_or_split(pa)
 	var vb := _vertex_at_or_split(pb)
 	if va == vb:
+		_restore_state(backup_vertices, backup_strokes, backup_faces, backup_next_stroke, backup_next_face)
 		return {"ok": false, "error": "Trait trop court."}
 	for stroke_variant in strokes:
 		var st: Dictionary = stroke_variant
 		if (int(st["a"]) == va and int(st["b"]) == vb) or (int(st["a"]) == vb and int(st["b"]) == va):
+			_restore_state(backup_vertices, backup_strokes, backup_faces, backup_next_stroke, backup_next_face)
 			return {"ok": false, "error": "Ce trait existe déjà."}
 	var new_id := _next_stroke_id
 	_next_stroke_id += 1
@@ -426,6 +433,14 @@ func add_stroke(a: Vector3, b: Vector3, plane_origin: Vector3, plane_normal: Vec
 		"stroke_id": new_id,
 		"created_faces": created_count,
 	}
+
+
+func _restore_state(backup_vertices: Array, backup_strokes: Array, backup_faces: Array, backup_next_stroke: int, backup_next_face: int) -> void:
+	vertices = backup_vertices
+	strokes = backup_strokes
+	faces = backup_faces
+	_next_stroke_id = backup_next_stroke
+	_next_face_id = backup_next_face
 
 
 func set_stroke_lock(stroke_index: int, endpoint: int, locked: bool) -> void:

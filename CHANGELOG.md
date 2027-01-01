@@ -2,6 +2,24 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.39.0] — 2027-01-01
+
+Stroke-first snapping and segment splitting on point placement.
+
+### Changed
+
+- **Snap priority**: pencil hover/placement now tries existing sketch vertices first, then
+  existing strokes (projected closest point on the segment), and only falls back to the grid
+  snap when no stroke is nearby (grid snapping still follows the magnet toggle). Stroke
+  snapping works both with the magnet on and off.
+- **Segment splitting**: placing a new point on an existing segment splits that old segment
+  into two strokes at the snapped point (the new stroke then attaches to the new shared
+  vertex); if the new stroke is rejected (too short/duplicate), the split is rolled back so
+  the sketch layer stays unchanged.
+- **Tests**: contract suite 344 assertions (+3) covering stroke-over-grid snap priority,
+  exact segment splitting on point placement and grid fallback; full suite **1048
+  assertions** green. Docs/version 0.39.0.
+
 ## [0.38.0] — 2027-01-01
 
 Pencil edge strokes with automatic planar faces, stroke inspector and sketch-face extrusion.
