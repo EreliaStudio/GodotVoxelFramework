@@ -4,6 +4,7 @@ extends Control
 
 const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
 const Icons = preload("res://addons/voxel_framework/runtime/creator/icons.gd")
+const SketchLayer = preload("res://addons/voxel_framework/runtime/creator/sketch_layer.gd")
 
 var pack: VoxelContentPack
 var creator = null
@@ -27,6 +28,8 @@ var _faces: Array = []
 var _selected_face := -1
 var _undo_stack: Array = []
 var _redo_stack: Array = []
+var _sketch = SketchLayer.new()
+var _selected_stroke := -1
 var _preview_initialized := false
 var _updating := false
 
@@ -34,6 +37,9 @@ var _updating := false
 func setup(p_pack: VoxelContentPack, p_creator) -> void:
 	pack = p_pack
 	creator = p_creator
+	_sketch.use_bounds = true
+	_sketch.bounds_min = Vector3.ZERO
+	_sketch.bounds_max = Vector3.ONE
 	if not _built:
 		_build()
 		_built = true
@@ -151,6 +157,9 @@ func _on_workspace_tool_changed(tool: String) -> void:
 		_right_panel.visible = tool == "select"
 	if _root_box != null:
 		_root_box.queue_sort()
+	if tool != "select" and (_selected_face != -1 or _selected_stroke != -1):
+		_selected_face = -1
+		_selected_stroke = -1
 
 
 func _workspace_config() -> Dictionary:
@@ -165,6 +174,12 @@ func _workspace_config() -> Dictionary:
 		"can_undo": Callable(self, "_can_undo"),
 		"can_redo": Callable(self, "_can_redo"),
 		"tool_changed": Callable(self, "_on_workspace_tool_changed"),
+		"get_strokes": Callable(self, "_workspace_strokes"),
+		"get_sketch_faces": Callable(self, "_workspace_sketch_faces"),
+		"add_stroke": Callable(self, "_workspace_add_stroke"),
+		"select_stroke": Callable(self, "_on_workspace_stroke_selected"),
+		"selected_stroke_provider": Callable(self, "_workspace_selected_stroke"),
+		"delete_stroke": Callable(self, "_workspace_delete_stroke"),
 		"open_label": "Ouvrir une collision",
 		"items_provider": Callable(self, "_header_items"),
 		"current_provider": Callable(self, "_header_current_id"),
@@ -200,6 +215,79 @@ func _workspace_ground_slot() -> String:
 	return ""
 
 
+func _workspace_strokes() -> Array:
+	return _sketch.get_stroke_view() if _sketch != null else []
+
+
+func _workspace_sketch_faces() -> Array:
+	return _sketch.get_faces() if _sketch != null else []
+
+
+func _workspace_selected_stroke() -> int:
+	return _selected_stroke
+
+
+func _on_workspace_stroke_selected(index: int) -> void:
+	if _sketch == null:
+		return
+	if index < 0 or index >= _sketch.stroke_count():
+		_selected_stroke = -1
+	else:
+		_selected_stroke = index
+		_selected_face = -1
+	if _workspace != null:
+		_workspace.rebuild_overlay()
+		_workspace.refresh_ui()
+
+
+func _snapshot() -> Dictionary:
+	return {
+		"data": VoxelContentPack.collision_shape_to_dict(_shape).duplicate(true),
+		"sketch": _sketch.to_dict().duplicate(true),
+	}
+
+
+func _restore_snapshot(snapshot: Dictionary) -> void:
+	if snapshot.has("data"):
+		_shape.set_collision_data(snapshot.get("data", {}))
+		_sketch.from_dict(snapshot.get("sketch", {}))
+	else:
+		_shape.set_collision_data(snapshot)
+
+
+func _workspace_add_stroke(a: Vector3, b: Vector3, plane_origin: Vector3, plane_normal: Vector3, slot: String) -> Dictionary:
+	if _shape == null or _selected_id == "" or _sketch == null:
+		return {"ok": false, "error": "Aucune collision."}
+	_push_undo()
+	var result: Dictionary = _sketch.add_stroke(a, b, plane_origin, plane_normal, slot)
+	if not bool(result.get("ok", false)):
+		_undo_stack.pop_back()
+		return result
+	_selected_stroke = -1
+	_selected_face = -1
+	_commit_shape()
+	var created := int(result.get("created_faces", 0))
+	if created > 0:
+		_set_message("Trait ajouté : %d face(s) plane(s) créée(s)." % created)
+	else:
+		_set_message("Trait ajouté.")
+	return result
+
+
+func _workspace_delete_stroke(index: int) -> void:
+	if _shape == null or _selected_id == "" or _sketch == null:
+		return
+	if index < 0 or index >= _sketch.stroke_count():
+		return
+	_push_undo()
+	if not _sketch.delete_stroke(index):
+		_undo_stack.pop_back()
+		return
+	_selected_stroke = -1
+	_set_message("Trait supprimé.")
+	_commit_shape()
+
+
 func _set_message(text: String, is_error: bool = false) -> void:
 	_message_label.text = text
 	_message_label.add_theme_color_override("font_color", Color("#F87171") if is_error else Color("#34D399"))
@@ -212,6 +300,8 @@ func _workspace_build_candidate(profile: Array[Vector3], normal: Vector3, signed
 	temp.set_collision_data(_shape.get_collision_data())
 	var err: String = temp.push_pull_profile(PackedVector3Array(profile), normal, signed_depth)
 	if err != "":
+		if signed_depth < 0.0 and _shape.polygon_count() > 0 and err.contains("supprimerait toute la mati"):
+			return {"ok": true, "mesh": null, "material": _collision_material(), "collapse": true}
 		return {"ok": false, "error": err}
 	var mesh: ArrayMesh = temp.build_preview_mesh()
 	if mesh == null or mesh.get_surface_count() == 0:
@@ -219,20 +309,41 @@ func _workspace_build_candidate(profile: Array[Vector3], normal: Vector3, signed
 	return {"ok": true, "mesh": mesh, "material": _collision_material()}
 
 
-func _workspace_commit_profile(profile: Array[Vector3], normal: Vector3, signed_depth: float, _slot: String, _holes: Array = []) -> String:
+func _workspace_commit_profile(profile: Array[Vector3], normal: Vector3, signed_depth: float, slot: String, _holes: Array = []) -> String:
 	if _shape == null or _selected_id == "":
 		return "Aucune collision."
 	_push_undo()
-	var err: String = _shape.push_pull_profile(PackedVector3Array(profile), normal, signed_depth)
+	var packed_profile := PackedVector3Array(profile)
+	var temp := VoxelCollisionShape.new()
+	temp.set_collision_data(_shape.get_collision_data())
+	var err: String = temp.push_pull_profile(packed_profile, normal, signed_depth)
 	if err != "":
+		if signed_depth < 0.0 and _shape.polygon_count() > 0 and err.contains("supprimerait toute la mati"):
+			_shape.set_collision_data({})
+			_selected_face = -1
+			_selected_stroke = -1
+			_sketch.collapse_profile_to_strokes(packed_profile, normal, signed_depth, slot)
+			pack.collision_shape_defs[_selected_id]["data"] = VoxelContentPack.collision_shape_to_dict(_shape)
+			pack.collision_shape_defs[_selected_id]["sketch"] = _sketch.to_dict()
+			pack.invalidate()
+			if creator != null:
+				creator.notify_changed("")
+			_refresh_all()
+			_set_message("Volume annulé : arêtes converties en segments sur le plan d'origine.")
+			return ""
 		_undo_stack.pop_back()
 		_set_message(err, true)
 		return err
+	_shape.set_collision_data(temp.get_collision_data())
 	_selected_face = -1
+	_selected_stroke = -1
+	_sketch.consume_face_for_profile(packed_profile, normal)
 	pack.collision_shape_defs[_selected_id]["data"] = VoxelContentPack.collision_shape_to_dict(_shape)
+	pack.collision_shape_defs[_selected_id]["sketch"] = _sketch.to_dict()
 	pack.invalidate()
 	if creator != null:
 		creator.notify_changed("")
+	_refresh_all()
 	_set_message("Profil extrudé (%s)." % ("creuser" if signed_depth < 0.0 else "ajout"))
 	return ""
 
@@ -271,7 +382,13 @@ func _select(id: String, reset_camera: bool) -> void:
 		return
 	_selected_id = id
 	_shape = pack.collision_shape_resource(id)
+	_sketch = SketchLayer.new()
+	_sketch.use_bounds = true
+	_sketch.bounds_min = Vector3.ZERO
+	_sketch.bounds_max = Vector3.ONE
+	_sketch.from_dict(pack.collision_shape_defs[id].get("sketch", {}))
 	_selected_face = -1
+	_selected_stroke = -1
 	_undo_stack.clear()
 	_redo_stack.clear()
 	_message_label.text = ""
@@ -360,6 +477,8 @@ func _update_info() -> void:
 		_validation_label.text = ""
 		return
 	_info_label.text = "Polygones : %d · cube plein : %s" % [_shape.polygon_count(), "oui" if _shape.is_full_cube() else "non"]
+	if _sketch != null and not _sketch.is_empty():
+		_info_label.text += "\nEsquisse : %d trait(s) · %d face(s) plane(s)" % [_sketch.stroke_count(), _sketch.face_count()]
 	var errors: Array = _shape.validate()
 	if errors.is_empty():
 		_validation_label.text = "Collision valide."
@@ -380,7 +499,7 @@ func _on_name_changed(new_name: String) -> void:
 func _push_undo() -> void:
 	if _shape == null:
 		return
-	_undo_stack.append(VoxelContentPack.collision_shape_to_dict(_shape).duplicate(true))
+	_undo_stack.append(_snapshot())
 	if _undo_stack.size() > 32:
 		_undo_stack.pop_front()
 	_redo_stack.clear()
@@ -398,6 +517,7 @@ func _commit_shape() -> void:
 	if _shape == null or _selected_id == "":
 		return
 	pack.collision_shape_defs[_selected_id]["data"] = VoxelContentPack.collision_shape_to_dict(_shape)
+	pack.collision_shape_defs[_selected_id]["sketch"] = _sketch.to_dict()
 	pack.invalidate()
 	if creator != null:
 		creator.notify_changed("")
@@ -411,8 +531,10 @@ func _on_clear_shape() -> void:
 		_workspace.reset()
 	_push_undo()
 	_shape.clear()
+	_sketch.clear()
 	_selected_face = -1
-	_set_message("Collision vidée : dessinez un profil au sol (y=0) avec le Crayon.")
+	_selected_stroke = -1
+	_set_message("Collision vidée : posez des traits avec le Crayon (les boucles planes créent des faces).")
 	_commit_shape()
 	if _workspace != null and _faces.is_empty():
 		_workspace.set_tool("pencil")
@@ -421,10 +543,11 @@ func _on_clear_shape() -> void:
 func _on_undo() -> void:
 	if _shape == null or _undo_stack.is_empty():
 		return
-	_redo_stack.append(VoxelContentPack.collision_shape_to_dict(_shape).duplicate(true))
-	var data: Dictionary = _undo_stack.pop_back()
-	_shape.set_collision_data(data)
+	_redo_stack.append(_snapshot())
+	var snapshot: Dictionary = _undo_stack.pop_back()
+	_restore_snapshot(snapshot)
 	_selected_face = -1
+	_selected_stroke = -1
 	_message_label.text = "Opération annulée."
 	_message_label.add_theme_color_override("font_color", Color("#A9BCD8"))
 	_commit_shape()
@@ -433,10 +556,11 @@ func _on_undo() -> void:
 func _on_redo() -> void:
 	if _shape == null or _redo_stack.is_empty():
 		return
-	_undo_stack.append(VoxelContentPack.collision_shape_to_dict(_shape).duplicate(true))
-	var data: Dictionary = _redo_stack.pop_back()
-	_shape.set_collision_data(data)
+	_undo_stack.append(_snapshot())
+	var snapshot: Dictionary = _redo_stack.pop_back()
+	_restore_snapshot(snapshot)
 	_selected_face = -1
+	_selected_stroke = -1
 	_message_label.text = "Opération rétablie."
 	_message_label.add_theme_color_override("font_color", Color("#A9BCD8"))
 	_commit_shape()
@@ -456,7 +580,9 @@ func _import_from_render(render_id: String) -> bool:
 	_push_undo()
 	var data: Dictionary = pack.render_polygons_as_collision_data(render_id)
 	_shape.set_collision_data(data)
+	_sketch.clear()
 	_selected_face = -1
+	_selected_stroke = -1
 	_set_message("Import copié depuis « %s » (géométrie seule)." % render_id)
 	_commit_shape()
 	return true
@@ -485,6 +611,7 @@ func _on_duplicate() -> void:
 		"id": id,
 		"name": str(source.get("name", _selected_id)) + " copie",
 		"data": (source.get("data", {}) as Dictionary).duplicate(true),
+		"sketch": (source.get("sketch", {}) as Dictionary).duplicate(true),
 	}
 	pack.invalidate()
 	_refresh_list()

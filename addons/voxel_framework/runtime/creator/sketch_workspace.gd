@@ -17,6 +17,7 @@ extends Control
 ##   bounds_min / bounds_max / use_bounds / max_depth / face_draw_radius
 ##   ground_grid_center / ground_grid_extent / ground_grid_step / ground_grid_overflow
 ##   ground_grid_visible / ground_camera_distance / circle_sides
+##   get_strokes / get_sketch_faces / add_stroke / select_stroke / selected_stroke_provider / delete_stroke
 
 const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
 const Icons = preload("res://addons/voxel_framework/runtime/creator/icons.gd")
@@ -164,6 +165,12 @@ var _selected_face_provider: Callable
 var _selected_vertex_provider: Callable
 var _select_face_callback: Callable
 var _tool_changed_callback: Callable
+var _get_strokes_callback: Callable
+var _get_sketch_faces_callback: Callable
+var _add_stroke_callback: Callable
+var _select_stroke_callback: Callable
+var _selected_stroke_provider: Callable
+var _delete_stroke_callback: Callable
 
 var _use_bounds := true
 var _bounds_min := Vector3.ZERO
@@ -250,6 +257,12 @@ func configure(params: Dictionary) -> void:
 	_selected_vertex_provider = params.get("selected_vertex_provider", Callable())
 	_select_face_callback = params.get("select_face_callback", Callable())
 	_tool_changed_callback = params.get("tool_changed", Callable())
+	_get_strokes_callback = params.get("get_strokes", Callable())
+	_get_sketch_faces_callback = params.get("get_sketch_faces", Callable())
+	_add_stroke_callback = params.get("add_stroke", Callable())
+	_select_stroke_callback = params.get("select_stroke", Callable())
+	_selected_stroke_provider = params.get("selected_stroke_provider", Callable())
+	_delete_stroke_callback = params.get("delete_stroke", Callable())
 	_open_label = str(params.get("open_label", "Ouvrir"))
 	_items_provider = params.get("items_provider", Callable())
 	_current_provider = params.get("current_provider", Callable())
@@ -773,6 +786,11 @@ func handle_escape() -> bool:
 		rebuild_overlay()
 		refresh_ui()
 		return true
+	if _selected_stroke_index() >= 0 and not _select_stroke_callback.is_null():
+		_select_stroke_callback.call(-1)
+		rebuild_overlay()
+		refresh_ui()
+		return true
 	return false
 
 
@@ -835,8 +853,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if _push_active:
 			_commit_push()
 			get_viewport().set_input_as_handled()
-		elif _pencil_drawing and _pencil_points.size() >= 3:
-			_finish_pencil_profile()
+		elif _pencil_drawing and ((_sketch_stroke_mode() and not _pencil_points.is_empty()) or _pencil_points.size() >= 3):
+			if _sketch_stroke_mode():
+				_finish_pencil_chain()
+			else:
+				_finish_pencil_profile()
+			get_viewport().set_input_as_handled()
+	elif _tool == "select" and (key.keycode == KEY_DELETE or key.keycode == KEY_BACKSPACE):
+		if _delete_selected_stroke():
 			get_viewport().set_input_as_handled()
 	elif _push_active or _pencil_drawing or _rectangle_drawing or _circle_drawing:
 		return
@@ -962,11 +986,14 @@ func refresh_ui() -> void:
 	elif _tool == "pencil":
 		if _pencil_drawing:
 			var target := "Face %d" % (_pencil_face + 1) if _pencil_face >= 0 else "Sol y=0"
-			text = "Crayon — %s · %d point(s). Cliquez le premier point ou double-cliquez pour fermer." % [target, _pencil_points.size()]
+			if _sketch_stroke_mode():
+				text = "Crayon — %s · %d trait(s) · cliquez pour continuer, double-clic/Entrée pour finir." % [target, maxi(0, _pencil_points.size() - 1)]
+			else:
+				text = "Crayon — %s · %d point(s). Cliquez le premier point ou double-cliquez pour fermer." % [target, _pencil_points.size()]
 		elif has_geometry:
 			text = "Crayon — cliquez sur une face ou sur le sol (y=0) pour commencer."
 		else:
-			text = "Crayon — aucune forme : cliquez sur le sol (y=0) pour dessiner le premier point."
+			text = "Crayon — aucune forme : cliquez sur le sol (y=0) pour commencer un trait."
 	elif _tool == "rectangle":
 		if _rectangle_drawing:
 			var rect_pts := _current_rectangle_profile()
@@ -1000,7 +1027,7 @@ func refresh_ui() -> void:
 			if selected_face >= 0:
 				text = "Sélection — face %d sélectionnée · Échap ou clic dans le vide pour désélectionner." % (selected_face + 1)
 			else:
-				text = "Sélection — cliquez une face pour l'inspecter, ou Crayon / Pousser/Tirer pour modeler."
+				text = "Sélection — cliquez une face ou un trait pour l'inspecter, ou Crayon / Pousser/Tirer pour modeler."
 		else:
 			text = "Sélection — aucune forme : cliquez Crayon puis dessinez sur le sol (y=0)."
 	_status_label.text = text
@@ -1042,6 +1069,37 @@ func _faces() -> Array:
 		return []
 	var faces = _get_faces.call()
 	return faces if faces is Array else []
+
+
+func _sketch_strokes() -> Array:
+	if _get_strokes_callback.is_null():
+		return []
+	var strokes = _get_strokes_callback.call()
+	return strokes if strokes is Array else []
+
+
+func _sketch_faces() -> Array:
+	if _get_sketch_faces_callback.is_null():
+		return []
+	var faces = _get_sketch_faces_callback.call()
+	return faces if faces is Array else []
+
+
+func _combined_faces() -> Array:
+	var result := _faces()
+	result.append_array(_sketch_faces())
+	return result
+
+
+func _selected_stroke_index() -> int:
+	if _selected_stroke_provider.is_null():
+		return -1
+	var value = _selected_stroke_provider.call()
+	return int(value) if value != null else -1
+
+
+func _sketch_stroke_mode() -> bool:
+	return not _add_stroke_callback.is_null()
 
 
 func _ground_slot() -> String:
@@ -1205,10 +1263,10 @@ func _point_in_polygon(point: Vector2, polygon: PackedVector2Array) -> bool:
 	return inside
 
 
-func _pick_face_at(screen_position: Vector2, front_only: bool = true) -> int:
+func _pick_face_at(screen_position: Vector2, front_only: bool = true, include_sketch: bool = false) -> int:
 	if preview == null or preview.camera == null:
 		return -1
-	var faces := _faces()
+	var faces := _combined_faces() if include_sketch else _faces()
 	var camera_pos: Vector3 = preview.camera.global_position
 	var xform: Transform3D = preview.pivot.global_transform
 	var best_face := -1
@@ -1283,6 +1341,67 @@ func _valid_plane_point(point: Vector3, face_index: int, plane_origin: Vector3) 
 	return true
 
 
+func _snap_to_sketch_vertex(screen_position: Vector2, point: Vector3, plane_origin: Vector3, plane_normal: Vector3) -> Vector3:
+	if preview == null:
+		return point
+	var n := plane_normal.normalized()
+	var best := point
+	var best_vertex_dist := 14.0
+	var vertex_world_limit := maxf(0.02, _ground_grid_step * 3.0)
+	var edge_world_limit := maxf(0.02, _ground_grid_step * 2.0)
+	var found_vertex := false
+	var strokes := _sketch_strokes()
+	for stroke_variant in strokes:
+		if not (stroke_variant is Dictionary):
+			continue
+		var stroke: Dictionary = stroke_variant
+		for key in ["a", "b"]:
+			var vertex = stroke.get(key, null)
+			if not (vertex is Vector3):
+				continue
+			var v: Vector3 = vertex
+			if absf((v - plane_origin).dot(n)) > 3.0e-3:
+				continue
+			if v.distance_to(point) > vertex_world_limit:
+				continue
+			var dist := preview.project(v).distance_to(screen_position)
+			if dist < best_vertex_dist:
+				best_vertex_dist = dist
+				best = v
+				found_vertex = true
+	if found_vertex:
+		return best
+	var best_edge = null
+	var best_edge_dist := 10.0
+	for stroke_variant in strokes:
+		if not (stroke_variant is Dictionary):
+			continue
+		var stroke: Dictionary = stroke_variant
+		var a = stroke.get("a", null)
+		var b = stroke.get("b", null)
+		if not (a is Vector3) or not (b is Vector3):
+			continue
+		var pa: Vector3 = a
+		var pb: Vector3 = b
+		if absf((pa - plane_origin).dot(n)) > 3.0e-3 or absf((pb - plane_origin).dot(n)) > 3.0e-3:
+			continue
+		var ab := pb - pa
+		var len_sq := ab.length_squared()
+		if len_sq < 1.0e-10:
+			continue
+		var t := clampf((point - pa).dot(ab) / len_sq, 0.0, 1.0)
+		var closest := pa + ab * t
+		if closest.distance_to(point) > edge_world_limit:
+			continue
+		var dist := preview.project(closest).distance_to(screen_position)
+		if dist < best_edge_dist:
+			best_edge_dist = dist
+			best_edge = closest
+	if best_edge is Vector3:
+		return best_edge
+	return best
+
+
 func _project_hover_point(screen_position: Vector2) -> void:
 	var hit: Dictionary = preview.screen_to_plane(screen_position, _hover_plane_origin, _hover_plane_normal)
 	if not bool(hit.get("hit", false)):
@@ -1291,6 +1410,10 @@ func _project_hover_point(screen_position: Vector2) -> void:
 	point = _snap_point(point, _hover_plane_origin, _hover_plane_normal)
 	if not _valid_plane_point(point, _hover_face, _hover_plane_origin):
 		return
+	if _sketch_stroke_mode():
+		point = _snap_to_sketch_vertex(screen_position, point, _hover_plane_origin, _hover_plane_normal)
+		if not _valid_plane_point(point, _hover_face, _hover_plane_origin):
+			return
 	_hover_point = point
 	_hover_valid = true
 
@@ -1473,7 +1596,7 @@ func _start_push_pending(points: Array[Vector3], normal: Vector3, plane_origin: 
 
 
 func _start_push_on_face(face_index: int, screen_position: Vector2) -> void:
-	var faces := _faces()
+	var faces := _combined_faces()
 	if face_index < 0 or face_index >= faces.size():
 		return
 	var face: Dictionary = faces[face_index]
@@ -1504,6 +1627,24 @@ func _start_push_on_face(face_index: int, screen_position: Vector2) -> void:
 	_hover_face = face_index
 	rebuild_overlay()
 	refresh_ui()
+
+
+func _finish_pencil_chain() -> void:
+	_clear_pencil_state()
+	rebuild_overlay()
+	refresh_ui()
+
+
+func _delete_selected_stroke() -> bool:
+	if _delete_stroke_callback.is_null():
+		return false
+	var index := _selected_stroke_index()
+	if index < 0:
+		return false
+	_delete_stroke_callback.call(index)
+	rebuild_overlay()
+	refresh_ui()
+	return true
 
 
 func _finish_pencil_profile() -> void:
@@ -1605,7 +1746,56 @@ func _on_circle_click(screen_position: Vector2) -> void:
 		rebuild_overlay()
 
 
+func _on_pencil_stroke_click(screen_position: Vector2) -> void:
+	var now := Time.get_ticks_msec()
+	_update_pencil_hover(screen_position)
+	if _pencil_drawing and not _pencil_points.is_empty() and now - _last_click_msec <= 340 and screen_position.distance_to(_last_click_screen) <= 8.0 and _hover_valid and _hover_point.distance_to(_pencil_points[_pencil_points.size() - 1]) <= 0.02:
+		_finish_pencil_chain()
+		return
+	if not _hover_valid:
+		rebuild_overlay()
+		return
+	if not _pencil_drawing:
+		_pencil_drawing = true
+		_pencil_locked = true
+		_pencil_face = _hover_face
+		_pencil_plane_origin = _hover_plane_origin
+		_pencil_plane_normal = _hover_plane_normal
+		if _hover_face >= 0:
+			var faces := _faces()
+			if _hover_face < faces.size():
+				_pencil_slot = str((faces[_hover_face] as Dictionary).get("slot", ""))
+		else:
+			_pencil_slot = _ground_slot()
+		_pencil_points.clear()
+		_pencil_points.append(_hover_point)
+		_last_click_msec = now
+		_last_click_screen = screen_position
+		refresh_ui()
+		rebuild_overlay()
+		return
+	var last_point: Vector3 = _pencil_points[_pencil_points.size() - 1]
+	var target := _hover_point
+	if target.distance_to(last_point) < 0.01:
+		_finish_pencil_chain()
+		return
+	var result = _add_stroke_callback.call(last_point, target, _pencil_plane_origin, _pencil_plane_normal, _pencil_slot)
+	var ok := result is Dictionary and bool((result as Dictionary).get("ok", false))
+	if not ok:
+		var err := str((result as Dictionary).get("error", "Trait invalide.")) if result is Dictionary else "Trait invalide."
+		_set_status_hint("Crayon — " + err)
+		return
+	_pencil_points.append(target)
+	_last_click_msec = now
+	_last_click_screen = screen_position
+	refresh_ui()
+	rebuild_overlay()
+
+
 func _on_pencil_click(screen_position: Vector2) -> void:
+	if _sketch_stroke_mode():
+		_on_pencil_stroke_click(screen_position)
+		return
 	var now := Time.get_ticks_msec()
 	if _pencil_drawing and _pencil_points.size() >= 3 and now - _last_click_msec <= 340 and screen_position.distance_to(_last_click_screen) <= 8.0:
 		_finish_pencil_profile()
@@ -1725,6 +1915,31 @@ func _display_candidate(candidate: Dictionary) -> void:
 	rebuild_overlay()
 
 
+func _pick_stroke_at(screen_position: Vector2) -> int:
+	var strokes := _sketch_strokes()
+	if strokes.is_empty() or preview == null:
+		return -1
+	var best := -1
+	var best_dist := 10.0
+	for i in strokes.size():
+		var stroke_variant = strokes[i]
+		if not (stroke_variant is Dictionary):
+			continue
+		var stroke: Dictionary = stroke_variant
+		var a = stroke.get("a", null)
+		var b = stroke.get("b", null)
+		if not (a is Vector3) or not (b is Vector3):
+			continue
+		var pa: Vector2 = preview.project(a)
+		var pb: Vector2 = preview.project(b)
+		var closest := Geometry2D.get_closest_point_to_segment(screen_position, pa, pb)
+		var dist := screen_position.distance_to(closest)
+		if dist < best_dist:
+			best_dist = dist
+			best = i
+	return best
+
+
 func _on_preview_clicked(screen_position: Vector2) -> void:
 	if _push_active:
 		_commit_push()
@@ -1732,6 +1947,14 @@ func _on_preview_clicked(screen_position: Vector2) -> void:
 	if _get_faces.is_null():
 		return
 	if _tool == "select":
+		var stroke_index := _pick_stroke_at(screen_position)
+		if stroke_index >= 0 and not _select_stroke_callback.is_null():
+			_select_stroke_callback.call(stroke_index)
+			rebuild_overlay()
+			refresh_ui()
+			return
+		if _selected_stroke_index() >= 0 and not _select_stroke_callback.is_null():
+			_select_stroke_callback.call(-1)
 		var hit_face := _pick_face_at(screen_position, true)
 		if not _select_face_callback.is_null():
 			_select_face_callback.call(hit_face)
@@ -1745,7 +1968,7 @@ func _on_preview_clicked(screen_position: Vector2) -> void:
 	elif _tool == "circle":
 		_on_circle_click(screen_position)
 	elif _tool == "pushpull":
-		var face_index := _pick_face_at(screen_position, true)
+		var face_index := _pick_face_at(screen_position, true, true)
 		if face_index < 0:
 			return
 		_start_push_on_face(face_index, screen_position)
@@ -1799,7 +2022,7 @@ func _on_preview_pointer_moved(screen_position: Vector2) -> void:
 	elif _tool == "pushpull":
 		var previous_face := _hover_face
 		_hover_valid = false
-		_hover_face = _pick_face_at(screen_position, true)
+		_hover_face = _pick_face_at(screen_position, true, true)
 		if previous_face != _hover_face:
 			rebuild_overlay()
 
@@ -1840,6 +2063,7 @@ func rebuild_overlay() -> void:
 	root.add_child(_overlay_node)
 	if _ground_grid_visible:
 		_add_ground_grid(_overlay_node)
+	_add_sketch_overlay(_overlay_node)
 	if _push_active:
 		var normal := _push_normal.normalized()
 		var outline_color := Color(1.0, 0.55, 0.2, 0.95) if _push_depth >= 0.0 else Color(1.0, 0.35, 0.35, 0.95)
@@ -1874,7 +2098,14 @@ func rebuild_overlay() -> void:
 			_add_face_highlight(_overlay_node, faces[target_face], Color(0.22, 0.74, 1.0, 0.28))
 		if _hover_valid:
 			_add_dot(_overlay_node, _hover_point, 0.035, Color(0.85, 0.98, 1.0, 0.95))
-		if not _pencil_points.is_empty():
+		if _sketch_stroke_mode():
+			if _pencil_drawing and not _pencil_points.is_empty():
+				var last_point: Vector3 = _pencil_points[_pencil_points.size() - 1]
+				var offset := _pencil_plane_normal.normalized() * 0.01
+				_add_dot(_overlay_node, last_point + offset, 0.03, Color(1.0, 0.85, 0.35, 0.95))
+				if _hover_valid:
+					_add_line_segment(_overlay_node, last_point + offset, _hover_point + offset, Color(0.62, 0.95, 1.0, 0.95))
+		elif not _pencil_points.is_empty():
 			_add_pencil_points_and_lines(_overlay_node)
 	elif _tool == "rectangle":
 		var rect_faces := _faces()
@@ -1909,9 +2140,42 @@ func rebuild_overlay() -> void:
 		if _hover_valid:
 			_add_dot(_overlay_node, _hover_point, 0.035, Color(0.85, 0.98, 1.0, 0.95))
 	elif _tool == "pushpull" and _hover_face >= 0:
-		var push_faces := _faces()
+		var push_faces := _combined_faces()
 		if _hover_face < push_faces.size():
 			_add_face_highlight(_overlay_node, push_faces[_hover_face], Color(1.0, 0.62, 0.22, 0.30))
+
+
+func _add_sketch_overlay(parent: Node3D) -> void:
+	var sketch_faces := _sketch_faces()
+	for i in sketch_faces.size():
+		var face_variant = sketch_faces[i]
+		if not (face_variant is Dictionary):
+			continue
+		var face: Dictionary = face_variant
+		var positions = face.get("positions", PackedVector3Array())
+		var normal: Vector3 = face.get("normal", Vector3.UP)
+		if positions.size() >= 3:
+			_add_polygon_fill(parent, positions, normal, Color(0.28, 0.72, 1.0, 0.16))
+			_add_polygon_outline(parent, positions, normal, Color(0.45, 0.85, 1.0, 0.9))
+	var strokes := _sketch_strokes()
+	var selected := _selected_stroke_index()
+	for i in strokes.size():
+		var stroke_variant = strokes[i]
+		if not (stroke_variant is Dictionary):
+			continue
+		var stroke: Dictionary = stroke_variant
+		var a = stroke.get("a", null)
+		var b = stroke.get("b", null)
+		if not (a is Vector3) or not (b is Vector3):
+			continue
+		var normal: Vector3 = stroke.get("plane_normal", Vector3.UP)
+		var offset := normal.normalized() * 0.006
+		var is_selected := i == selected
+		var color := Color(1.0, 0.78, 0.25, 1.0) if is_selected else Color(0.82, 0.93, 1.0, 0.95)
+		_add_line_segment(parent, (a as Vector3) + offset, (b as Vector3) + offset, color, is_selected)
+		if is_selected:
+			_add_dot(parent, (a as Vector3) + offset, 0.028, color, false)
+			_add_dot(parent, (b as Vector3) + offset, 0.028, color, false)
 
 
 func _overlay_material(color: Color, over_depth: bool = false) -> StandardMaterial3D:

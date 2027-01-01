@@ -75,7 +75,7 @@ hole bridging for preview/CSG/mesher/collision copy; inner walls and ring triang
 the opening empty. Pousser/Tirer on a hole face uses `push_pull_profile_with_holes`: the
 ring region (outer minus holes) is extruded/carved as a ring prism, so pushing the top ring
 inward lowers the tube while preserving its hole. The chunk mesher emits inner walls whenever the hole is not fully
-enclosed by six full neighbours. The shared SketchUp-style workspace (**Crayon** + **Rectangle** +
+enclosed by six full neighbours. The shared SketchUp-style workspace (**Crayon** edge strokes with automatic planar faces + **Rectangle** +
 **Cercle** + **Pousser/Tirer**, Undo/Redo, snap, page settings, shortcuts) draws free or parametric profiles on any visible face or on
 the y=0 ground plane and extrudes/carves them inside the unit cube (concave profiles are triangulated into convex
 polygons; new faces inherit the face slot or the chosen ground slot). Shapes support optional
@@ -240,15 +240,23 @@ default 32; ground grid step/overflow/visibility with 2D preview) and a bottom
 status/measurement bar. The ground grid is always visible: thin lines at the grid step
 (default 0.05), medium lines every 0.1, bold lines at multiples of 0.5 (0/0.5/1 on the unit
 cube), overflowing 0.2 outside the modeled space with open ends (no outer boundary square).
-**Crayon** draws a closed polygon directly on a visible face or on the ground plane y=0 (click
-the first point / double-click to close, snap optional); **Rectangle (R)** places a first corner
-then the opposite corner; **Cercle (C)** places the center then drags/clicks the diameter
-(32 points by default, setting changes future circles only). They then switch automatically to
-**Pousser/Tirer**, which previews the live extruded/carved solid along the normal as the mouse
-moves (positive = add, negative = carve, numeric depth editable) and commits on click/Valider.
-**Pousser/Tirer** also works directly on any baked face. Existing CSG box/prism forms in part
-data are still baked, but new forms are authored only through Crayon / Rectangle / Cercle +
-Pousser/Tirer (legacy form-list controls are removed). The page
+**Crayon** places edge strokes directly on a visible face or on the ground plane y=0 (click
+adds a segment from the previous point, existing vertices/edges snap, double-click/Enter ends
+the chain). After every stroke the persistent sketch layer checks for a closed coplanar loop
+and creates a planar sketch face; a stroke cutting a sketch face splits it into two faces and
+deleting that stroke merges them back. Selecting a stroke opens the Forme stroke inspector
+(editable endpoints constrained to the support plane, lock per endpoint, length moving the
+unlocked point along the segment, angle in degrees: +X→+Z basis on the ground/sloped plan,
++Y→+Z fallback on a vertical plane without X; delete/Suppr). **Rectangle (R)** places a first
+corner then the opposite corner; **Cercle (C)** places the center then drags/clicks the
+diameter (32 points by default, setting changes future circles only). **Pousser/Tirer** works
+on solid faces or detected sketch faces, previews the live extruded/carved solid along the
+normal (positive = add, negative = carve, numeric depth editable) and commits on
+click/Valider. Extruding a sketch face removes its old strokes/face so only the solid volume
+remains; a negative extrusion collapsing the volume back to its origin plane clears the solid
+and converts the boundary edges back to reversed sketch segments on that plane. Existing CSG
+box/prism forms in part data are still baked, but new forms are authored only through
+Crayon / Rectangle / Cercle + Pousser/Tirer (legacy form-list controls are removed). The page
 also edits slots, previews the baked part and exports/regenerates/reloads the PNG texture. You can
 repaint the PNG externally (e.g. in an image editor) and click reload; the part then uses the
 new texture.

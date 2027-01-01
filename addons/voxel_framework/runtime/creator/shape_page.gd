@@ -5,6 +5,7 @@ extends Control
 const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
 const Icons = preload("res://addons/voxel_framework/runtime/creator/icons.gd")
 const UvEditor = preload("res://addons/voxel_framework/runtime/creator/uv_editor.gd")
+const SketchLayer = preload("res://addons/voxel_framework/runtime/creator/sketch_layer.gd")
 
 var pack: VoxelContentPack
 var creator = null
@@ -23,6 +24,16 @@ var _right_panel: PanelContainer
 var _root_box: HBoxContainer
 var _general_panel: VBoxContainer
 var _face_panel: VBoxContainer
+var _stroke_panel: VBoxContainer
+var _stroke_title_label: Label
+var _stroke_point_spins: Array = []
+var _stroke_lock_buttons: Array = []
+var _stroke_length_spin: SpinBox
+var _stroke_angle_spin: SpinBox
+var _stroke_angle_ref_label: Label
+var _stroke_plane_label: Label
+var _stroke_delete_button: Button
+var _updating_stroke := false
 var _face_list_box: VBoxContainer
 var _face_title_label: Label
 var _face_name_edit: LineEdit
@@ -44,6 +55,8 @@ var _faces: Array = []
 var _selected_face := -1
 var _undo_stack: Array = []
 var _redo_stack: Array = []
+var _sketch = SketchLayer.new()
+var _selected_stroke := -1
 var _preview_initialized := false
 var _updating := false
 
@@ -51,6 +64,9 @@ var _updating := false
 func setup(p_pack: VoxelContentPack, p_creator) -> void:
 	pack = p_pack
 	creator = p_creator
+	_sketch.use_bounds = true
+	_sketch.bounds_min = Vector3.ZERO
+	_sketch.bounds_max = Vector3.ONE
 	if not _built:
 		_build()
 		_built = true
@@ -181,6 +197,68 @@ func _build() -> void:
 	deselect_btn.pressed.connect(_clear_face_selection)
 	_face_panel.add_child(deselect_btn)
 
+	_stroke_panel = Ui.vbox(8)
+	_stroke_panel.visible = false
+	props.add_child(_stroke_panel)
+	_stroke_panel.add_child(Ui.section("INSPECTEUR DE TRAIT"))
+	_stroke_title_label = Ui.label("Trait", "CalloutLabel")
+	_stroke_panel.add_child(_stroke_title_label)
+	for point_index in 2:
+		var point_head := Ui.hbox(6)
+		var point_lbl := Ui.muted("Point %d" % (point_index + 1))
+		point_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		point_head.add_child(point_lbl)
+		var lock_btn := Button.new()
+		lock_btn.toggle_mode = true
+		lock_btn.custom_minimum_size = Vector2(30, 26)
+		lock_btn.tooltip_text = "Verrouiller le point %d" % (point_index + 1)
+		Icons.apply_icon(lock_btn, "unlock", lock_btn.tooltip_text, 16)
+		lock_btn.toggled.connect(_on_stroke_lock_toggled.bind(point_index))
+		point_head.add_child(lock_btn)
+		_stroke_lock_buttons.append(lock_btn)
+		_stroke_panel.add_child(point_head)
+		var point_row := Ui.hbox(4)
+		var point_spins: Array = []
+		for axis in 3:
+			var spin := Ui.spin(-100.0, 100.0, 0.01, 0.0, 3)
+			spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			spin.prefix = ["X", "Y", "Z"][axis]
+			spin.get_line_edit().custom_minimum_size.x = 26
+			spin.value_changed.connect(_on_stroke_point_spin_changed.bind(point_index, axis))
+			point_row.add_child(spin)
+			point_spins.append(spin)
+		_stroke_point_spins.append(point_spins)
+		_stroke_panel.add_child(point_row)
+	var length_row := Ui.hbox(6)
+	var length_lbl := Ui.muted("Longueur")
+	length_lbl.custom_minimum_size.x = 70
+	length_row.add_child(length_lbl)
+	_stroke_length_spin = Ui.spin(0.01, 100.0, 0.01, 0.0, 3)
+	_stroke_length_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stroke_length_spin.value_changed.connect(_on_stroke_length_changed)
+	length_row.add_child(_stroke_length_spin)
+	_stroke_panel.add_child(length_row)
+	var angle_row := Ui.hbox(6)
+	var angle_lbl := Ui.muted("Angle (°)")
+	angle_lbl.custom_minimum_size.x = 70
+	angle_row.add_child(angle_lbl)
+	_stroke_angle_spin = Ui.spin(-180.0, 180.0, 1.0, 0.0, 1)
+	_stroke_angle_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stroke_angle_spin.value_changed.connect(_on_stroke_angle_changed)
+	angle_row.add_child(_stroke_angle_spin)
+	_stroke_panel.add_child(angle_row)
+	_stroke_angle_ref_label = Ui.muted("Réf. +X → +Z")
+	_stroke_panel.add_child(_stroke_angle_ref_label)
+	_stroke_plane_label = Ui.muted("")
+	_stroke_plane_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_stroke_panel.add_child(_stroke_plane_label)
+	_stroke_panel.add_child(Ui.wrapped_muted("Verrouillez un point puis réglez la longueur ou l'angle ; les points restent dans le plan du trait."))
+	_stroke_delete_button = Ui.button("")
+	_stroke_delete_button.custom_minimum_size = Vector2(36, 30)
+	Icons.apply_icon(_stroke_delete_button, "delete", "Supprimer le trait (Suppr)", 18)
+	_stroke_delete_button.pressed.connect(_on_delete_selected_stroke)
+	_stroke_panel.add_child(_stroke_delete_button)
+
 	props.add_child(Ui.divider())
 	_message_label = Ui.muted("")
 	_message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -225,6 +303,12 @@ func _workspace_config() -> Dictionary:
 		"selected_vertex_provider": Callable(self, "_workspace_selected_vertex"),
 		"select_face_callback": Callable(self, "_on_workspace_face_clicked"),
 		"tool_changed": Callable(self, "_on_workspace_tool_changed"),
+		"get_strokes": Callable(self, "_workspace_strokes"),
+		"get_sketch_faces": Callable(self, "_workspace_sketch_faces"),
+		"add_stroke": Callable(self, "_workspace_add_stroke"),
+		"select_stroke": Callable(self, "_on_workspace_stroke_selected"),
+		"selected_stroke_provider": Callable(self, "_workspace_selected_stroke"),
+		"delete_stroke": Callable(self, "_workspace_delete_stroke"),
 		"open_label": "Ouvrir une forme",
 		"items_provider": Callable(self, "_header_items"),
 		"current_provider": Callable(self, "_header_current_id"),
@@ -261,6 +345,68 @@ func _workspace_ground_slot() -> String:
 	return slot
 
 
+func _workspace_strokes() -> Array:
+	return _sketch.get_stroke_view() if _sketch != null else []
+
+
+func _workspace_sketch_faces() -> Array:
+	return _sketch.get_faces() if _sketch != null else []
+
+
+func _workspace_selected_stroke() -> int:
+	return _selected_stroke
+
+
+func _workspace_add_stroke(a: Vector3, b: Vector3, plane_origin: Vector3, plane_normal: Vector3, slot: String) -> Dictionary:
+	if _shape == null or _selected_id == "" or _sketch == null:
+		return {"ok": false, "error": "Aucune forme."}
+	_push_undo()
+	var result: Dictionary = _sketch.add_stroke(a, b, plane_origin, plane_normal, slot)
+	if not bool(result.get("ok", false)):
+		_undo_stack.pop_back()
+		return result
+	var created := int(result.get("created_faces", 0))
+	_selected_stroke = -1
+	_selected_face = -1
+	_selected_face_vertex = -1
+	_commit_shape()
+	if created > 0:
+		_set_message("Trait ajouté : %d face(s) plane(s) créée(s)." % created)
+	else:
+		_set_message("Trait ajouté.")
+	return result
+
+
+func _workspace_delete_stroke(index: int) -> void:
+	if _shape == null or _selected_id == "" or _sketch == null:
+		return
+	if index < 0 or index >= _sketch.stroke_count():
+		return
+	_push_undo()
+	if not _sketch.delete_stroke(index):
+		_undo_stack.pop_back()
+		return
+	_selected_stroke = -1
+	_selected_face = -1
+	_set_message("Trait supprimé.")
+	_commit_shape()
+
+
+func _snapshot() -> Dictionary:
+	return {
+		"data": VoxelContentPack.shape_to_dict(_shape).duplicate(true),
+		"sketch": _sketch.to_dict().duplicate(true),
+	}
+
+
+func _restore_snapshot(snapshot: Dictionary) -> void:
+	if snapshot.has("data"):
+		_shape.set_shape_data(snapshot.get("data", {}))
+		_sketch.from_dict(snapshot.get("sketch", {}))
+	else:
+		_shape.set_shape_data(snapshot)
+
+
 func _set_message(text: String, is_error: bool = false) -> void:
 	_message_label.text = text
 	_message_label.add_theme_color_override("font_color", Color("#F87171") if is_error else Color("#34D399"))
@@ -273,6 +419,8 @@ func _workspace_build_candidate(profile: Array[Vector3], normal: Vector3, signed
 	temp.set_shape_data(_shape.get_shape_data())
 	var err: String = temp.push_pull_profile_with_holes(PackedVector3Array(profile), holes, normal, signed_depth, slot)
 	if err != "":
+		if signed_depth < 0.0 and _shape.polygon_count() > 0 and err.contains("supprimerait toute la mati"):
+			return {"ok": true, "mesh": null, "material": _shape_material(), "collapse": true}
 		return {"ok": false, "error": err}
 	var mesh: ArrayMesh = temp.build_preview_mesh()
 	if mesh == null or mesh.get_surface_count() == 0:
@@ -284,16 +432,39 @@ func _workspace_commit_profile(profile: Array[Vector3], normal: Vector3, signed_
 	if _shape == null or _selected_id == "":
 		return "Aucune forme."
 	_push_undo()
-	var err: String = _shape.push_pull_profile_with_holes(PackedVector3Array(profile), holes, normal, signed_depth, slot)
+	var packed_profile := PackedVector3Array(profile)
+	var temp := VoxelShape.new()
+	temp.set_shape_data(_shape.get_shape_data())
+	var err: String = temp.push_pull_profile_with_holes(packed_profile, holes, normal, signed_depth, slot)
 	if err != "":
+		if signed_depth < 0.0 and _shape.polygon_count() > 0 and err.contains("supprimerait toute la mati"):
+			_shape.set_polygons([])
+			_selected_face = -1
+			_selected_face_vertex = -1
+			_selected_stroke = -1
+			_sketch.collapse_profile_to_strokes(packed_profile, normal, signed_depth, slot)
+			pack.shape_defs[_selected_id]["data"] = VoxelContentPack.shape_to_dict(_shape)
+			pack.shape_defs[_selected_id]["sketch"] = _sketch.to_dict()
+			pack.invalidate()
+			if creator != null:
+				creator.notify_changed("")
+			_refresh_all()
+			_set_message("Volume annulé : arêtes converties en segments sur le plan d'origine.")
+			return ""
 		_undo_stack.pop_back()
 		_set_message(err, true)
 		return err
+	_shape.set_shape_data(temp.get_shape_data())
 	_selected_face = -1
+	_selected_face_vertex = -1
+	_selected_stroke = -1
+	_sketch.consume_face_for_profile(packed_profile, normal)
 	pack.shape_defs[_selected_id]["data"] = VoxelContentPack.shape_to_dict(_shape)
+	pack.shape_defs[_selected_id]["sketch"] = _sketch.to_dict()
 	pack.invalidate()
 	if creator != null:
 		creator.notify_changed("")
+	_refresh_all()
 	_set_message("Profil extrudé (%s)." % ("creuser" if signed_depth < 0.0 else "ajout"))
 	return ""
 
@@ -317,13 +488,16 @@ func _on_workspace_tool_changed(tool: String) -> void:
 		_right_panel.visible = tool == "select"
 	if _root_box != null:
 		_root_box.queue_sort()
-	if tool != "select" and _selected_face != -1:
+	if tool != "select" and (_selected_face != -1 or _selected_stroke != -1):
 		_selected_face = -1
 		_selected_face_vertex = -1
+		_selected_stroke = -1
 		_refresh_inspector()
 
 
 func _on_workspace_face_clicked(index: int) -> void:
+	if index >= 0 and _selected_stroke != -1:
+		_selected_stroke = -1
 	_select_face(index)
 
 
@@ -337,10 +511,127 @@ func _select_face(index: int) -> void:
 			return
 		_selected_face = index
 		_selected_face_vertex = -1
+		_selected_stroke = -1
 	_refresh_inspector()
 	if _workspace != null:
 		_workspace.rebuild_overlay()
 		_workspace.refresh_ui()
+
+
+func _on_workspace_stroke_selected(index: int) -> void:
+	if _shape == null or _sketch == null:
+		return
+	if index < 0 or index >= _sketch.stroke_count():
+		_selected_stroke = -1
+	else:
+		_selected_stroke = index
+		_selected_face = -1
+		_selected_face_vertex = -1
+	_refresh_inspector()
+	if _workspace != null:
+		_workspace.rebuild_overlay()
+		_workspace.refresh_ui()
+
+
+func _refresh_stroke_panel() -> void:
+	if _stroke_panel == null:
+		return
+	if _sketch == null or _selected_stroke < 0 or _selected_stroke >= _sketch.stroke_count():
+		return
+	var info: Dictionary = _sketch.get_stroke_info(_selected_stroke)
+	if info.is_empty():
+		return
+	_updating_stroke = true
+	_stroke_title_label.text = "Trait %d" % (_selected_stroke + 1)
+	var points := [info["a"], info["b"]]
+	var locks := [bool(info["lock_a"]), bool(info["lock_b"])]
+	for endpoint in 2:
+		var point: Vector3 = points[endpoint]
+		var locked: bool = locks[endpoint]
+		var spins: Array = _stroke_point_spins[endpoint]
+		for axis in 3:
+			var spin: SpinBox = spins[axis]
+			spin.value = point[axis]
+			spin.editable = not locked
+		var lock_btn: Button = _stroke_lock_buttons[endpoint]
+		lock_btn.button_pressed = locked
+		lock_btn.theme_type_variation = "PrimaryButton" if locked else "Button"
+		Icons.apply_icon(lock_btn, "lock" if locked else "unlock", ("Point %d verrouillé" if locked else "Verrouiller le point %d") % (endpoint + 1), 16)
+	var both_locked := bool(info["lock_a"]) and bool(info["lock_b"])
+	_stroke_length_spin.value = float(info["length"])
+	_stroke_length_spin.editable = not both_locked
+	_stroke_angle_spin.value = float(info["angle_deg"])
+	_stroke_angle_spin.editable = not both_locked
+	_stroke_angle_ref_label.text = str(info.get("angle_reference", "Réf. +X → +Z"))
+	var plane_normal: Vector3 = info.get("plane_normal", Vector3.UP)
+	var plane_origin: Vector3 = info.get("plane_origin", Vector3.ZERO)
+	if plane_normal.dot(Vector3.UP) > 0.999 and absf(plane_origin.y) < 1.0e-4:
+		_stroke_plane_label.text = "Plan : sol y=0"
+	else:
+		_stroke_plane_label.text = "Plan de la face (normale %.2f, %.2f, %.2f)" % [plane_normal.x, plane_normal.y, plane_normal.z]
+	_updating_stroke = false
+
+
+func _on_stroke_point_spin_changed(_value: float, endpoint: int, _axis: int) -> void:
+	if _updating_stroke or _selected_stroke < 0 or _sketch == null:
+		return
+	var spins: Array = _stroke_point_spins[endpoint]
+	var point := Vector3(float((spins[0] as SpinBox).value), float((spins[1] as SpinBox).value), float((spins[2] as SpinBox).value))
+	_push_undo()
+	var err: String = _sketch.set_stroke_point(_selected_stroke, endpoint, point)
+	if err != "":
+		_undo_stack.pop_back()
+		_set_message(err, true)
+		_refresh_stroke_panel()
+		return
+	_commit_shape()
+	_set_message("Point du trait modifié.")
+
+
+func _on_stroke_length_changed(value: float) -> void:
+	if _updating_stroke or _selected_stroke < 0 or _sketch == null:
+		return
+	_push_undo()
+	var err: String = _sketch.set_stroke_length(_selected_stroke, value)
+	if err != "":
+		_undo_stack.pop_back()
+		_set_message(err, true)
+		_refresh_stroke_panel()
+		return
+	_commit_shape()
+	_set_message("Longueur du trait modifiée.")
+
+
+func _on_stroke_angle_changed(value: float) -> void:
+	if _updating_stroke or _selected_stroke < 0 or _sketch == null:
+		return
+	_push_undo()
+	var err: String = _sketch.set_stroke_angle(_selected_stroke, value)
+	if err != "":
+		_undo_stack.pop_back()
+		_set_message(err, true)
+		_refresh_stroke_panel()
+		return
+	_commit_shape()
+	_set_message("Angle du trait modifié.")
+
+
+func _on_stroke_lock_toggled(pressed: bool, endpoint: int) -> void:
+	if _updating_stroke or _selected_stroke < 0 or _sketch == null:
+		return
+	_push_undo()
+	_sketch.set_stroke_lock(_selected_stroke, endpoint, pressed)
+	_commit_shape()
+
+
+func _on_delete_selected_stroke() -> void:
+	if _selected_stroke < 0 or _sketch == null:
+		return
+	_push_undo()
+	_sketch.delete_stroke(_selected_stroke)
+	_selected_stroke = -1
+	_set_message("Trait supprimé.")
+	_commit_shape()
 
 
 func _clear_face_selection() -> void:
@@ -352,11 +643,19 @@ func _refresh_inspector() -> void:
 		return
 	if _selected_face >= _faces.size():
 		_selected_face = -1
-	var face_mode := _shape != null and _selected_face >= 0 and _selected_face < _faces.size()
-	_general_panel.visible = not face_mode
+	var stroke_count := _sketch.stroke_count() if _sketch != null else 0
+	if _selected_stroke >= stroke_count:
+		_selected_stroke = -1
+	var stroke_mode := _shape != null and _selected_stroke >= 0 and _selected_stroke < stroke_count and _selected_face < 0
+	var face_mode := _shape != null and _selected_face >= 0 and _selected_face < _faces.size() and not stroke_mode
+	_general_panel.visible = not face_mode and not stroke_mode
 	_face_panel.visible = face_mode
+	if _stroke_panel != null:
+		_stroke_panel.visible = stroke_mode
 	if face_mode:
 		_refresh_face_panel()
+	elif stroke_mode:
+		_refresh_stroke_panel()
 	else:
 		_refresh_face_list()
 
@@ -649,6 +948,8 @@ func _refresh_all() -> void:
 	_refresh_preview()
 	if _selected_face >= _faces.size():
 		_selected_face = -1
+	if _sketch != null and _selected_stroke >= _sketch.stroke_count():
+		_selected_stroke = -1
 	_refresh_inspector()
 	if _workspace != null:
 		_workspace.rebuild_overlay()
@@ -698,7 +999,13 @@ func _select(id: String, reset_camera: bool) -> void:
 		return
 	_selected_id = id
 	_shape = pack.shape_resource(id)
+	_sketch = SketchLayer.new()
+	_sketch.use_bounds = true
+	_sketch.bounds_min = Vector3.ZERO
+	_sketch.bounds_max = Vector3.ONE
+	_sketch.from_dict(pack.shape_defs[id].get("sketch", {}))
 	_selected_face = -1
+	_selected_stroke = -1
 	_undo_stack.clear()
 	_redo_stack.clear()
 	_message_label.text = ""
@@ -804,6 +1111,8 @@ func _update_info() -> void:
 		int(info.get("shells", 0)), int(info.get("outer_shells", 0)), int(info.get("inner_shells", 0)),
 		"oui" if bool(info.get("closed", false)) else "non",
 		"oui" if bool(info.get("is_full_cube", false)) else "non"]
+	if _sketch != null and not _sketch.is_empty():
+		_info_label.text += "\nEsquisse : %d trait(s)  ·  %d face(s) plane(s)" % [_sketch.stroke_count(), _sketch.face_count()]
 	var errors: Array = _shape.validate()
 	if errors.is_empty():
 		_validation_label.text = "Forme valide."
@@ -824,7 +1133,7 @@ func _on_name_changed(new_name: String) -> void:
 func _push_undo() -> void:
 	if _shape == null:
 		return
-	_undo_stack.append(VoxelContentPack.shape_to_dict(_shape).duplicate(true))
+	_undo_stack.append(_snapshot())
 	if _undo_stack.size() > 32:
 		_undo_stack.pop_front()
 	_redo_stack.clear()
@@ -845,8 +1154,11 @@ func _on_clear_shape() -> void:
 		_workspace.reset()
 	_push_undo()
 	_shape.set_polygons([])
+	_sketch.clear()
 	_selected_face = -1
-	_set_message("Forme vidée : dessinez un profil au sol (y=0) avec le Crayon.")
+	_selected_face_vertex = -1
+	_selected_stroke = -1
+	_set_message("Forme vidée : posez des traits avec le Crayon (les boucles planes créent des faces).")
 	_commit_shape()
 	if _workspace != null and _faces.is_empty():
 		_workspace.set_tool("pencil")
@@ -855,10 +1167,12 @@ func _on_clear_shape() -> void:
 func _on_undo() -> void:
 	if _shape == null or _undo_stack.is_empty():
 		return
-	_redo_stack.append(VoxelContentPack.shape_to_dict(_shape).duplicate(true))
-	var data: Dictionary = _undo_stack.pop_back()
-	_shape.set_shape_data(data)
+	_redo_stack.append(_snapshot())
+	var snapshot: Dictionary = _undo_stack.pop_back()
+	_restore_snapshot(snapshot)
 	_selected_face = -1
+	_selected_face_vertex = -1
+	_selected_stroke = -1
 	_message_label.text = "Opération annulée."
 	_message_label.add_theme_color_override("font_color", Color("#A9BCD8"))
 	_commit_shape()
@@ -867,10 +1181,12 @@ func _on_undo() -> void:
 func _on_redo() -> void:
 	if _shape == null or _redo_stack.is_empty():
 		return
-	_undo_stack.append(VoxelContentPack.shape_to_dict(_shape).duplicate(true))
-	var data: Dictionary = _redo_stack.pop_back()
-	_shape.set_shape_data(data)
+	_undo_stack.append(_snapshot())
+	var snapshot: Dictionary = _redo_stack.pop_back()
+	_restore_snapshot(snapshot)
 	_selected_face = -1
+	_selected_face_vertex = -1
+	_selected_stroke = -1
 	_message_label.text = "Opération rétablie."
 	_message_label.add_theme_color_override("font_color", Color("#A9BCD8"))
 	_commit_shape()
@@ -880,6 +1196,7 @@ func _commit_shape() -> void:
 	if _shape == null or _selected_id == "":
 		return
 	pack.shape_defs[_selected_id]["data"] = VoxelContentPack.shape_to_dict(_shape)
+	pack.shape_defs[_selected_id]["sketch"] = _sketch.to_dict()
 	pack.invalidate()
 	if creator != null:
 		creator.notify_changed("")
@@ -909,6 +1226,7 @@ func _on_duplicate() -> void:
 		"id": id,
 		"name": str(source.get("name", _selected_id)) + " copie",
 		"data": (source.get("data", {}) as Dictionary).duplicate(true),
+		"sketch": (source.get("sketch", {}) as Dictionary).duplicate(true),
 	}
 	pack.invalidate()
 	_select(id, true)

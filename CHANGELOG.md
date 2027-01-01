@@ -2,6 +2,41 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.38.0] — 2027-01-01
+
+Pencil edge strokes with automatic planar faces, stroke inspector and sketch-face extrusion.
+
+### Added
+
+- **`VoxelSketchLayer`** (`runtime/creator/sketch_layer.gd`): persistent sketch topology
+  (vertices with per-point locks, strokes with a support plane/slot, planar faces) serialized
+  as a top-level `sketch` key in shape/collision/part data. After every stroke it rebuilds
+  planar faces with a half-edge planar traversal: closed coplanar loops create faces, a
+  stroke cutting an existing sketch face splits it into two faces, deleting the cutting stroke
+  merges them back, and deleting a stroke removes its dependent faces. Add-stroke splits an
+  existing edge when an endpoint lands on it. Supports endpoint/edge snapping, XYZ endpoint
+  edits constrained to the support plane, per-endpoint locks, length (moves the unlocked point
+  along the segment), angle in the support plane (+X→+Z on the ground/sloped plan, +Y→+Z
+  fallback on a vertical YZ plane without X), and collapse-to-segments.
+- **Crayon = edge tool** in the shared workspace (Forme, Collision, Partie): click-by-click
+  stroke chains, double-click/Enter ends the chain, Escape cancels, no automatic header switch
+  to Pousser/Tirer. Sketch faces are drawn filled/outlined; strokes are drawn and highlighted
+  when selected; Delete/Suppr removes the selected stroke. Clicking a stroke in Sélection
+  opens the **Forme stroke inspector** (Point 1 / Point 2 XYZ + lock buttons, Longueur, Angle,
+  angle reference, plane label, delete button).
+- **Pousser/Tirer on sketch faces**: combined solid + sketch face picking in Forme, Collision
+  and Partie. Extruding a sketch face removes the old sketch face and its non-shared strokes
+  so only the solid volume remains (shared edges needed by adjacent sketch faces are kept).
+  A negative extrusion that would collapse the entire volume back onto its origin plane
+  clears the solid and converts the boundary edges into sketch segments in reverse order on
+  that plane. Sketch faces work from an empty solid (positive prism) and on existing solids.
+- **Tests**: contract suite 341 assertions (+19 from 0.37.0), covering open stroke chains,
+  automatic faces, JSON persistence, undo/redo, stroke inspector values/locks/length/angle,
+  X→Z and YZ angle references, cutting-stroke split/merge, edge-midpoint split, sketch-face
+  extrusion consuming strokes, collapse restoring reversed segments on the origin plane,
+  and updated Collision/Partie stroke flows; full suite **1045 assertions** green.
+- Docs/version 0.38.0.
+
 ## [0.37.0] — 2027-01-01
 
 Rectangle and Circle drawing tools + page settings with hierarchical ground grid.

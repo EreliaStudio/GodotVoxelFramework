@@ -63,7 +63,11 @@ page box/prism/hole wrappers, hidden legacy form inputs), and 0.37.0 added Recta
 opposite corners) and Circle (center + dragged/clicked diameter; default 32 points,
 configurable in the page settings for future circles only) tools plus an always-visible
 hierarchical ground grid (thin step lines, medium 0.1 lines, bold 0/0.5/1 lines, 0.2
-overflow, configurable step/overflow/visibility with a visual preview) (see
+overflow, configurable step/overflow/visibility with a visual preview), and 0.38.0 turned
+Crayon into an edge/stroke tool with automatic planar-face detection/splitting, persistent
+`VoxelSketchLayer` stroke data, a Forme stroke inspector (endpoints, locks, length, angle,
+delete/Suppr), sketch-face extrusion consuming old strokes, and negative collapse restoring
+reversed sketch segments (see
 `docs/VOXEL_VERTICAL_SLICE.md` in the repository root); the remaining analyses are proposals,
 not implemented features.
 

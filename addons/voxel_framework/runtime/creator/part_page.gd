@@ -4,6 +4,7 @@ extends Control
 
 const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
 const Icons = preload("res://addons/voxel_framework/runtime/creator/icons.gd")
+const SketchLayer = preload("res://addons/voxel_framework/runtime/creator/sketch_layer.gd")
 
 const PALETTE := [
 	Color(0.34, 0.5, 0.7), Color(0.46, 0.64, 0.86), Color(0.27, 0.82, 0.96),
@@ -47,10 +48,15 @@ var _redo_stack: Array = []
 # Shared SketchUp-style modeling workspace (Crayon + Pousser/Tirer).
 var _workspace: VoxelSketchWorkspace
 var _baked_faces: Array = []
+var _sketch = SketchLayer.new()
+var _selected_stroke := -1
 
 func setup(p_pack: VoxelContentPack, p_creator) -> void:
 	pack = p_pack
 	creator = p_creator
+	_sketch.use_bounds = true
+	_sketch.bounds_min = Vector3(-8.0, -8.0, -8.0)
+	_sketch.bounds_max = Vector3(8.0, 8.0, 8.0)
 	if not _built:
 		_build()
 		_built = true
@@ -236,6 +242,12 @@ func _select(id: String, reset_camera: bool) -> void:
 	_selected_id = id
 	_selected_slot = -1
 	_geometry_dirty = false
+	_sketch = SketchLayer.new()
+	_sketch.use_bounds = true
+	_sketch.bounds_min = Vector3(-8.0, -8.0, -8.0)
+	_sketch.bounds_max = Vector3(8.0, 8.0, 8.0)
+	_sketch.from_dict(pack.part_defs[id].get("sketch", {}))
+	_selected_stroke = -1
 	_undo_stack.clear()
 	_redo_stack.clear()
 	_message_label.text = ""
@@ -540,6 +552,8 @@ func _update_validation() -> void:
 	_info_label.text = "%d polygones · %d triangles · %d slot(s) · grille UV %d×%d" % [
 		int(info.get("polygons", 0)), int(info.get("triangles", 0)), int(info.get("slots", 0)),
 		int(info.get("sheet_cols", 1)), int(info.get("sheet_rows", 1))]
+	if _sketch != null and not _sketch.is_empty():
+		_info_label.text += "\nEsquisse : %d trait(s) · %d face(s) plane(s)" % [_sketch.stroke_count(), _sketch.face_count()]
 	var errors: Array = part.validate()
 	if errors.is_empty():
 		_validation_label.text = "Partie valide."
@@ -553,13 +567,20 @@ func _update_validation() -> void:
 
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
-# Undo / redo (forms snapshots)
+# Undo / redo (forms + sketch snapshots)
 # ---------------------------------------------------------------------------
+
+func _snapshot() -> Dictionary:
+	return {
+		"forms": (_forms() as Array).duplicate(true),
+		"sketch": _sketch.to_dict().duplicate(true),
+	}
+
 
 func _push_undo_snapshot() -> void:
 	if _selected_id == "" or not pack.part_defs.has(_selected_id):
 		return
-	_undo_stack.append((_forms() as Array).duplicate(true))
+	_undo_stack.append(_snapshot())
 	if _undo_stack.size() > 32:
 		_undo_stack.pop_front()
 	_redo_stack.clear()
@@ -573,10 +594,17 @@ func _can_redo() -> bool:
 	return not _redo_stack.is_empty()
 
 
-func _restore_forms_snapshot(snapshot: Array) -> void:
+func _restore_forms_snapshot(snapshot) -> void:
 	if _selected_id == "" or not pack.part_defs.has(_selected_id):
 		return
-	pack.part_defs[_selected_id]["forms"] = snapshot.duplicate(true)
+	if snapshot is Dictionary and (snapshot as Dictionary).has("forms"):
+		var snap: Dictionary = snapshot
+		pack.part_defs[_selected_id]["forms"] = (snap.get("forms", []) as Array).duplicate(true)
+		_sketch.from_dict(snap.get("sketch", {}))
+	else:
+		pack.part_defs[_selected_id]["forms"] = (snapshot as Array).duplicate(true)
+	pack.part_defs[_selected_id]["sketch"] = _sketch.to_dict()
+	_selected_stroke = -1
 	_geometry_dirty = true
 	pack.invalidate()
 	if creator != null:
@@ -587,8 +615,8 @@ func _restore_forms_snapshot(snapshot: Array) -> void:
 func _on_undo() -> void:
 	if _selected_id == "" or not pack.part_defs.has(_selected_id) or _undo_stack.is_empty():
 		return
-	_redo_stack.append((_forms() as Array).duplicate(true))
-	var snapshot: Array = _undo_stack.pop_back()
+	_redo_stack.append(_snapshot())
+	var snapshot = _undo_stack.pop_back()
 	_restore_forms_snapshot(snapshot)
 	_set_message("Opération annulée.")
 
@@ -596,8 +624,8 @@ func _on_undo() -> void:
 func _on_redo() -> void:
 	if _selected_id == "" or not pack.part_defs.has(_selected_id) or _redo_stack.is_empty():
 		return
-	_undo_stack.append((_forms() as Array).duplicate(true))
-	var snapshot: Array = _redo_stack.pop_back()
+	_undo_stack.append(_snapshot())
+	var snapshot = _redo_stack.pop_back()
 	_restore_forms_snapshot(snapshot)
 	_set_message("Opération rétablie.")
 
@@ -631,6 +659,8 @@ func _on_workspace_tool_changed(tool: String) -> void:
 		_right_panel.visible = tool == "select"
 	if _root_box != null:
 		_root_box.queue_sort()
+	if tool != "select" and _selected_stroke != -1:
+		_selected_stroke = -1
 
 
 func _workspace_config() -> Dictionary:
@@ -645,6 +675,12 @@ func _workspace_config() -> Dictionary:
 		"can_undo": Callable(self, "_can_undo"),
 		"can_redo": Callable(self, "_can_redo"),
 		"tool_changed": Callable(self, "_on_workspace_tool_changed"),
+		"get_strokes": Callable(self, "_workspace_strokes"),
+		"get_sketch_faces": Callable(self, "_workspace_sketch_faces"),
+		"add_stroke": Callable(self, "_workspace_add_stroke"),
+		"select_stroke": Callable(self, "_on_workspace_stroke_selected"),
+		"selected_stroke_provider": Callable(self, "_workspace_selected_stroke"),
+		"delete_stroke": Callable(self, "_workspace_delete_stroke"),
 		"open_label": "Ouvrir une partie",
 		"items_provider": Callable(self, "_header_items"),
 		"current_provider": Callable(self, "_header_current_id"),
@@ -678,6 +714,70 @@ func _workspace_faces() -> Array:
 
 func _workspace_ground_slot() -> String:
 	return ""
+
+
+func _workspace_strokes() -> Array:
+	return _sketch.get_stroke_view() if _sketch != null else []
+
+
+func _workspace_sketch_faces() -> Array:
+	return _sketch.get_faces() if _sketch != null else []
+
+
+func _workspace_selected_stroke() -> int:
+	return _selected_stroke
+
+
+func _on_workspace_stroke_selected(index: int) -> void:
+	if _sketch == null:
+		return
+	if index < 0 or index >= _sketch.stroke_count():
+		_selected_stroke = -1
+	else:
+		_selected_stroke = index
+	if _workspace != null:
+		_workspace.rebuild_overlay()
+		_workspace.refresh_ui()
+
+
+func _workspace_add_stroke(a: Vector3, b: Vector3, plane_origin: Vector3, plane_normal: Vector3, slot: String) -> Dictionary:
+	if _selected_id == "" or not pack.part_defs.has(_selected_id) or _sketch == null:
+		return {"ok": false, "error": "Aucune partie."}
+	_push_undo_snapshot()
+	var result: Dictionary = _sketch.add_stroke(a, b, plane_origin, plane_normal, slot)
+	if not bool(result.get("ok", false)):
+		_undo_stack.pop_back()
+		return result
+	_selected_stroke = -1
+	pack.part_defs[_selected_id]["sketch"] = _sketch.to_dict()
+	pack.invalidate()
+	if creator != null:
+		creator.notify_changed("")
+	_on_workspace_refresh()
+	var created := int(result.get("created_faces", 0))
+	if created > 0:
+		_set_message("Trait ajouté : %d face(s) plane(s) créée(s)." % created)
+	else:
+		_set_message("Trait ajouté.")
+	return result
+
+
+func _workspace_delete_stroke(index: int) -> void:
+	if _selected_id == "" or not pack.part_defs.has(_selected_id) or _sketch == null:
+		return
+	if index < 0 or index >= _sketch.stroke_count():
+		return
+	_push_undo_snapshot()
+	if not _sketch.delete_stroke(index):
+		_undo_stack.pop_back()
+		return
+	_selected_stroke = -1
+	pack.part_defs[_selected_id]["sketch"] = _sketch.to_dict()
+	pack.invalidate()
+	if creator != null:
+		creator.notify_changed("")
+	_on_workspace_refresh()
+	_set_message("Trait supprimé.")
 
 
 func _set_message(text: String, is_error: bool = false) -> void:
@@ -747,6 +847,8 @@ func _workspace_commit_profile(profile: Array[Vector3], normal: Vector3, signed_
 		return str(errors[0]) if not errors.is_empty() else "L'opération ne produit aucune géométrie."
 	_push_undo_snapshot()
 	forms.append(form)
+	_sketch.consume_face_for_profile(PackedVector3Array(profile), normal)
+	pack.part_defs[_selected_id]["sketch"] = _sketch.to_dict()
 	_geometry_dirty = true
 	pack.invalidate()
 	if creator != null:

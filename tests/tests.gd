@@ -533,17 +533,23 @@ func _run() -> void:
 		collision_ws.simulate_pointer_moved(c_screen)
 		collision_ws.simulate_click(c_screen)
 		await process_frame
-	_check(collision_ws.pencil_point_count() == 3 and collision_ws.get_tool() == "pencil", "collision pencil clicks draw a profile on the y=0 ground plane")
+	_check(collision_ws.pencil_point_count() == 3 and collision_ws.get_tool() == "pencil" and collision_page._sketch.stroke_count() == 2 and collision_page._sketch.face_count() == 0, "collision pencil clicks add open strokes on the y=0 ground plane")
 	var c_first: Vector2 = collision_page._preview.project(collision_ground[0])
 	collision_ws.simulate_pointer_moved(c_first)
 	collision_ws.simulate_click(c_first)
 	await process_frame
-	_check(collision_ws.get_tool() == "pushpull" and collision_ws.is_push_active() and collision_ws.is_push_pending(), "closing a collision pencil profile switches to push/pull")
+	_check(collision_ws.get_tool() == "pencil" and collision_page._sketch.stroke_count() == 3 and collision_page._sketch.face_count() == 1, "closing a collision stroke loop creates a planar sketch face")
+	collision_ws.set_tool("pushpull")
+	await process_frame
+	var c_face_screen: Vector2 = collision_page._preview.project(Vector3(0.5, 0.0, 0.4167))
+	collision_ws.simulate_pointer_moved(c_face_screen)
+	collision_ws.simulate_click(c_face_screen)
+	await process_frame
 	collision_ws.set_push_depth(0.4, true)
-	_check(collision_ws.is_push_valid() and collision_ws.is_push_preview_shown(), "collision push/pull updates a live preview and numeric depth")
+	_check(collision_ws.is_push_active() and collision_ws.is_push_valid() and collision_ws.is_push_preview_shown(), "collision push/pull on a sketch face updates a live preview and numeric depth")
 	collision_ws.commit_push()
 	await process_frame
-	_check(collision_page._shape.polygon_count() == 5 and collision_page._shape.validate().is_empty(), "collision push/pull commits a valid drawn profile in the unit cube")
+	_check(collision_page._shape.polygon_count() == 5 and collision_page._shape.validate().is_empty() and collision_page._sketch.stroke_count() == 0 and collision_page._sketch.face_count() == 0, "collision push/pull commits a valid prism and consumes the old sketch strokes")
 	collision_ws.set_tool("pushpull")
 	await process_frame
 	var collision_top := -1
@@ -583,15 +589,22 @@ func _run() -> void:
 		shape_ws.simulate_pointer_moved(s_screen)
 		shape_ws.simulate_click(s_screen)
 		await process_frame
+	_check(shape_ws.get_tool() == "pencil" and shape_ws.pencil_point_count() == 3 and shape_page._sketch.stroke_count() == 2 and shape_page._sketch.face_count() == 0, "pencil places open strokes one click at a time without creating a face yet")
 	var s_first: Vector2 = shape_page._preview.project(shape_ground[0])
 	shape_ws.simulate_pointer_moved(s_first)
 	shape_ws.simulate_click(s_first)
 	await process_frame
+	_check(shape_ws.get_tool() == "pencil" and shape_page._sketch.stroke_count() == 3 and shape_page._sketch.face_count() == 1, "closing a planar loop with a stroke creates a sketch face without switching to push/pull")
+	shape_ws.set_tool("pushpull")
+	await process_frame
+	shape_ws.simulate_pointer_moved(shape_page._preview.project(Vector3(0.5, 0.0, 0.4167)))
+	shape_ws.simulate_click(shape_page._preview.project(Vector3(0.5, 0.0, 0.4167)))
+	await process_frame
 	shape_ws.set_push_depth(0.5, true)
-	_check(shape_ws.is_push_active() and shape_ws.is_push_valid() and shape_ws.is_push_preview_shown(), "shape pencil profile closes and previews live push/pull")
+	_check(shape_ws.is_push_active() and shape_ws.is_push_valid() and shape_ws.is_push_preview_shown(), "push/pull on a detected sketch face previews the live extrusion")
 	shape_ws.commit_push()
 	await process_frame
-	_check(shape_page._shape.polygon_count() == 5 and shape_page._shape.validate().is_empty(), "shape push/pull commits a valid drawn profile in the unit cube")
+	_check(shape_page._shape.polygon_count() == 5 and shape_page._shape.validate().is_empty() and shape_page._sketch.stroke_count() == 0 and shape_page._sketch.face_count() == 0, "extruding a sketch face commits a valid solid and removes the old strokes/face")
 	shape_ws.set_tool("pushpull")
 	await process_frame
 	var volume_before_face_push := float(shape_page._shape.get_mesh_info().get("material_volume", 0.0))
@@ -955,6 +968,116 @@ func _run() -> void:
 	shape_ws.set_grid_step(0.05)
 	shape_ws.set_grid_overflow(0.2)
 	await process_frame
+	# Pencil strokes (edges), detected planar faces, stroke inspector, split/delete, extrusion consume/collapse.
+	shape_page._on_clear_shape()
+	await process_frame
+	shape_ws.set_tool("pencil")
+	await process_frame
+	var sq := [Vector3(0.2, 0.0, 0.2), Vector3(0.8, 0.0, 0.2), Vector3(0.8, 0.0, 0.8), Vector3(0.2, 0.0, 0.8)]
+	for p in sq:
+		shape_ws.simulate_pointer_moved(shape_page._preview.project(p))
+		shape_ws.simulate_click(shape_page._preview.project(p))
+		await process_frame
+	_check(shape_ws.get_tool() == "pencil" and shape_page._sketch.stroke_count() == 3 and shape_page._sketch.face_count() == 0, "pencil adds open segments one by one and creates no face until a loop closes")
+	shape_ws.simulate_pointer_moved(shape_page._preview.project(sq[0]))
+	shape_ws.simulate_click(shape_page._preview.project(sq[0]))
+	await process_frame
+	_check(shape_ws.get_tool() == "pencil" and shape_page._sketch.stroke_count() == 4 and shape_page._sketch.face_count() == 1, "closing the fourth stroke creates one planar sketch face and stays in pencil")
+	_check(_pack.shape_defs[new_shape_id].has("sketch") and not ((_pack.shape_defs[new_shape_id]["sketch"] as Dictionary).get("strokes", []) as Array).is_empty(), "sketch strokes and faces are persisted in shape data")
+	shape_page._on_undo()
+	await process_frame
+	_check(shape_page._sketch.stroke_count() == 3 and shape_page._sketch.face_count() == 0, "undo removes the closing stroke and its detected face")
+	shape_page._on_redo()
+	await process_frame
+	_check(shape_page._sketch.stroke_count() == 4 and shape_page._sketch.face_count() == 1, "redo restores sketch strokes and the detected face")
+	shape_ws.set_tool("select")
+	await process_frame
+	shape_page._on_workspace_stroke_selected(0)
+	await process_frame
+	_check(shape_page._selected_stroke == 0 and shape_page._stroke_panel.visible and shape_page._stroke_title_label.text == "Trait 1" and is_equal_approx((shape_page._stroke_point_spins[0][0] as SpinBox).value, 0.2) and is_equal_approx(shape_page._stroke_length_spin.value, 0.6), "selecting a stroke opens the stroke inspector with both endpoints and length")
+	shape_page._on_stroke_lock_toggled(true, 0)
+	await process_frame
+	_check(shape_page._sketch.is_stroke_point_locked(0, 0) and not (shape_page._stroke_point_spins[0][0] as SpinBox).editable, "locking one stroke point disables its coordinate fields")
+	shape_page._stroke_length_spin.value = 0.4
+	await process_frame
+	var stroke_after_len: Dictionary = shape_page._sketch.get_stroke_info(0)
+	_check(absf(float(stroke_after_len["length"]) - 0.4) < 0.002 and absf((stroke_after_len["b"] as Vector3).x - 0.6) < 0.002 and shape_page._sketch.face_count() == 1, "editing length pushes the unlocked point along the segment and keeps the face closed")
+	shape_page._stroke_angle_spin.value = 30.0
+	await process_frame
+	var stroke_after_angle: Dictionary = shape_page._sketch.get_stroke_info(0)
+	var expected_b := Vector3(0.2 + 0.4 * cos(deg_to_rad(30.0)), 0.0, 0.2 + 0.4 * sin(deg_to_rad(30.0)))
+	_check(absf(float(stroke_after_angle["angle_deg"]) - 30.0) < 0.1 and (stroke_after_angle["b"] as Vector3).distance_to(expected_b) < 0.003 and shape_page._sketch.face_count() == 1, "editing angle rotates around the locked point using the X to Z ground basis")
+	_check(shape_page._sketch.angle_reference_text(Vector3.UP) == "Réf. +X → +Z" and shape_page._sketch.angle_reference_text(Vector3.RIGHT) == "Réf. +Y → +Z", "angle reference falls back from +X to +Y on a vertical YZ plane without X")
+	shape_page._on_clear_shape()
+	await process_frame
+	shape_ws.set_tool("pencil")
+	await process_frame
+	for p in sq:
+		shape_ws.simulate_pointer_moved(shape_page._preview.project(p))
+		shape_ws.simulate_click(shape_page._preview.project(p))
+		await process_frame
+	shape_ws.simulate_pointer_moved(shape_page._preview.project(sq[0]))
+	shape_ws.simulate_click(shape_page._preview.project(sq[0]))
+	await process_frame
+	shape_ws.set_tool("pencil")
+	await process_frame
+	shape_ws.simulate_pointer_moved(shape_page._preview.project(sq[0]))
+	shape_ws.simulate_click(shape_page._preview.project(sq[0]))
+	await process_frame
+	shape_ws.simulate_pointer_moved(shape_page._preview.project(sq[2]))
+	shape_ws.simulate_click(shape_page._preview.project(sq[2]))
+	await process_frame
+	_check(shape_page._sketch.stroke_count() == 5 and shape_page._sketch.face_count() == 2, "a stroke cutting an existing sketch face splits it into two planar faces")
+	shape_ws.set_tool("select")
+	await process_frame
+	shape_page._on_workspace_stroke_selected(4)
+	await process_frame
+	var deleted_via_workspace: bool = shape_ws._delete_selected_stroke()
+	await process_frame
+	_check(deleted_via_workspace and shape_page._sketch.stroke_count() == 4 and shape_page._sketch.face_count() == 1 and shape_page._selected_stroke == -1, "deleting the cutting stroke through the workspace merges the two faces back into one")
+	var split_result: Dictionary = shape_page._sketch.add_stroke(Vector3(0.5, 0.0, 0.2), Vector3(0.5, 0.0, 0.8), Vector3.ZERO, Vector3.UP, "top")
+	_check(bool(split_result.get("ok", false)) and shape_page._sketch.face_count() == 2, "a chord between edge midpoints splits a face in two")
+	shape_page._on_clear_shape()
+	await process_frame
+	shape_ws.set_tool("pencil")
+	await process_frame
+	for p in sq:
+		shape_ws.simulate_pointer_moved(shape_page._preview.project(p))
+		shape_ws.simulate_click(shape_page._preview.project(p))
+		await process_frame
+	shape_ws.simulate_pointer_moved(shape_page._preview.project(sq[0]))
+	shape_ws.simulate_click(shape_page._preview.project(sq[0]))
+	await process_frame
+	shape_ws.set_tool("pushpull")
+	await process_frame
+	var sq_face_screen: Vector2 = shape_page._preview.project(Vector3(0.5, 0.0, 0.5))
+	shape_ws.simulate_pointer_moved(sq_face_screen)
+	shape_ws.simulate_click(sq_face_screen)
+	await process_frame
+	_check(shape_ws.is_push_active() and shape_ws._push_face >= 0 and shape_ws._push_profile.size() == 4, "push/pull picks the detected sketch face as a 4-point profile")
+	shape_ws.set_push_depth(0.3, true)
+	shape_ws.commit_push()
+	await process_frame
+	var solid_info: Dictionary = shape_page._shape.get_mesh_info()
+	_check(shape_page._shape.polygon_count() == 6 and shape_page._shape.validate().is_empty() and absf(float(solid_info.get("material_volume", 0.0)) - 0.108) < 0.003 and shape_page._sketch.stroke_count() == 0 and shape_page._sketch.face_count() == 0, "extruding a sketch face commits the solid and removes its old strokes and sketch face")
+	shape_ws.set_tool("pushpull")
+	await process_frame
+	var top_face_screen: Vector2 = shape_page._preview.project(Vector3(0.5, 0.3, 0.5))
+	shape_ws.simulate_pointer_moved(top_face_screen)
+	shape_ws.simulate_click(top_face_screen)
+	await process_frame
+	shape_ws.set_push_depth(-0.3, true)
+	_check(shape_ws.is_push_active() and shape_ws.is_push_valid() and shape_ws.is_push_preview_shown(), "negative push bringing the volume back to its origin plane stays a valid preview")
+	shape_ws.commit_push()
+	await process_frame
+	var collapse_y_zero := true
+	for stroke_view_variant in shape_page._sketch.get_stroke_view():
+		var sv: Dictionary = stroke_view_variant
+		if absf((sv["a"] as Vector3).y) > 0.001 or absf((sv["b"] as Vector3).y) > 0.001:
+			collapse_y_zero = false
+	_check(shape_page._shape.polygon_count() == 0 and shape_page._sketch.stroke_count() == 4 and shape_page._sketch.face_count() == 1 and collapse_y_zero and shape_page._message_label.text.contains("Volume annulé"), "collapsing negative extrusion clears the solid and converts its edges back into reversed sketch segments on the origin plane")
+	shape_page._on_clear_shape()
+	await process_frame
 	_pack.shape_defs.erase("tube_ui_test")
 	shape_page._select(new_shape_id, true)
 	shape_page._on_delete()
@@ -1030,17 +1153,23 @@ func _run() -> void:
 		sketch_ws.simulate_pointer_moved(click_screen)
 		sketch_ws.simulate_click(click_screen)
 		await process_frame
-	_check(sketch_ws.pencil_point_count() == 3 and sketch_ws.get_tool() == "pencil", "pencil clicks draw a profile on the y=0 ground plane")
+	_check(sketch_ws.pencil_point_count() == 3 and sketch_ws.get_tool() == "pencil" and part_page._sketch.stroke_count() == 2 and part_page._sketch.face_count() == 0, "pencil clicks add open strokes on the y=0 ground plane")
 	var first_ground_screen: Vector2 = part_page._preview.project(ground_pts[0])
 	sketch_ws.simulate_pointer_moved(first_ground_screen)
 	sketch_ws.simulate_click(first_ground_screen)
 	await process_frame
-	_check(sketch_ws.get_tool() == "pushpull" and sketch_ws.is_push_active() and sketch_ws.is_push_pending(), "closing the pencil profile switches to push/pull with the pending face")
+	_check(sketch_ws.get_tool() == "pencil" and part_page._sketch.stroke_count() == 3 and part_page._sketch.face_count() == 1, "closing a part stroke loop creates a planar sketch face")
+	sketch_ws.set_tool("pushpull")
+	await process_frame
+	var p_face_screen: Vector2 = part_page._preview.project(Vector3(0.333, 0.0, 0.333))
+	sketch_ws.simulate_pointer_moved(p_face_screen)
+	sketch_ws.simulate_click(p_face_screen)
+	await process_frame
 	sketch_ws.set_push_depth(0.5, true)
-	_check(sketch_ws.is_push_valid() and sketch_ws.is_push_preview_shown(), "push/pull updates a live preview and numeric depth")
+	_check(sketch_ws.is_push_active() and sketch_ws.is_push_valid() and sketch_ws.is_push_preview_shown(), "push/pull on a part sketch face updates a live preview and numeric depth")
 	sketch_ws.commit_push()
 	await process_frame
-	_check((part_page._forms() as Array).size() == 1 and str(part_page._forms()[0].get("kind", "")) == "profile" and _pack.build_part(new_part_id).validate().is_empty(), "push/pull commits the drawn profile as a valid part form")
+	_check((part_page._forms() as Array).size() == 1 and str(part_page._forms()[0].get("kind", "")) == "profile" and _pack.build_part(new_part_id).validate().is_empty() and part_page._sketch.stroke_count() == 0, "push/pull commits the sketch face as a valid part profile form and consumes old strokes")
 	sketch_ws.set_tool("pushpull")
 	await process_frame
 	var sketch_top := -1

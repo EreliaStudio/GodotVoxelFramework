@@ -97,16 +97,30 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   **Réglages** button opening a compact page settings panel, bottom status/measurement bar
   (signed numeric depth + Valider / Annuler), keyboard shortcuts (Espace = Sélection, L =
   Crayon, R = Rectangle, C = Cercle, P = Pousser/Tirer, Échap = annuler, Entrée = valider),
-  ground grid / face / point / outline overlays and live candidate preview. **Crayon** draws a
-  profile on a visible face or on the y=0 ground plane (empty geometry), closes on the first
-  point / double-click; **Rectangle** places a first corner then the opposite corner on a face
-  or y=0; **Cercle** places the center then drags (or clicks) the diameter on a face or y=0 —
-  circles use 32 points by default and the settings panel sets the point count (3–64) for
-  future circles only, leaving existing geometry untouched. All three switch to
-  **Pousser/Tirer** (click or Valider commits; positive adds, negative carves);
-  **Pousser/Tirer** also works on any existing face. While a modeling tool is active the right
+  ground grid / face / point / outline overlays and live candidate preview. **Crayon** places edge strokes on a visible face or on the y=0 ground plane: click after
+  click adds segments to the chain, endpoints/edges snap to existing sketch geometry, and
+  after **every** added stroke the sketch layer checks whether a closed coplanar loop now
+  exists — if so it creates a planar sketch face (fill + outline), and a stroke cutting an
+  existing sketch face splits it into two faces (deleting the cutting stroke merges them
+  back); double-click/Enter ends the chain, Escape cancels it. Clicking a stroke in
+  Sélection opens the Forme **stroke inspector**: both endpoints XYZ (constrained to the
+  stroke support plane), a lock button per endpoint, length (moves the unlocked point along
+  the segment), angle in degrees within the plane (reference +X projected, falling back to
+  +Y on a vertical YZ plane without X; +90° toward +Z on ground) and delete (also Suppr).
+  **Rectangle** places a first corner then the opposite corner on a face or y=0; **Cercle**
+  places the center then drags (or clicks) the diameter on a face or y=0 — circles use 32
+  points by default and the settings panel sets the point count (3–64) for future circles
+  only, leaving existing geometry untouched. **Pousser/Tirer** acts on solid faces or detected
+  sketch faces (click or Valider commits; positive adds, negative carves). Extruding a sketch
+  face removes the old sketch face and its non-shared strokes so only the solid volume
+  remains; a negative extrusion that would collapse the volume back onto its origin plane
+  clears the solid and converts the face boundary back into sketch segments in reverse
+  order. Sketch strokes/faces are stored separately in the shape/collision/part JSON
+  (`sketch`), with Undo/Redo and persistence. While a modeling tool is active the right
   inspector is hidden (full-width viewport) for lighter modeling; the settings panel stays
-  available from the toolbar. The **page settings** panel also controls the always-visible
+  available from the toolbar. Collision and Partie share the same stroke pencil, sketch
+  faces, extrusion consumption and Delete/Suppr stroke removal; the full stroke inspector
+  fields live in the Forme page. The **page settings** panel also controls the always-visible
   hierarchical ground grid: thin lines at the grid step (default 0.05), medium lines every
   0.1, bold lines for 0 / 0.5 / 1 (multiples of 0.5), overflowing 0.2 outside the 1×1×1 cube
   (step, overflow and visibility are editable, with a 2D visual grid preview); the grid snaps

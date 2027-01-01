@@ -32,7 +32,7 @@ build next.
 Everything visual lives in the data-only pack and is edited in Voxel Studio:
 
 - **Forme** / **Voxel**: block shapes (CSG) and voxels (shape + atlas/fallback colours).
-- **Forme** / **Collision** / **Partie** share the same SketchUp-style modeling workspace (Crayon draws profiles on faces or y=0 ground, Pousser/Tirer extrudes/carves live). **Partie** / **Modèle** / **Animation**: free part modeling (arms, legs, heads, weapons...),
+- **Forme** / **Collision** / **Partie** share the same SketchUp-style modeling workspace (Crayon places edge strokes on faces or y=0 ground with automatic planar-face detection, Pousser/Tirer extrudes/carves live). **Partie** / **Modèle** / **Animation**: free part modeling (arms, legs, heads, weapons...),
   models assembled through articulation slots, rigid transform animation clips.
 - **Entités visuelles** (generic visual kit): `VoxelVisualKit.install(pack, studio)` registers
   the `entity` content type + Studio **Entités** page with a 3D preview. An entity definition
