@@ -301,6 +301,18 @@ func _run() -> void:
 	var bake_info: Dictionary = part.get_bake_info()
 	_check(int(bake_info.get("polygons", 0)) > 6 and int(bake_info.get("triangles", 0)) > 12, "CSG part bakes additive + subtractive forms")
 	_check(part.get_slot_position("top") == Vector3(0, 1, 0), "part slot position lookup works")
+	var merged_part := VoxelModelPart.new()
+	merged_part.set_forms([
+		{"op": "add", "kind": "box", "position": Vector3(0, 0.25, 0), "rotation": Vector3.ZERO, "size": Vector3(1, 0.5, 1), "sides": 6},
+		{"op": "add", "kind": "box", "position": Vector3(0, 0.75, 0), "rotation": Vector3.ZERO, "size": Vector3(1, 0.5, 1), "sides": 6},
+	])
+	var merged_info: Dictionary = merged_part.get_bake_info()
+	var merged_faces: Array = merged_part.get_baked_faces()
+	var all_quads := true
+	for face_variant in merged_faces:
+		if ((face_variant as Dictionary)["positions"] as PackedVector3Array).size() != 4:
+			all_quads = false
+	_check(int(merged_info.get("polygons", 0)) == 6 and all_quads and merged_part.validate().is_empty(), "part baking merges coplanar CSG fragments into simple maximal faces")
 	var part_mesh: ArrayMesh = part.build_mesh()
 	_check(part_mesh.get_surface_count() == 1, "part builds mesh surface")
 	var tex_a: Image = part.generate_texture(128)

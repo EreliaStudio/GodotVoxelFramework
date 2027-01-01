@@ -235,7 +235,7 @@ A part (`parts/<id>.json`) is a reusable 3D piece:
   proportional to its physical dimensions, grown above 512 if the requested pixel density
   needs it).
 
-`VoxelModelPart` bakes forms through BSP CSG into a mesh with an auto-generated variable-size UV atlas (face rects sized by physical dimensions × `pixels_per_unit`, shelf-packed with gutters)
+`VoxelModelPart` bakes forms through BSP CSG (followed by a coplanar fragment merge into maximal simple faces so overlapping/stacked forms do not leave sliver fragments) into a mesh with an auto-generated variable-size UV atlas (face rects sized by physical dimensions × `pixels_per_unit`, shelf-packed with gutters)
 (concave profiles are ear-clipped into triangle prisms and unioned). Studio **Partie** uses a
 SketchUp-style workflow: a floating **Sélection / Crayon / Rectangle / Cercle / Pousser/Tirer**
 tool palette, a **Réglages** page settings panel (circle point count 3–64 for future circles,

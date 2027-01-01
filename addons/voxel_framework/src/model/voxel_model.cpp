@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -378,6 +379,405 @@ namespace vx
 			return {px * inv, py * inv};
 		}
 
+		bool part_plane_basis(const Vector3 &normal, Vector3 &u, Vector3 &v)
+		{
+			if (normal.length_squared() < 1.0e-12f)
+			{
+				return false;
+			}
+			const Vector3 n = normal.normalized();
+			const Vector3 helper = std::abs(n.y) < 0.9f ? Vector3(0, 1, 0) : Vector3(1, 0, 0);
+			u = helper.cross(n).normalized();
+			v = n.cross(u);
+			return true;
+		}
+
+		double part_loop_signed_area2(const std::vector<Vector2> &poly)
+		{
+			double area = 0.0;
+			for (std::size_t i = 0; i < poly.size(); ++i)
+			{
+				const Vector2 &a = poly[i];
+				const Vector2 &b = poly[(i + 1) % poly.size()];
+				area += static_cast<double>(a.x) * static_cast<double>(b.y) - static_cast<double>(b.x) * static_cast<double>(a.y);
+			}
+			return area * 0.5;
+		}
+
+		// Merge coplanar connected CSG fragments of a baked part into maximal simple planar
+		// faces (rectangles/L-shapes) before packing the texture atlas, instead of keeping
+		// every BSP-split sliver as its own face. Groups with holes or ambiguous boundaries
+		// safely fall back to their original fragments.
+		std::vector<CsgPolygon> merge_coplanar_part_faces(const std::vector<CsgPolygon> &polygons)
+		{
+			struct Group
+			{
+				Vector3 normal{0, 1, 0};
+				float w = 0.0f;
+				std::string slot;
+				std::vector<const CsgPolygon *> polygons;
+			};
+			std::vector<Group> groups;
+			for (const CsgPolygon &polygon : polygons)
+			{
+				if (polygon.vertices.size() < 3)
+				{
+					continue;
+				}
+				const Vector3 n = polygon.plane.normal;
+				if (n.length_squared() < 1.0e-12f)
+				{
+					continue;
+				}
+				bool placed = false;
+				for (Group &group : groups)
+				{
+					if (group.slot == polygon.slot && group.normal.dot(n) > 1.0f - 1.0e-4f && std::abs(group.w - polygon.plane.w) < 1.0e-3f)
+					{
+						group.polygons.push_back(&polygon);
+						placed = true;
+						break;
+					}
+				}
+				if (!placed)
+				{
+					Group group;
+					group.normal = n;
+					group.w = polygon.plane.w;
+					group.slot = polygon.slot;
+					group.polygons.push_back(&polygon);
+					groups.push_back(std::move(group));
+				}
+			}
+			std::vector<CsgPolygon> result;
+			for (const Group &group : groups)
+			{
+				const auto append_original = [&]() {
+					for (const CsgPolygon *polygon : group.polygons)
+					{
+						result.push_back(*polygon);
+					}
+				};
+				if (group.polygons.size() == 1)
+				{
+					append_original();
+					continue;
+				}
+				Vector3 u;
+				Vector3 v;
+				if (!part_plane_basis(group.normal, u, v))
+				{
+					append_original();
+					continue;
+				}
+				const Vector3 origin = group.polygons[0]->vertices[0].position;
+				struct UniqueVertex
+				{
+					Vector3 p3;
+					Vector2 p2;
+				};
+				std::vector<UniqueVertex> vertices;
+				const auto add_vertex = [&](const Vector3 &position) -> int {
+					for (int i = 0; i < static_cast<int>(vertices.size()); ++i)
+					{
+						if ((vertices[static_cast<std::size_t>(i)].p3 - position).length_squared() < 2.0e-7f)
+						{
+							return i;
+						}
+					}
+					const Vector3 delta = position - origin;
+					vertices.push_back({position, Vector2(delta.dot(u), delta.dot(v))});
+					return static_cast<int>(vertices.size()) - 1;
+				};
+				std::vector<std::vector<int>> polygon_ids;
+				bool group_ok = true;
+				for (const CsgPolygon *polygon : group.polygons)
+				{
+					std::vector<int> ids;
+					ids.reserve(polygon->vertices.size());
+					for (const CsgVertex &vertex : polygon->vertices)
+					{
+						ids.push_back(add_vertex(vertex.position));
+					}
+					std::vector<Vector2> pts;
+					pts.reserve(ids.size());
+					for (int id : ids)
+					{
+						pts.push_back(vertices[static_cast<std::size_t>(id)].p2);
+					}
+					const double area = part_loop_signed_area2(pts);
+					if (std::abs(area) < 1.0e-8)
+					{
+						group_ok = false;
+						break;
+					}
+					if (area < 0.0)
+					{
+						std::reverse(ids.begin(), ids.end());
+					}
+					polygon_ids.push_back(std::move(ids));
+				}
+				if (!group_ok)
+				{
+					append_original();
+					continue;
+				}
+				std::map<std::pair<int, int>, int> directed;
+				for (const std::vector<int> &ids : polygon_ids)
+				{
+					const int count = static_cast<int>(ids.size());
+					for (int k = 0; k < count && group_ok; ++k)
+					{
+						const int a = ids[static_cast<std::size_t>(k)];
+						const int b = ids[static_cast<std::size_t>((k + 1) % count)];
+						if (a == b)
+						{
+							continue;
+						}
+						const Vector2 pa = vertices[static_cast<std::size_t>(a)].p2;
+						const Vector2 pb = vertices[static_cast<std::size_t>(b)].p2;
+						const Vector2 ab = pb - pa;
+						const float len2 = ab.dot(ab);
+						if (len2 < 1.0e-12f)
+						{
+							group_ok = false;
+							break;
+						}
+						std::vector<std::pair<float, int>> on_edge;
+						on_edge.emplace_back(0.0f, a);
+						on_edge.emplace_back(1.0f, b);
+						for (int c = 0; c < static_cast<int>(vertices.size()); ++c)
+						{
+							if (c == a || c == b)
+							{
+								continue;
+							}
+							const Vector2 pc = vertices[static_cast<std::size_t>(c)].p2;
+							const float t = (pc - pa).dot(ab) / len2;
+							if (t <= 1.0e-5f || t >= 1.0f - 1.0e-5f)
+							{
+								continue;
+							}
+							const Vector2 on = pa + ab * t;
+							if (on.distance_squared_to(pc) < 1.0e-8f)
+							{
+								on_edge.emplace_back(t, c);
+							}
+						}
+						std::sort(on_edge.begin(), on_edge.end(), [](const auto &lhs, const auto &rhs) { return lhs.first < rhs.first; });
+						for (std::size_t e = 0; e + 1 < on_edge.size(); ++e)
+						{
+							const int ca = on_edge[e].second;
+							const int cb = on_edge[e + 1].second;
+							if (ca != cb)
+							{
+								directed[{ca, cb}] += 1;
+							}
+						}
+					}
+				}
+				if (!group_ok)
+				{
+					append_original();
+					continue;
+				}
+				std::map<std::pair<int, int>, int> net;
+				for (const auto &entry : directed)
+				{
+					if (entry.second == 0)
+					{
+						continue;
+					}
+					const int a = entry.first.first;
+					const int b = entry.first.second;
+					if (a < b)
+					{
+						net[{a, b}] += entry.second;
+					}
+					else
+					{
+						net[{b, a}] -= entry.second;
+					}
+				}
+				struct BoundaryEdge
+				{
+					int from = 0;
+					int to = 0;
+					bool used = false;
+				};
+				std::vector<BoundaryEdge> edges;
+				std::map<int, std::vector<int>> outgoing;
+				for (const auto &entry : net)
+				{
+					const int value = entry.second;
+					if (value == 0)
+					{
+						continue;
+					}
+					if (std::abs(value) != 1)
+					{
+						group_ok = false;
+						break;
+					}
+					const int from = value > 0 ? entry.first.first : entry.first.second;
+					const int to = value > 0 ? entry.first.second : entry.first.first;
+					edges.push_back({from, to, false});
+					outgoing[from].push_back(static_cast<int>(edges.size()) - 1);
+				}
+				if (!group_ok || edges.size() < 3)
+				{
+					append_original();
+					continue;
+				}
+				const float two_pi = 6.28318530717958647692f;
+				std::vector<std::vector<int>> raw_loops;
+				for (std::size_t start = 0; start < edges.size() && group_ok; ++start)
+				{
+					if (edges[start].used)
+					{
+						continue;
+					}
+					std::vector<int> loop;
+					const int start_from = edges[start].from;
+					int prev = edges[start].from;
+					int cur = edges[start].to;
+					edges[start].used = true;
+					loop.push_back(start_from);
+					int guard = 0;
+					while (cur != start_from)
+					{
+						loop.push_back(cur);
+						int chosen = -1;
+						float best_delta = -1.0f;
+						const Vector2 incoming = vertices[static_cast<std::size_t>(prev)].p2 - vertices[static_cast<std::size_t>(cur)].p2;
+						for (int edge_index : outgoing[cur])
+						{
+							if (edges[static_cast<std::size_t>(edge_index)].used)
+							{
+								continue;
+							}
+							const int next_v = edges[static_cast<std::size_t>(edge_index)].to;
+							const Vector2 dir = vertices[static_cast<std::size_t>(next_v)].p2 - vertices[static_cast<std::size_t>(cur)].p2;
+							float delta = std::atan2(incoming.x * dir.y - incoming.y * dir.x, incoming.x * dir.x + incoming.y * dir.y);
+							if (delta < 0.0f)
+							{
+								delta += two_pi;
+							}
+							if (delta > best_delta)
+							{
+								best_delta = delta;
+								chosen = edge_index;
+							}
+						}
+						if (chosen < 0)
+						{
+							group_ok = false;
+							break;
+						}
+						edges[static_cast<std::size_t>(chosen)].used = true;
+						prev = cur;
+						cur = edges[static_cast<std::size_t>(chosen)].to;
+						if (++guard > static_cast<int>(edges.size()) + 4)
+						{
+							group_ok = false;
+							break;
+						}
+					}
+					if (!group_ok)
+					{
+						break;
+					}
+					raw_loops.push_back(std::move(loop));
+				}
+				if (!group_ok || raw_loops.empty())
+				{
+					append_original();
+					continue;
+				}
+				std::vector<CsgPolygon> merged;
+				bool merged_ok = true;
+				for (std::vector<int> &loop : raw_loops)
+				{
+					// Simplify collinear boundary vertices.
+					bool removed = true;
+					while (removed && loop.size() > 3)
+					{
+						removed = false;
+						for (std::size_t i = 0; i < loop.size(); ++i)
+						{
+							const int ip = loop[(i + loop.size() - 1) % loop.size()];
+							const int ic = loop[i];
+							const int inx = loop[(i + 1) % loop.size()];
+							const Vector2 p = vertices[static_cast<std::size_t>(ic)].p2 - vertices[static_cast<std::size_t>(ip)].p2;
+							const Vector2 q = vertices[static_cast<std::size_t>(inx)].p2 - vertices[static_cast<std::size_t>(ic)].p2;
+							const float cross = p.x * q.y - p.y * q.x;
+							const float lp = p.length();
+							const float lq = q.length();
+							if (lp < 1.0e-7f || lq < 1.0e-7f)
+							{
+								loop.erase(loop.begin() + static_cast<std::ptrdiff_t>(i));
+								removed = true;
+								break;
+							}
+							const float scale = std::max(1.0f, lp * lq);
+							if (std::abs(cross) > 1.0e-6f * scale || p.dot(q) <= 0.0f)
+							{
+								continue;
+							}
+							loop.erase(loop.begin() + static_cast<std::ptrdiff_t>(i));
+							removed = true;
+							break;
+						}
+					}
+					if (loop.size() < 3)
+					{
+						merged_ok = false;
+						break;
+					}
+					std::vector<Vector2> pts;
+					pts.reserve(loop.size());
+					for (int id : loop)
+					{
+						pts.push_back(vertices[static_cast<std::size_t>(id)].p2);
+					}
+					if (part_loop_signed_area2(pts) <= 1.0e-6)
+					{
+						// Hole loop (clockwise): fall back to original fragments for safety.
+						merged_ok = false;
+						break;
+					}
+					CsgPolygon face;
+					face.slot = group.slot;
+					face.plane.normal = group.normal;
+					face.plane.w = group.w;
+					face.vertices.reserve(loop.size());
+					for (int id : loop)
+					{
+						face.vertices.push_back({vertices[static_cast<std::size_t>(id)].p3, Vector2(0, 0)});
+					}
+					std::vector<std::array<int32_t, 3>> tris;
+					if (!csg_polygon_triangulate_indices(face.vertices, face.plane.normal, tris))
+					{
+						merged_ok = false;
+						break;
+					}
+					merged.push_back(std::move(face));
+				}
+				if (!merged_ok || merged.empty())
+				{
+					append_original();
+				}
+				else
+				{
+					for (CsgPolygon &face : merged)
+					{
+						result.push_back(std::move(face));
+					}
+				}
+			}
+			return result;
+		}
+
 		float face_shade(const Vector3 &normal)
 		{
 			const float top = std::clamp(normal.y, -1.0f, 1.0f) * 0.5f + 0.5f;
@@ -480,7 +880,7 @@ namespace vx
 			}
 			current = csg_cleanup(current);
 		}
-		return current;
+		return merge_coplanar_part_faces(current);
 	}
 
 	godot::Array VoxelModelPart::validate() const
@@ -639,11 +1039,20 @@ namespace vx
 				normals.push_back(polygon.plane.normal);
 				uvs.push_back(packed_face_uv(frame, rect, vertex.position, layout.texture_size));
 			}
-			for (std::size_t i = 1; i + 1 < polygon.vertices.size(); ++i)
+			std::vector<std::array<int32_t, 3>> triangles;
+			if (!csg_polygon_triangulate_indices(polygon.vertices, polygon.plane.normal, triangles))
 			{
-				indices.push_back(base);
-				indices.push_back(base + static_cast<int32_t>(i + 1));
-				indices.push_back(base + static_cast<int32_t>(i));
+				for (std::size_t i = 1; i + 1 < polygon.vertices.size(); ++i)
+				{
+					triangles.push_back({0, static_cast<int32_t>(i), static_cast<int32_t>(i + 1)});
+				}
+			}
+			for (const std::array<int32_t, 3> &tri : triangles)
+			{
+				// Godot front faces use clockwise winding: reverse the CCW triangle.
+				indices.push_back(base + tri[0]);
+				indices.push_back(base + tri[2]);
+				indices.push_back(base + tri[1]);
 			}
 		}
 		if (vertices.empty())

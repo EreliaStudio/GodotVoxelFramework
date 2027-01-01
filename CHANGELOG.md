@@ -2,6 +2,26 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.43.0] — 2027-01-01
+
+Merge coplanar CSG fragments into clean part faces.
+
+### Fixed
+
+- **Part baking face cleanup**: `VoxelModelPart::_bake_polygons()` now merges coplanar connected
+  CSG fragments (same plane/slot) back into maximal simple planar faces using a 2D boundary
+  graph with T-junction splitting, opposite-edge cancellation, collinear vertex simplification
+  and ear-clipping validation; groups with holes or ambiguous boundaries safely fall back to
+  their original fragments. Two stacked 1×0.5×1 boxes now bake as one clean 6-quad cube
+  instead of split fragments; the starter **anvil** drops from 73 to 38 polygons, **arm** from
+  24 to 12, **head/leg** from 22 to 14 — the remaining non-square faces are real rectangular
+  faces (sized proportionally in the new texture atlas), not deformation.
+- **Mesh triangulation** for part faces now uses `csg_polygon_triangulate_indices` (ear
+  clipping for merged concave L-shapes) instead of a convex fan.
+- Starter part PNG textures regenerated for the merged faces; contract test added for
+  coplanar face merging (352 contract assertions, full suite **1056 assertions** green);
+  docs/version 0.43.0.
+
 ## [0.42.0] — 2027-01-01
 
 Variable-size part texture rects driven by pixels per unit.
