@@ -1,6 +1,6 @@
 # Godot Voxel Framework
 
-**v0.43.0 — generic voxel framework (addon) + separate example game layer: voxel vertical slice (per-voxel material atlases + fixed base voxel shader, slot flipbook tiles, one chunk mesh with one surface per material render group, render/collision shape split with geometry-only collision shapes + greedy collision cache, free voxel tags + callable raycast filter, pooled realistic lights), generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, alpha_blend materials), pure streaming/meshing `VoxelWorld` with an external chunk source (no built-in terrain generator), example biomes driving generated terrain surfaces and tree density, generic pass/column-pass interfaces + pipeline engine (column cache, prefab buffer/markers, threaded execution) with **no built-in generation algorithm** (Perlin, data profiles, terrain rules, caves/ores/scatter live in the example/game layer) + native C++ pass interface header, server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet transport (`VoxelServer`/`VoxelClient`, multi-world hosting/switching, per-player streaming, optional server-authoritative player states; solo/host/dedicated/menu orchestration stays in the example game layer), server-simulated FPS/TPS movement with client prediction/reconciliation in the example, generic data-only server script/timeline runner (`VoxelScriptRunner`, replicated to all clients; concrete actions like forced movement/cutscene camera live in the example), multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
+**v0.44.0 — generic voxel framework (addon) + separate example game layer: voxel vertical slice (per-voxel material atlases + fixed base voxel shader, slot flipbook tiles, one chunk mesh with one surface per material render group, render/collision shape split with geometry-only collision shapes + greedy collision cache, free voxel tags + callable raycast filter, pooled realistic lights), generic visual catalogue (shapes, voxels, parts/models/animations, pure visual entities with a 3D Studio page, alpha_blend materials), pure streaming/meshing `VoxelWorld` with an external chunk source (no built-in terrain generator), example biomes driving generated terrain surfaces and tree density, generic pass/column-pass interfaces + pipeline engine (column cache, prefab buffer/markers, threaded execution) with **no built-in generation algorithm** (Perlin, data profiles, terrain rules, caves/ores/scatter live in the example/game layer) + native C++ pass interface header, server-only `mods/` data (prefabs/generation) vs distributed player pack, authoritative ENet transport (`VoxelServer`/`VoxelClient`, multi-world hosting/switching, per-player streaming, optional server-authoritative player states; solo/host/dedicated/menu orchestration stays in the example game layer), server-simulated FPS/TPS movement with client prediction/reconciliation in the example, generic data-only server script/timeline runner (`VoxelScriptRunner`, replicated to all clients; concrete actions like forced movement/cutscene camera live in the example), multi-world data-only saves + world selection, shared prefab runtime, occlusion mesher and in-game Voxel Studio. Visual effects were removed pending a dedicated redesign (see docs/VISUAL_CONTENT.md).**
 This repository separates **the framework from the game**:
 
 - **`addons/voxel_framework/`** — the reusable framework: data-only content packs, visual
@@ -162,6 +162,7 @@ copy, it replaces `user://pack` so new default shapes reach existing players. De
 addons/voxel_framework/        THE FRAMEWORK (library, zero game rules, no imports from examples/)
   src/                         C++ GDExtension: CSG render/collision shapes, materials, occlusion mesher, greedy collision, volumes, models, animations, streaming world
   shaders/voxel_base.gdshader  fixed addon base voxel shader (atlas, flipbook UV substitution, alpha, emission)
+  shaders/grid_overlay.gdshader depth-masked editor ground-grid overlay (never draws across opaque model geometry)
   runtime/content_pack.gd      data-only pack (JSON + PNG), deterministic SHA-256, zip, custom content types
   runtime/creator/             VoxelCreator (seven built-in pages: Matériaux, Forme, Collision, Voxel, Partie, Modèle, Animation) + open VoxelCreatorPage / VoxelCreatorSchemaPage API
   runtime/lights/              VoxelLightManager: pooled OmniLight3D/SpotLight3D from voxel light profiles
@@ -509,7 +510,7 @@ scripts/build.sh
 GODOT=/path/to/godot scripts/test.sh
 ```
 
-The full suite currently runs **1056 headless assertions** (352 contract + 85 voxel slice +
+The full suite currently runs **1059 headless assertions** (355 contract + 85 voxel slice +
 34 occlusion + 58 streaming + 117 extensibility + 41 shared foundation + 44 visual entities +
 101 generator + 18 script runtime + 61 real ENet multiplayer + 60 save/load + 23 walkability +
 62 studio integration).
@@ -522,6 +523,7 @@ addons/voxel_framework/
   src/content/voxel_content.*     VoxelShape, VoxelMaterial, VoxelDefinition, VoxelRegistry, orientation meshes
   src/content/voxel_collision.*   VoxelCollisionShape + greedy chunk collision builder/cache
   shaders/voxel_base.gdshader     fixed addon base voxel shader (atlas/flipbook/alpha/emission)
+  shaders/grid_overlay.gdshader   depth-masked editor ground-grid overlay shader
   src/content/voxel_mesh.*        Volume (ids + orientations), baked MeshSpec shapes, buffers, hashes
   src/content/voxel_occlusion.*   exact 2D clipping, full-face test, thread-safe occlusion cache
   src/content/voxel_mesher.*      occlusion templates, neighbour-aware mesher, isolated fast path

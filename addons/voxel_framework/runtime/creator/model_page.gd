@@ -3,12 +3,17 @@ extends Control
 ## and preview animations.
 
 const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
+const Icons = preload("res://addons/voxel_framework/runtime/creator/icons.gd")
 
 var pack: VoxelContentPack
 var creator = null
 
 var _built := false
-var _list_box: VBoxContainer
+var _header_bar: PanelContainer
+var _header_row: HBoxContainer
+var _open_menu_button: MenuButton
+var _new_button: Button
+var _duplicate_button: Button
 var _preview: VoxelPreviewStage
 var _instance: VoxelModelInstance
 var _name_edit: LineEdit
@@ -79,50 +84,14 @@ func _build() -> void:
 	var root := Ui.hbox(12)
 	margin.add_child(root)
 
-	# ---- Left ----
-	var left := Ui.panel()
-	left.custom_minimum_size.x = 236
-	root.add_child(left)
-	var left_box := Ui.vbox(8)
-	left.add_child(left_box)
-	left_box.add_child(Ui.section("MODÈLES 3D"))
-	left_box.add_child(Ui.muted("Assemblage hiérarchique de parties via leurs slots d'articulation."))
-	var list_scroll := Ui.scroll()
-	list_scroll.custom_minimum_size.y = 330
-	left_box.add_child(list_scroll)
-	_list_box = Ui.vbox(4)
-	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list_scroll.add_child(_list_box)
-	var actions := Ui.hbox(6)
-	left_box.add_child(actions)
-	var new_btn := Ui.button("Nouveau", true)
-	new_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	new_btn.pressed.connect(_on_new)
-	actions.add_child(new_btn)
-	var dup_btn := Ui.button("Dupliquer")
-	dup_btn.pressed.connect(_on_duplicate)
-	actions.add_child(dup_btn)
-	_delete_button = Ui.button("Suppr.", false, true)
-	_delete_button.pressed.connect(_on_delete)
-	actions.add_child(_delete_button)
-	left_box.add_child(Ui.divider())
-	_open_part_button = Ui.button("Ouvrir l'éditeur Partie")
-	_open_part_button.pressed.connect(func():
-		if creator != null and creator.has_method("open_page"):
-			creator.open_page("part")
-	)
-	left_box.add_child(_open_part_button)
-	var tip := Ui.muted("Chaque nœud référence une partie. Un nœud enfant est attaché à un slot de son parent ; c'est ce joint qui tourne pendant les animations.")
-	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left_box.add_child(tip)
-
-	# ---- Center ----
+	# ---- Center: viewport-first workspace with document bar ----
 	var center_panel := Ui.panel("InspectorPanel")
 	center_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_child(center_panel)
-	var center_box := Ui.vbox(8)
+	var center_box := Ui.vbox(0)
 	center_panel.add_child(center_box)
+	_build_document_bar(center_box)
 	var preview_wrap := Control.new()
 	preview_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	preview_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -208,6 +177,75 @@ func _build() -> void:
 	_message_label = Ui.muted("")
 	_message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	props.add_child(_message_label)
+	props.add_child(Ui.divider())
+	var tip := Ui.muted("Chaque nœud référence une partie. Un nœud enfant est attaché à un slot de son parent ; c'est ce joint qui tourne pendant les animations.")
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	props.add_child(tip)
+
+
+func _build_document_bar(parent: Control) -> void:
+	_header_bar = PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#0A1424")
+	style.border_color = Color("#223652")
+	style.border_width_bottom = 1
+	style.content_margin_left = 10.0
+	style.content_margin_right = 10.0
+	style.content_margin_top = 5.0
+	style.content_margin_bottom = 5.0
+	_header_bar.add_theme_stylebox_override("panel", style)
+	parent.add_child(_header_bar)
+	_header_row = Ui.hbox(6)
+	_header_bar.add_child(_header_row)
+	_open_menu_button = MenuButton.new()
+	_open_menu_button.custom_minimum_size = Vector2(36, 30)
+	Icons.apply_menu_icon(_open_menu_button, "open", "Ouvrir un modèle", 20)
+	var popup := _open_menu_button.get_popup()
+	popup.about_to_popup.connect(func(): _populate_open_menu(popup))
+	popup.index_pressed.connect(func(index):
+		var model_id := str(popup.get_item_metadata(index))
+		if pack.model_defs.has(model_id):
+			_select(model_id, true)
+	)
+	_header_row.add_child(_open_menu_button)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_header_row.add_child(spacer)
+	_new_button = _header_action_button("new", "Nouveau modèle", false, _on_new)
+	_duplicate_button = _header_action_button("duplicate", "Dupliquer le modèle", false, _on_duplicate)
+	_delete_button = _header_action_button("delete", "Supprimer le modèle", true, _on_delete)
+	_open_part_button = _header_action_button("voxel", "Ouvrir l'éditeur Partie", false, _open_part_editor)
+
+
+func _header_action_button(icon_name: String, tooltip: String, danger: bool, callback: Callable) -> Button:
+	var btn := Ui.button("", false, danger)
+	btn.custom_minimum_size = Vector2(36, 30)
+	Icons.apply_icon(btn, icon_name, tooltip, 20)
+	btn.pressed.connect(callback)
+	_header_row.add_child(btn)
+	return btn
+
+
+func _populate_open_menu(popup: PopupMenu) -> void:
+	popup.clear()
+	var ids := _sorted_ids()
+	if ids.is_empty():
+		popup.add_item("Aucun modèle", 0)
+		popup.set_item_disabled(0, true)
+		return
+	for id_variant in ids:
+		var id := str(id_variant)
+		var def: Dictionary = pack.model_defs[id]
+		var idx := popup.item_count
+		popup.add_radio_check_item(str(def.get("name", id)), idx)
+		popup.set_item_metadata(idx, id)
+		if id == _selected_id:
+			popup.set_item_checked(idx, true)
+
+
+func _open_part_editor() -> void:
+	if creator != null and creator.has_method("open_page"):
+		creator.open_page("part")
 
 
 func _labeled(text: String, control: Control) -> HBoxContainer:
@@ -294,14 +332,15 @@ func _descendants(index: int) -> Array:
 # ---------------------------------------------------------------------------
 
 func _refresh_list() -> void:
-	if _list_box == null:
-		return
-	Ui.clear(_list_box)
-	for id in _sorted_ids():
-		var def: Dictionary = pack.model_defs[id]
-		var btn := Ui.list_button(str(def.get("name", id)), str(id) == _selected_id, func(): _select(str(id), true))
-		btn.tooltip_text = "id: %s · %d nœud(s)" % [id, (def.get("nodes", []) as Array).size()]
-		_list_box.add_child(btn)
+	var has_model := _selected_id != "" and pack.model_defs.has(_selected_id)
+	if _open_menu_button != null:
+		_open_menu_button.disabled = pack.model_defs.is_empty()
+	if _duplicate_button != null:
+		_duplicate_button.disabled = not has_model
+	if _delete_button != null:
+		_delete_button.disabled = not has_model
+	if _open_part_button != null:
+		_open_part_button.disabled = not has_model
 
 
 func _select(id: String, reset_camera: bool) -> void:
@@ -335,7 +374,9 @@ func _refresh_all() -> void:
 	var def: Dictionary = pack.model_defs.get(_selected_id, {}) if has_model else {}
 	_name_edit.editable = has_model
 	_delete_button.disabled = not has_model
+	_duplicate_button.disabled = not has_model
 	_open_part_button.disabled = not has_model
+	_open_menu_button.disabled = pack.model_defs.is_empty()
 	_name_edit.text = str(def.get("name", _selected_id)) if has_model else ""
 	_updating = false
 	_rebuild_nodes_list()

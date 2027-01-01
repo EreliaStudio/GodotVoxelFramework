@@ -235,14 +235,16 @@ A part (`parts/<id>.json`) is a reusable 3D piece:
   proportional to its physical dimensions, grown above 512 if the requested pixel density
   needs it).
 
-`VoxelModelPart` bakes forms through BSP CSG (followed by a coplanar fragment merge into maximal simple faces so overlapping/stacked forms do not leave sliver fragments) into a mesh with an auto-generated variable-size UV atlas (face rects sized by physical dimensions × `pixels_per_unit`, shelf-packed with gutters)
+`VoxelModelPart` bakes forms through BSP CSG (followed by a coplanar fragment merge into maximal simple faces so overlapping/stacked forms do not leave sliver fragments; touching coplanar fragments that cannot be merged into one simple face — such as the head front frame around its visor opening — are packed together as one logical atlas group preserving their relative 2D layout) into a mesh with an auto-generated variable-size UV atlas (face rects sized by physical dimensions × `pixels_per_unit`, shelf-packed with gutters)
 (concave profiles are ear-clipped into triangle prisms and unioned). Studio **Partie** uses a
 SketchUp-style workflow: a floating **Sélection / Crayon / Rectangle / Cercle / Pousser/Tirer**
 tool palette, a **Réglages** page settings panel (circle point count 3–64 for future circles,
 default 32; ground grid step/overflow/visibility with 2D preview) and a bottom
-status/measurement bar. The ground grid is always visible: thin lines at the grid step
-(default 0.05), medium lines every 0.1, bold lines at multiples of 0.5 (0/0.5/1 on the unit
-cube), overflowing 0.2 outside the modeled space with open ends (no outer boundary square).
+status/measurement bar. The ground grid is always visible around the model (depth-masked by
+opaque preview geometry so it never draws lines across the edited shape/part): thin lines at
+the grid step (default 0.05), medium lines every 0.1, bold lines at multiples of 0.5
+(0/0.5/1 on the unit cube), overflowing 0.2 outside the modeled space with open ends (no
+outer boundary square).
 **Crayon** places edge strokes directly on a visible face or on the ground plane y=0 (click
 adds a segment from the previous point, vertices/edges snap with priority over the grid —
 a point landing on an existing segment splits it in two — and double-click/Enter ends the
@@ -289,9 +291,11 @@ to the root:
 - `parent` is an index in the same node list (`-1` = root child).
 - `slot` names a slot on the **parent node's part**; its position/rotation is the joint pivot.
   The node's own `position`/`rotation`/`scale` are local offsets added on top.
-- Studio **Modèle** creates nodes from available parts, picks parent/slot, edits local
-  transforms, previews and plays linked animations. Validation reports missing parts, slots or
-  invalid hierarchy.
+- Studio **Modèle** is viewport-first: an **Ouvrir un modèle** document-bar menu plus
+  icon-only Nouveau/Dupliquer/Suppr./Ouvrir l'éditeur Partie actions (no left model list), a
+  full-width 3D preview with the animation bar underneath and a minimal right inspector that
+  creates nodes from available parts, picks parent/slot, edits local transforms, previews and
+  plays linked animations. Validation reports missing parts, slots or invalid hierarchy.
 
 ## 5. Animations — rigid transforms, no skinning
 

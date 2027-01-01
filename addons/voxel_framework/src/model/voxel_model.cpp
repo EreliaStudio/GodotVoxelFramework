@@ -270,26 +270,166 @@ namespace vx
 				packing.pixels_per_unit = base_scale;
 				return packing;
 			}
+
+			// Coplanar touching fragments (for example the four rectangles surrounding a
+			// recessed visor opening) are packed as one logical group block while keeping
+			// their relative 2D placement, so repainting a face region in the generated
+			// atlas stays intuitive instead of scattering its pieces across the sheet.
+			struct Group
+			{
+				std::vector<int> faces;
+				float min_u = 0.0f;
+				float min_v = 0.0f;
+				float max_u = 0.0f;
+				float max_v = 0.0f;
+			};
+			std::vector<int> parents(static_cast<std::size_t>(count));
+			for (int i = 0; i < count; ++i)
+			{
+				parents[static_cast<std::size_t>(i)] = i;
+			}
+			const auto find_root = [&](int start) {
+				int root = start;
+				while (parents[static_cast<std::size_t>(root)] != root)
+				{
+					root = parents[static_cast<std::size_t>(root)];
+				}
+				int cursor = start;
+				while (parents[static_cast<std::size_t>(cursor)] != cursor)
+				{
+					const int next = parents[static_cast<std::size_t>(cursor)];
+					parents[static_cast<std::size_t>(cursor)] = root;
+					cursor = next;
+				}
+				return root;
+			};
+			const auto union_faces = [&](int a, int b) {
+				const int ra = find_root(a);
+				const int rb = find_root(b);
+				if (ra != rb)
+				{
+					parents[static_cast<std::size_t>(std::max(ra, rb))] = std::min(ra, rb);
+				}
+			};
+			const auto touching = [](float a_min, float a_max, float b_min, float b_max) {
+				return a_max >= b_min - 1.0e-4f && b_max >= a_min - 1.0e-4f;
+			};
+			for (int i = 0; i < count; ++i)
+			{
+				const CsgPolygon &pi = polygons[static_cast<std::size_t>(i)];
+				const Vector3 ni = pi.plane.normal;
+				const FaceFrame &fi = packing.frames[static_cast<std::size_t>(i)];
+				for (int j = i + 1; j < count; ++j)
+				{
+					const CsgPolygon &pj = polygons[static_cast<std::size_t>(j)];
+					if (pi.slot != pj.slot)
+					{
+						continue;
+					}
+					const Vector3 nj = pj.plane.normal;
+					if (ni.length_squared() < 1.0e-12f || nj.length_squared() < 1.0e-12f || ni.dot(nj) < 1.0f - 1.0e-4f || std::abs(pi.plane.w - pj.plane.w) >= 1.0e-3f)
+					{
+						continue;
+					}
+					const FaceFrame &fj = packing.frames[static_cast<std::size_t>(j)];
+					if (std::abs(fi.u_axis.dot(fj.u_axis)) < 0.9999f || std::abs(fi.v_axis.dot(fj.v_axis)) < 0.9999f)
+					{
+						continue;
+					}
+					const float fi_max_u = fi.min_u + fi.width;
+					const float fi_max_v = fi.min_v + fi.height;
+					const float fj_max_u = fj.min_u + fj.width;
+					const float fj_max_v = fj.min_v + fj.height;
+					const bool overlap_u = touching(fi.min_u, fi_max_u, fj.min_u, fj_max_u);
+					const bool overlap_v = touching(fi.min_v, fi_max_v, fj.min_v, fj_max_v);
+					const float shared_u = std::min(fi_max_u, fj_max_u) - std::max(fi.min_u, fj.min_u);
+					const float shared_v = std::min(fi_max_v, fj_max_v) - std::max(fi.min_v, fj.min_v);
+					// Touching along an edge (or overlapping area), not merely at a corner.
+					if (overlap_u && overlap_v && (shared_u > 1.0e-4f || shared_v > 1.0e-4f))
+					{
+						union_faces(i, j);
+					}
+				}
+			}
+			std::vector<int> root_group(static_cast<std::size_t>(count), -1);
+			std::vector<Group> groups;
+			for (int i = 0; i < count; ++i)
+			{
+				const int root = find_root(i);
+				int group_index = root_group[static_cast<std::size_t>(root)];
+				const FaceFrame &frame = packing.frames[static_cast<std::size_t>(i)];
+				if (group_index < 0)
+				{
+					group_index = static_cast<int>(groups.size());
+					root_group[static_cast<std::size_t>(root)] = group_index;
+					Group group;
+					group.min_u = frame.min_u;
+					group.min_v = frame.min_v;
+					group.max_u = frame.min_u + frame.width;
+					group.max_v = frame.min_v + frame.height;
+					groups.push_back(std::move(group));
+				}
+				Group &group = groups[static_cast<std::size_t>(group_index)];
+				group.faces.push_back(i);
+				group.min_u = std::min(group.min_u, frame.min_u);
+				group.min_v = std::min(group.min_v, frame.min_v);
+				group.max_u = std::max(group.max_u, frame.min_u + frame.width);
+				group.max_v = std::max(group.max_v, frame.min_v + frame.height);
+			}
+
 			const int gutter = packing.gutter;
 			struct Item
 			{
-				int index = 0;
+				int group_index = 0;
+				int order = 0;
 				int w = 1;
 				int h = 1;
 			};
+			const auto group_pixel_size = [&](const Group &group, float scale, int &w, int &h) {
+				if (group.faces.size() == 1)
+				{
+					const FaceFrame &frame = packing.frames[static_cast<std::size_t>(group.faces[0])];
+					w = std::max(2, static_cast<int>(std::ceil(frame.width * scale)));
+					h = std::max(2, static_cast<int>(std::ceil(frame.height * scale)));
+					return;
+				}
+				w = std::max(2, static_cast<int>(std::ceil((group.max_u - group.min_u) * scale)));
+				h = std::max(2, static_cast<int>(std::ceil((group.max_v - group.min_v) * scale)));
+			};
+			const auto write_group_rects = [&](const Group &group, int block_x, int block_y, int block_w, int block_h, float scale, std::vector<FaceRect> &out) {
+				if (group.faces.size() == 1)
+				{
+					out[static_cast<std::size_t>(group.faces[0])] = FaceRect{block_x, block_y, block_w, block_h};
+					return;
+				}
+				for (int face_index : group.faces)
+				{
+					const FaceFrame &frame = packing.frames[static_cast<std::size_t>(face_index)];
+					int x0 = static_cast<int>(std::lround((frame.min_u - group.min_u) * scale));
+					int x1 = static_cast<int>(std::lround((frame.min_u + frame.width - group.min_u) * scale));
+					int y0 = static_cast<int>(std::lround((frame.min_v - group.min_v) * scale));
+					int y1 = static_cast<int>(std::lround((frame.min_v + frame.height - group.min_v) * scale));
+					x0 = std::clamp(x0, 0, block_w - 1);
+					y0 = std::clamp(y0, 0, block_h - 1);
+					x1 = std::clamp(x1, x0 + 1, block_w);
+					y1 = std::clamp(y1, y0 + 1, block_h);
+					out[static_cast<std::size_t>(face_index)] = FaceRect{block_x + x0, block_y + y0, x1 - x0, y1 - y0};
+				}
+			};
 			const auto try_pack = [&](float scale, int canvas, std::vector<FaceRect> &out) -> bool {
 				std::vector<Item> items;
-				items.reserve(static_cast<std::size_t>(count));
-				for (int i = 0; i < count; ++i)
+				items.reserve(groups.size());
+				for (int g = 0; g < static_cast<int>(groups.size()); ++g)
 				{
-					const FaceFrame &frame = packing.frames[static_cast<std::size_t>(i)];
-					const int w = std::max(2, static_cast<int>(std::ceil(frame.width * scale)));
-					const int h = std::max(2, static_cast<int>(std::ceil(frame.height * scale)));
+					const Group &group = groups[static_cast<std::size_t>(g)];
+					int w = 1;
+					int h = 1;
+					group_pixel_size(group, scale, w, h);
 					if (w + 2 * gutter > canvas || h + 2 * gutter > canvas)
 					{
 						return false;
 					}
-					items.push_back({i, w, h});
+					items.push_back({g, group.faces[0], w, h});
 				}
 				std::sort(items.begin(), items.end(), [](const Item &a, const Item &b) {
 					if (a.h != b.h)
@@ -300,7 +440,7 @@ namespace vx
 					{
 						return a.w > b.w;
 					}
-					return a.index < b.index;
+					return a.order < b.order;
 				});
 				out.assign(static_cast<std::size_t>(count), FaceRect{});
 				int x = gutter;
@@ -318,7 +458,7 @@ namespace vx
 					{
 						return false;
 					}
-					out[static_cast<std::size_t>(item.index)] = FaceRect{x, y, item.w, item.h};
+					write_group_rects(groups[static_cast<std::size_t>(item.group_index)], x, y, item.w, item.h, scale, out);
 					x += item.w + gutter;
 					row_height = std::max(row_height, item.h);
 				}
@@ -341,12 +481,12 @@ namespace vx
 					continue;
 				}
 				double needed = 0.0;
-				for (int i = 0; i < count; ++i)
+				for (const Group &group : groups)
 				{
-					const FaceFrame &frame = packing.frames[static_cast<std::size_t>(i)];
-					const double w = std::max(2.0, std::ceil(static_cast<double>(frame.width * scale)));
-					const double h = std::max(2.0, std::ceil(static_cast<double>(frame.height * scale)));
-					needed += (w + gutter) * (h + gutter);
+					int w = 1;
+					int h = 1;
+					group_pixel_size(group, scale, w, h);
+					needed += (static_cast<double>(w) + gutter) * (static_cast<double>(h) + gutter);
 				}
 				const double usable = std::max(1.0, static_cast<double>(max_canvas - 2 * gutter));
 				const double available = usable * usable;

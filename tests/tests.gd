@@ -313,6 +313,50 @@ func _run() -> void:
 		if ((face_variant as Dictionary)["positions"] as PackedVector3Array).size() != 4:
 			all_quads = false
 	_check(int(merged_info.get("polygons", 0)) == 6 and all_quads and merged_part.validate().is_empty(), "part baking merges coplanar CSG fragments into simple maximal faces")
+	var head_part: VoxelModelPart = _pack.build_part("head")
+	var head_info: Dictionary = head_part.get_bake_info()
+	var head_faces: Array = head_part.get_baked_faces()
+	var head_rects: Array = head_info.get("face_rects", [])
+	var head_front: Array = []
+	for i in head_faces.size():
+		var head_face: Dictionary = head_faces[i]
+		var head_normal: Vector3 = head_face.get("normal", Vector3.ZERO)
+		var head_centroid: Vector3 = head_face.get("centroid", Vector3.ZERO)
+		if head_normal.z > 0.99 and head_centroid.z > 0.6:
+			head_front.append(i)
+	var front_min := Vector2i(1000000, 1000000)
+	var front_max := Vector2i(-1000000, -1000000)
+	for idx in head_front:
+		var fr: Rect2i = head_rects[idx]
+		front_min.x = mini(front_min.x, fr.position.x)
+		front_min.y = mini(front_min.y, fr.position.y)
+		front_max.x = maxi(front_max.x, fr.end.x)
+		front_max.y = maxi(front_max.y, fr.end.y)
+	var front_size := front_max - front_min
+	var front_layout_ok := head_front.size() == 4 and front_size == Vector2i(80, 80)
+	var front_left := false
+	var front_right := false
+	var front_top := false
+	var front_bottom := false
+	for idx in head_front:
+		var fr: Rect2i = head_rects[idx]
+		var rel := Rect2i(fr.position - front_min, fr.size)
+		if rel.position == Vector2i(0, 0) and rel.size == Vector2i(8, 80):
+			front_left = true
+		elif rel.position == Vector2i(72, 0) and rel.size == Vector2i(8, 80):
+			front_right = true
+		elif rel.position == Vector2i(8, 0) and rel.size.x == 64 and rel.size.y >= 40 and rel.size.y < 80:
+			front_bottom = true
+		elif rel.position.x == 8 and rel.position.y > 0 and rel.end.y == 80 and rel.size.x == 64 and rel.size.y >= 20:
+			front_top = true
+	front_layout_ok = front_layout_ok and front_left and front_right and front_top and front_bottom
+	var front_group_overlap := false
+	for i in head_rects.size():
+		if head_front.has(i):
+			continue
+		if (head_rects[i] as Rect2i).intersects(Rect2i(front_min, front_size)):
+			front_group_overlap = true
+	_check(front_layout_ok and not front_group_overlap, "head front coplanar fragments are packed together as one logical 80x80 group block preserving their relative layout")
 	var part_mesh: ArrayMesh = part.build_mesh()
 	_check(part_mesh.get_surface_count() == 1, "part builds mesh surface")
 	var tex_a: Image = part.generate_texture(128)
@@ -884,6 +928,8 @@ func _run() -> void:
 	var grid_mesh: ArrayMesh = (grid_node as MeshInstance3D).mesh if grid_node != null else null
 	var grid_aabb := grid_mesh.get_aabb() if grid_mesh != null else AABB()
 	_check(grid_node != null and grid_aabb.position.x <= -0.199 and grid_aabb.end.x >= 1.199 and grid_aabb.position.z <= -0.199 and grid_aabb.end.z >= 1.199, "ground grid stays visible in select mode and overflows 0.2 beyond the unit cube")
+	var grid_material = grid_mesh.surface_get_material(0) if grid_mesh != null and grid_mesh.get_surface_count() > 0 else null
+	_check(grid_material is ShaderMaterial and (grid_material as ShaderMaterial).shader != null and (grid_material as ShaderMaterial).shader.code.contains("hint_depth_texture") and (grid_material as ShaderMaterial).shader.code.contains("discard"), "ground grid uses a depth-masked overlay shader so it never draws in front of opaque part/shape geometry")
 	_check(grid_mesh != null and grid_mesh.get_surface_count() == 3 and shape_ws._grid_line_level(0.0) == 2 and shape_ws._grid_line_level(0.5) == 2 and shape_ws._grid_line_level(1.0) == 2 and shape_ws._grid_line_level(0.1) == 1 and shape_ws._grid_line_level(0.05) == 0, "ground grid separates thin step lines, medium 0.1 lines and bold 0/0.5/1 lines")
 	_check(shape_ws._settings_button != null and shape_ws._settings_panel != null and not shape_ws._settings_panel.visible and shape_ws._tool_buttons.has("rectangle") and shape_ws._tool_buttons.has("circle") and shape_ws._rectangle_tool_button.tooltip_text.contains("Rectangle (R)") and shape_ws._circle_tool_button.tooltip_text.contains("Cercle (C)") and shape_ws._circle_tool_button.tooltip_text.contains("32"), "workspace exposes rectangle/circle buttons with tooltips and a hidden page settings panel")
 	shape_ws.toggle_settings_panel()
@@ -1319,10 +1365,13 @@ func _run() -> void:
 	part_page._on_delete()
 	_check(_pack.part_defs.size() == part_count, "part page deletes part")
 
-	# Model page: create, add child node, preview, delete.
+	# Model page: viewport-first document bar, create, add child node, preview, delete.
 	creator.open_page("model")
 	var model_page = creator.get_page("model")
 	var model_count := _pack.model_defs.size()
+	var model_menu: PopupMenu = model_page._open_menu_button.get_popup()
+	model_page._populate_open_menu(model_menu)
+	_check(not ("_list_box" in model_page) and model_page._header_bar != null and model_page._header_bar.visible and model_page._open_menu_button != null and model_page._open_menu_button.tooltip_text == "Ouvrir un modèle" and model_menu.item_count == model_count and model_page._delete_button.text == "" and model_page._open_part_button.text == "" and model_page._duplicate_button.text == "", "model page has no left model list and exposes icon-only document-bar actions with an Ouvrir un modèle menu")
 	model_page._on_new()
 	_check(_pack.model_defs.size() == model_count + 1, "model page creates a new model")
 	var new_model_id: String = model_page._selected_id

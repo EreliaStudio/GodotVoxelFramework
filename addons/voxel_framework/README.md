@@ -10,7 +10,7 @@ It provides:
   geometry-only collision shapes, voxels (single material, slot tiles/flipbook config, free
   tags, optional light profile), model parts, models, rigid animations, the occlusion mesher
   (one chunk mesh with one surface per material render group, per-vertex flipbook attributes
-  read by the fixed base voxel shader `shaders/voxel_base.gdshader`) and greedy collision
+  read by the fixed base voxel shader `shaders/voxel_base.gdshader`; the shared sketch workspace uses the depth-masked editor grid shader `shaders/grid_overlay.gdshader` so the ground grid never draws across opaque preview geometry) and greedy collision
   (`BoxShape3D` + `ConcavePolygonShape3D`, per-chunk cache) in the C++ GDExtension;
 - `VoxelLightManager` (`runtime/lights/`): pooled `OmniLight3D`/`SpotLight3D` from loaded
   chunk light profiles (defaults 32 lights / 4 shadows / 64 m culling, deterministic flicker);
@@ -67,7 +67,7 @@ overflow, configurable step/overflow/visibility with a visual preview), and 0.38
 Crayon into an edge/stroke tool with automatic planar-face detection/splitting, persistent
 `VoxelSketchLayer` stroke data, a Forme stroke inspector (endpoints, locks, length, angle,
 delete/Suppr), sketch-face extrusion consuming old strokes, and negative collapse restoring
-reversed sketch segments; 0.39.0 made stroke snapping take priority over the grid and splits an existing segment whenever a new point lands on it, and 0.42.0 replaced the uniform square part UV grid with variable-size face rects proportional to physical dimensions via a `pixels_per_unit` setting (see
+reversed sketch segments; 0.39.0 made stroke snapping take priority over the grid and splits an existing segment whenever a new point lands on it, 0.42.0 replaced the uniform square part UV grid with variable-size face rects proportional to physical dimensions via a `pixels_per_unit` setting, 0.43.0 merged coplanar CSG fragments into maximal simple part faces, and 0.44.0 depth-masks the ground grid behind opaque preview geometry, removes the Modèle page left list in favour of an « Ouvrir un modèle » document-bar menu, and packs touching coplanar part face fragments as one logical atlas group preserving their 2D layout (see
 `docs/VOXEL_VERTICAL_SLICE.md` in the repository root); the remaining analyses are proposals,
 not implemented features.
 

@@ -21,6 +21,7 @@ extends Control
 
 const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
 const Icons = preload("res://addons/voxel_framework/runtime/creator/icons.gd")
+const GridOverlayShader = preload("res://addons/voxel_framework/shaders/grid_overlay.gdshader")
 const CIRCLE_SIDES_MIN := 3
 const CIRCLE_SIDES_MAX := 64
 const GRID_STEP_MIN := 0.01
@@ -2452,6 +2453,15 @@ func _append_grid_line_quad(verts: Array, indices: Array, a: Vector3, b: Vector3
 	indices.append(base + 3)
 
 
+func _grid_overlay_material(color: Color) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = GridOverlayShader
+	material.set_shader_parameter("grid_color", color)
+	if preview != null and preview.camera != null:
+		material.set_shader_parameter("occluder_depth_limit", maxf(1.0, preview.camera.far * 0.5))
+	return material
+
+
 func _build_ground_grid_mesh() -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	var step := maxf(0.001, _ground_grid_step)
@@ -2495,7 +2505,7 @@ func _build_ground_grid_mesh() -> ArrayMesh:
 		var surface := mesh.get_surface_count()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		var color: Color = colors[level]
-		mesh.surface_set_material(surface, _overlay_material(color))
+		mesh.surface_set_material(surface, _grid_overlay_material(color))
 	return mesh
 
 

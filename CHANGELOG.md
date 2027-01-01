@@ -2,6 +2,41 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.44.0] — 2027-01-01
+
+Grid occlusion behind edited parts, viewport-first Modèle page, grouped part atlas faces.
+
+### Fixed
+
+- **Ground grid no longer draws across the edited part/shape**: the shared sketch workspace
+  (`VoxelSketchWorkspace`) now renders the ground grid with the new depth-masked overlay shader
+  `shaders/grid_overlay.gdshader` (samples the Forward+ opaque depth texture and discards any
+  grid pixel covered by preview geometry). Grid lines stay visible around the model but never
+  pass in front of parts/shapes/slots, even when the grid plane is geometrically closer to the
+  camera (e.g. the arm in Partie).
+- **Coplanar part fragments grouped in the texture atlas**: touching coplanar faces that remain
+  separate fragments (such as the four rectangles of the head front around the recessed visor
+  opening) are packed together as one logical group block preserving their relative 2D layout,
+  instead of being scattered across the sheet. The head front now occupies one 80×80 block at
+  64 px/u (left/right strips, top/bottom panels and the visor gap in place), making external
+  repainting coherent; shelf packing still packs groups and single faces with gutters and grows
+  the atlas when needed. Starter part textures regenerated (`head`, `anvil`, `leg` changed).
+
+### Changed
+
+- **Modèle page is viewport-first**: removed the left « Modèles 3D » list panel. A compact
+  document bar above the full-width 3D preview exposes an icon-only **Ouvrir un modèle** menu
+  plus icon-only actions (Nouveau, Dupliquer, Suppr., Ouvrir l'éditeur Partie); the minimal
+  right inspector keeps properties, node hierarchy and add-node controls, with the animation
+  preview bar below the viewport.
+
+### Tests
+
+- Contract suite **355 assertions** (+3): grid overlay shader is a depth-masked ShaderMaterial,
+  Modèle page has no left list and exposes the « Ouvrir un modèle » document bar, and the head
+  front four fragments form one 80×80 atlas group preserving their relative layout without
+  overlapping other face rects. Full suite **1059 assertions** green; docs/version 0.44.0.
+
 ## [0.43.0] — 2027-01-01
 
 Merge coplanar CSG fragments into clean part faces.

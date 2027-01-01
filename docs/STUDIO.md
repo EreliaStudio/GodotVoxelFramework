@@ -97,7 +97,7 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   **Réglages** button opening a compact page settings panel, bottom status/measurement bar
   (signed numeric depth + Valider / Annuler), keyboard shortcuts (Espace = Sélection, L =
   Crayon, R = Rectangle, C = Cercle, P = Pousser/Tirer, Échap = annuler, Entrée = valider),
-  ground grid / face / point / outline overlays and live candidate preview. **Crayon** places edge strokes on a visible face or on the y=0 ground plane: click after
+  ground grid / face / point / outline overlays and live candidate preview. The ground grid uses a depth-masked overlay shader: it stays visible around the model but never draws across the part/shape/slots silhouette. **Crayon** places edge strokes on a visible face or on the y=0 ground plane: click after
   click adds segments to the chain, endpoints/edges snap to existing sketch geometry with
   **stroke-first priority over the grid** (a new point dropped on an existing segment splits
   that segment in two at the snapped location; grid snapping is the fallback), and
@@ -185,10 +185,17 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   setting (default 64 px/u): each baked face is packed into a texture rectangle whose pixel
   size is proportional to the face’s real dimensions and scaled by that density, instead of
   uniform square cells (auto-regenerates the PNG; atlas may grow above 512 to preserve the
-  requested density). Undo/Redo works on form snapshots; the inspector
-  keeps only metadata/validation, articulation slots and texture generation/export/reload.
-  (A future part collision mode will reuse the same workspace and document bar.)
-- **Modèle / Animation** retain their articulation-slot assembly and timeline preview pages.
+  requested density). Touching coplanar face fragments (e.g. the head front frame around its
+  visor opening) are packed together as one logical group block preserving their relative 2D
+  layout, so repainting a face region in the atlas stays coherent. Undo/Redo works on form
+  snapshots; the inspector keeps only metadata/validation, articulation slots and texture
+  generation/export/reload. (A future part collision mode will reuse the same workspace and
+  document bar.)
+- **Modèle** is viewport-first too: no left model list; a compact document bar above the 3D
+  preview provides an icon-only **Ouvrir un modèle** menu plus direct icon-only actions
+  (Nouveau, Dupliquer, Suppr., Ouvrir l'éditeur Partie). The minimal right inspector keeps
+  model properties, the node hierarchy and the add-node controls, and the animation preview
+  bar sits under the viewport. **Animation** retains its timeline preview page.
 Each game can add its own content types and pages (declarative `VoxelCreatorSchemaPage` or
 bespoke `VoxelCreatorPage`) without modifying the addon — see
 [EXTENDING_CONTENT.md](EXTENDING_CONTENT.md) and the demo `examples/mini_minecraft/mini_game_content.gd`.
