@@ -380,6 +380,23 @@ func _build() -> void:
 	props.add_child(_message_label)
 
 
+func _open_related_editor(page_id: String, key: String) -> void:
+	if creator == null or not creator.has_method("open_page"):
+		return
+	var selected_id := ""
+	match key:
+		"render":
+			selected_id = Ui.option_value(_shape_select)
+		"collision":
+			selected_id = Ui.option_value(_collision_select)
+		"material":
+			selected_id = Ui.option_value(_material_select)
+	creator.open_page(page_id)
+	var page = creator.get_page(page_id)
+	if page != null and page.has_method("open_entry_or_new"):
+		page.open_entry_or_new(selected_id)
+
+
 func _add_selector(parent: VBoxContainer, label_text: String, key: String, callback: String, open_tooltip: String, open_page_id: String) -> OptionButton:
 	var row := Ui.hbox(6)
 	var lbl := Ui.muted(label_text)
@@ -397,10 +414,7 @@ func _add_selector(parent: VBoxContainer, label_text: String, key: String, callb
 	var open_button := Ui.button("")
 	open_button.custom_minimum_size = Vector2(32, 30)
 	Icons.apply_icon(open_button, "open", open_tooltip, 16)
-	open_button.pressed.connect(func():
-		if creator != null and creator.has_method("open_page"):
-			creator.open_page(open_page_id)
-	)
+	open_button.pressed.connect(func(): _open_related_editor(open_page_id, key))
 	row.add_child(open_button)
 	if key == "render":
 		_open_shape_button = open_button

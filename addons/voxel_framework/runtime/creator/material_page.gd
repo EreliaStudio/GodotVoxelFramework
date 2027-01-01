@@ -327,6 +327,13 @@ func _select(id: String, reset_camera: bool) -> void:
 		_preview_initialized = true
 
 
+func open_entry_or_new(entry_id: String = "") -> void:
+	if entry_id != "" and pack != null and pack.material_defs.has(entry_id):
+		_select(entry_id, true)
+	else:
+		_on_new()
+
+
 func _refresh_all() -> void:
 	_updating = true
 	var has_material := _selected_id != "" and pack.material_defs.has(_selected_id)

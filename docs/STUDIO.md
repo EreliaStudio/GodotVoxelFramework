@@ -189,7 +189,10 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   priority/flicker/spot direction/angle), orientation preview. The render shape, collision
   and material rows each have an icon-only **open editor** button beside their selector
   (tooltips Ouvrir l'éditeur Forme / Collision / Matériaux) instead of separate full-width
-  text buttons underneath.
+  text buttons underneath. Each open button resolves the selector at press time: when the
+  row references an existing pack entry it opens that exact file in the matching editor;
+  when the selector is empty/missing it opens a new blank file (new shape/collision entry
+  or a new material with its placeholder atlas).
 - **Partie** reuses the same **VoxelSketchWorkspace** modeling UI/UX (document bar with
   « Ouvrir une partie », toolbar, shortcuts, status bar, snap, overlays, live preview) with
   open part bounds instead of the unit cube. The inspector exposes a **Pixels / unité**

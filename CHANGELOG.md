@@ -2,6 +2,16 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.46.1] — 2027-01-01
+
+- **Contextual Voxel editor shortcuts**: the icon-only open buttons beside the render shape,
+  collision and material selectors now resolve the current selector value at press time.
+  Existing entries open directly in the corresponding editor (`ShapePage`, 
+  `CollisionShapePage` or `MaterialPage` selected to that exact id); empty or missing
+  entries create and open a new file in that editor instead. Added `open_entry_or_new(id)`
+  helpers on those pages; contract suite **361 assertions** (+1), full suite **1075
+  assertions** green; version 0.46.1.
+
 ## [0.46.0] — 2027-01-01
 
 - **Partie anchor list redesign**: articulation slots/anchors are listed as rows showing the

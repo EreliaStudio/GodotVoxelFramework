@@ -1231,6 +1231,25 @@ func _run() -> void:
 		if open_btn.text != "" or open_btn.icon == null or open_btn.tooltip_text != str(entry[2]) or open_btn.get_parent() != select.get_parent():
 			voxel_editor_buttons_ok = false
 	_check(voxel_editor_buttons_ok, "voxel render/collision/material rows each expose an icon-only open-editor button beside the selector")
+	voxel_page._select("grass", true)
+	voxel_page._open_shape_button.pressed.emit()
+	var opened_shape = creator.get_page("shape")
+	var open_existing_ok: bool = creator.current_page_id == "shape" and opened_shape != null and opened_shape._selected_id == "cube"
+	creator.open_page("voxel")
+	voxel_page._select("grass", true)
+	voxel_page._open_material_button.pressed.emit()
+	var opened_material = creator.get_page("material")
+	open_existing_ok = open_existing_ok and creator.current_page_id == "material" and opened_material != null and opened_material._selected_id == "starter"
+	creator.open_page("voxel")
+	voxel_page._select("grass", true)
+	var collision_count_before := _pack.collision_shape_defs.size()
+	VoxelCreatorUi.option_select(voxel_page._collision_select, "")
+	voxel_page._open_collision_button.pressed.emit()
+	var opened_collision = creator.get_page("collision_shape")
+	var open_new_ok: bool = creator.current_page_id == "collision_shape" and opened_collision != null and _pack.collision_shape_defs.size() == collision_count_before + 1 and opened_collision._selected_id != "" and _pack.collision_shape_defs.has(opened_collision._selected_id)
+	_check(open_existing_ok and open_new_ok, "voxel open buttons open the selected shape/material file directly and create a new blank collision file when the selector is empty")
+	creator.open_page("voxel")
+	voxel_page._select("grass", true)
 	voxel_page._on_new()
 	_check(_pack.voxel_defs.size() == voxel_count + 1, "voxel page creates a new voxel")
 	var new_voxel_id: String = voxel_page._selected_id

@@ -1018,6 +1018,13 @@ func _select(id: String, reset_camera: bool) -> void:
 		_frame_camera()
 
 
+func open_entry_or_new(entry_id: String = "") -> void:
+	if entry_id != "" and pack != null and pack.shape_defs.has(entry_id):
+		_select(entry_id, true)
+	else:
+		_on_new()
+
+
 func _frame_camera() -> void:
 	_preview.target = Vector3(0.5, 0.5, 0.5)
 	_preview.distance = 3.6
