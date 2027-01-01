@@ -220,8 +220,15 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   instant and shows a **3D transform gizmo** on the corresponding articulation/node:
   rotation rings for rotation tracks, axis arrows for translation tracks and scale handles
   for scale tracks (colored X/Y/Z, highlighted on hover/drag). Dragging a handle edits the
-  selected key value live (pose, timeline and inspector fields stay in sync); right
-  inspector edits the clip, model, duration/loop, tracks, keys and easing.
+  selected key value live (pose, timeline and inspector fields stay in sync).
+  **Timing settings** edit the duration of a **frame** (finest grid unit / Shift snap) and
+  a **step** (column grid / default snap); the animation **duration is computed
+  automatically** from the last key and no longer caps the timeline. The lane canvas is an
+  **infinite scrollable timeline** (mouse wheel or the scrollbar below the sheet) where
+  clicking a lane at an instant creates or selects a key at that instant and shows the
+  whole-body pose; key dots can be dragged horizontally to change their time (Shift = frame
+  step) and a **Clé de pose complète** action snapshots every articulation at the current
+  instant. Right inspector edits the clip, model, loop, tracks, keys and easing.
 - **Schema pages (Biomes, Entités, custom types)**: no left list either; the document bar
   opens entries (**Ouvrir un biome / une entité / …**), with icon-only Nouveau/Dupliquer/
   Suppr., the preview below and the inspector form on the right. The generic form field type

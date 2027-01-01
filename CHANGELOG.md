@@ -2,6 +2,23 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.49.0] — 2027-01-01
+
+- **Animation timing settings + infinite scrollable timeline**: each animation now exposes a
+  **Frame** duration (finest grid unit, Shift snap) and a **Step** duration (timeline column
+  and default snap) in its settings; existing clips default to 0.05 s / 0.25 s. The fixed
+  manual duration field is replaced by an **auto-computed duration** derived from the
+  furthest key (runtime `duration` stays in sync), removing the old 20 s cap.
+- **Click and drag directly on articulation lanes**: the dope sheet is now a scrollable
+  timeline (mouse wheel or horizontal scrollbar, auto-extending to the right as far as
+  needed) with major step columns and fine frame grid lines. Clicking a lane at an instant
+  creates or selects a key at that instant (sampling the current pose), shows the whole-body
+  pose and the transform gizmo; dragging a key dot horizontally moves its time with step
+  snapping (Shift = frame snapping); a new **Clé de pose complète** button snapshots every
+  articulation at the current instant.
+- Contract suite **371 assertions** (+4), full suite **1085 assertions** green; version
+  0.49.0.
+
 ## [0.48.0] — 2027-01-01
 
 - **Animation keyframe 3D transform gizmo**: clicking a timeline key dot (or a key row in

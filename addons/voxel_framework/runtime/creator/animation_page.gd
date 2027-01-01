@@ -11,22 +11,31 @@ const DocumentBar = preload("res://addons/voxel_framework/runtime/creator/docume
 ## the matching track/key in the inspector; clicking elsewhere on a lane scrubs time.
 class AnimationDopeSheet extends Control:
 	const ROW_HEIGHT := 21.0
-	const RULER_HEIGHT := 18.0
+	const RULER_HEIGHT := 20.0
 	const LABEL_WIDTH := 148.0
 	const RIGHT_PAD := 10.0
 	const TOP_PAD := 2.0
 	const BOTTOM_PAD := 4.0
 
 	signal key_selected(track_index: int, key_index: int)
+	signal key_time_dragged(track_index: int, key_index: int, time: float)
+	signal lane_clicked(track_index: int, time: float)
+	signal key_time_drag_finished(track_index: int, key_index: int)
 	signal time_scrubbed(time: float)
 
 	var page = null
+	var _drag_track := -1
+	var _drag_key := -1
+	var _drag_offset_x := 0.0
 
 	func _init() -> void:
 		focus_mode = Control.FOCUS_NONE
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		clip_contents = true
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	func is_dragging_key() -> bool:
+		return _drag_track >= 0 and _drag_key >= 0
 
 	func _tracks_list() -> Array:
 		if page == null:
@@ -37,13 +46,18 @@ class AnimationDopeSheet extends Control:
 	func lane_count() -> int:
 		return _tracks_list().size()
 
-	func _duration() -> float:
+	func _px_per_sec() -> float:
 		if page == null:
-			return 1.0
-		return maxf(0.1, float(page._def().get("duration", 1.0)))
+			return 256.0
+		return page._pixels_per_second()
 
-	func _time_span() -> float:
-		return maxf(20.0, size.x - LABEL_WIDTH - RIGHT_PAD)
+	func _view_start() -> float:
+		if page == null:
+			return 0.0
+		return float(page._timeline_view_start)
+
+	func _visible_span() -> float:
+		return maxf(20.0, size.x - LABEL_WIDTH - RIGHT_PAD) / _px_per_sec()
 
 	func required_height() -> float:
 		return TOP_PAD + RULER_HEIGHT + float(maxi(1, lane_count())) * ROW_HEIGHT + BOTTOM_PAD
@@ -55,10 +69,10 @@ class AnimationDopeSheet extends Control:
 		return TOP_PAD + RULER_HEIGHT + (float(index) + 0.5) * ROW_HEIGHT
 
 	func time_to_x(time: float) -> float:
-		return LABEL_WIDTH + clampf(time / _duration(), 0.0, 1.0) * _time_span()
+		return LABEL_WIDTH + (time - _view_start()) * _px_per_sec()
 
 	func x_to_time(x: float) -> float:
-		return clampf((x - LABEL_WIDTH) / _time_span(), 0.0, 1.0) * _duration()
+		return _view_start() + (x - LABEL_WIDTH) / _px_per_sec()
 
 	func key_dot_position(track_index: int, key_index: int) -> Vector2:
 		var tracks := _tracks_list()
@@ -71,6 +85,8 @@ class AnimationDopeSheet extends Control:
 
 	func key_at(pos: Vector2) -> Vector2i:
 		var tracks := _tracks_list()
+		var view_start := _view_start()
+		var view_end := view_start + _visible_span()
 		for track_index in tracks.size():
 			var keys: Array = (tracks[track_index] as Dictionary).get("keys", [])
 			for key_index in keys.size():
@@ -105,59 +121,131 @@ class AnimationDopeSheet extends Control:
 				value.x, value.y, value.z, str(key.get("interpolation", "linear")),
 			]
 		if at_position.x >= LABEL_WIDTH and at_position.y >= TOP_PAD:
-			return "Cliquez une valeur pour sélectionner la clé · cliquez la ligne pour déplacer le temps."
+			return "Cliquez une ligne pour créer/sélectionner une clé à cet instant · glissez un point pour changer son temps (Maj : pas fin) · molette : défiler."
 		return ""
 
 	func _gui_input(event: InputEvent) -> void:
 		if page == null:
 			return
-		var mb := event as InputEventMouseButton
-		if mb == null or mb.button_index != MOUSE_BUTTON_LEFT or not mb.pressed:
+		if event is InputEventMouseButton:
+			var mb := event as InputEventMouseButton
+			if mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_DOWN or mb.button_index == MOUSE_BUTTON_WHEEL_RIGHT):
+				page._pan_timeline(4.0 if mb.shift_pressed else 1.0)
+				accept_event()
+				return
+			if mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_LEFT):
+				page._pan_timeline(-(4.0 if mb.shift_pressed else 1.0))
+				accept_event()
+				return
+			if mb.button_index != MOUSE_BUTTON_LEFT:
+				return
+			if not mb.pressed:
+				if _drag_track >= 0 and _drag_key >= 0:
+					var finished_track := _drag_track
+					var finished_key := _drag_key
+					_drag_track = -1
+					_drag_key = -1
+					key_time_drag_finished.emit(finished_track, finished_key)
+					accept_event()
+				return
+			var hit := key_at(mb.position)
+			if hit.x >= 0:
+				_drag_track = hit.x
+				_drag_key = hit.y
+				var tracks := _tracks_list()
+				var keys: Array = (tracks[hit.x] as Dictionary).get("keys", [])
+				var key_time := float((keys[hit.y] as Dictionary).get("time", 0.0)) if hit.y < keys.size() else 0.0
+				_drag_offset_x = mb.position.x - time_to_x(key_time)
+				key_selected.emit(hit.x, hit.y)
+				accept_event()
+				return
+			if mb.position.x >= LABEL_WIDTH and mb.position.y >= TOP_PAD + RULER_HEIGHT * 0.5:
+				var snapped: float = page._snap_time(maxf(0.0, x_to_time(mb.position.x)), mb.shift_pressed)
+				var lanes_top := TOP_PAD + RULER_HEIGHT
+				var lanes_bottom := lanes_top + float(maxi(1, _tracks_list().size())) * ROW_HEIGHT
+				if mb.position.y >= lanes_top and mb.position.y < lanes_bottom:
+					var lane_index := int((mb.position.y - lanes_top) / ROW_HEIGHT)
+					if lane_index >= 0 and lane_index < _tracks_list().size():
+						lane_clicked.emit(lane_index, snapped)
+						accept_event()
+						return
+				time_scrubbed.emit(snapped)
+				accept_event()
 			return
-		var hit := key_at(mb.position)
-		if hit.x >= 0:
-			key_selected.emit(hit.x, hit.y)
-			accept_event()
-			return
-		if mb.position.x >= LABEL_WIDTH and mb.position.y >= TOP_PAD + RULER_HEIGHT * 0.5:
-			time_scrubbed.emit(x_to_time(mb.position.x))
+		if event is InputEventMouseMotion and _drag_track >= 0 and _drag_key >= 0:
+			var mm := event as InputEventMouseMotion
+			var raw_time := x_to_time(mm.position.x - _drag_offset_x)
+			var snapped_time: float = page._snap_time(maxf(0.0, raw_time), mm.shift_pressed)
+			key_time_dragged.emit(_drag_track, _drag_key, snapped_time)
 			accept_event()
 
 	func _draw() -> void:
 		var font: Font = get_theme_font("font", "Label")
 		var width := size.x
 		var tracks := _tracks_list()
-		var duration := _duration()
+		var view_start := _view_start()
+		var view_end := view_start + _visible_span()
+		var step: float = maxf(0.01, page._step_duration())
+		var frame: float = maxf(0.001, page._frame_duration())
+		var px_sec := _px_per_sec()
 		draw_rect(Rect2(0.0, 0.0, width, size.y), Color("#0B1423"), true)
 		var x0 := LABEL_WIDTH
-		var x1 := x0 + _time_span()
+		var x1 := maxf(x0 + 20.0, width - RIGHT_PAD)
 		var lanes_top := TOP_PAD + RULER_HEIGHT
 		var lanes_bottom := lanes_top + float(maxi(1, tracks.size())) * ROW_HEIGHT
-		draw_line(Vector2(0.0, lanes_top - 1.0), Vector2(width, lanes_top - 1.0), Color("#1E2D45"), 1.0)
-		for tick in 5:
-			var frac := float(tick) / 4.0
-			var x := x0 + frac * (x1 - x0)
-			draw_line(Vector2(x, lanes_top - 1.0), Vector2(x, lanes_bottom), Color(0.16, 0.24, 0.36, 0.85), 1.0)
-			var label := "%.2f s" % (frac * duration)
-			var text_w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
-			var text_x := x - text_w * 0.5
-			if tick == 0:
-				text_x = x + 3.0
-			elif tick == 4:
-				text_x = x - text_w - 3.0
-			draw_string(font, Vector2(text_x, TOP_PAD + 11.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("#7B93B4"))
-		if tracks.is_empty():
-			draw_string(font, Vector2(LABEL_WIDTH, lanes_top + 24.0), "Aucune articulation dans cette animation.", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#7389A8"))
 		var selected_track: int = int(page._selected_track)
 		var selected_key: int = int(page._selected_key)
 		for track_index in tracks.size():
-			var track: Dictionary = tracks[track_index]
-			var y0 := TOP_PAD + RULER_HEIGHT + float(track_index) * ROW_HEIGHT
-			var cy := y0 + ROW_HEIGHT * 0.5
+			var y0 := lanes_top + float(track_index) * ROW_HEIGHT
 			var bg := Color(0.07, 0.13, 0.22, 0.55) if track_index % 2 == 0 else Color(0.0, 0.0, 0.0, 0.0)
 			if track_index == selected_track:
 				bg = Color(0.22, 0.74, 0.97, 0.12)
 			draw_rect(Rect2(0.0, y0, width, ROW_HEIGHT), bg, true)
+		# Fine frame grid then major step columns.
+		if frame < step - 0.0001 and frame * px_sec >= 4.0:
+			var first_frame := int(floor(view_start / frame))
+			var last_frame := int(ceil(view_end / frame))
+			var frame_guard := 0
+			while first_frame <= last_frame and frame_guard < 6000:
+				frame_guard += 1
+				var ft := float(first_frame) * frame
+				first_frame += 1
+				if ft < view_start - 0.0001:
+					continue
+				var near_step := absf(ft / step - round(ft / step)) * step < frame * 0.25
+				if near_step:
+					continue
+				var fx := time_to_x(ft)
+				if fx < x0 or fx > x1:
+					continue
+				draw_line(Vector2(fx, lanes_top), Vector2(fx, lanes_bottom), Color(0.12, 0.19, 0.29, 0.55), 1.0)
+		var first_step := int(floor(view_start / step))
+		var last_step := int(ceil(view_end / step))
+		var step_guard := 0
+		while first_step <= last_step and step_guard < 4000:
+			step_guard += 1
+			var time_value := float(first_step) * step
+			first_step += 1
+			if time_value < -0.0001:
+				continue
+			var x := time_to_x(time_value)
+			if x < x0 - 0.5 or x > x1 + 0.5:
+				continue
+			draw_line(Vector2(x, lanes_top), Vector2(x, lanes_bottom), Color(0.20, 0.30, 0.44, 0.9), 1.0)
+			var label := "%.2f s" % time_value
+			var text_w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
+			var text_x := x + 3.0
+			if text_x + text_w > width - 2.0:
+				text_x = x - text_w - 3.0
+			if text_x >= LABEL_WIDTH:
+				draw_string(font, Vector2(text_x, TOP_PAD + 11.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("#7B93B4"))
+		draw_line(Vector2(0.0, lanes_top - 1.0), Vector2(width, lanes_top - 1.0), Color("#1E2D45"), 1.0)
+		if tracks.is_empty():
+			draw_string(font, Vector2(LABEL_WIDTH, lanes_top + 24.0), "Aucune articulation dans cette animation.", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#7389A8"))
+		for track_index in tracks.size():
+			var track: Dictionary = tracks[track_index]
+			var y0 := lanes_top + float(track_index) * ROW_HEIGHT
+			var cy := y0 + ROW_HEIGHT * 0.5
 			var channel := _channel_color(track)
 			draw_rect(Rect2(0.0, y0 + 2.0, 3.0, ROW_HEIGHT - 4.0), channel, true)
 			var text_color := Color("#EAF1FC") if track_index == selected_track else Color("#A9BCD8")
@@ -166,27 +254,37 @@ class AnimationDopeSheet extends Control:
 			var keys: Array = track.get("keys", [])
 			for key_index in keys.size():
 				var key: Dictionary = keys[key_index]
-				var kp := Vector2(time_to_x(float(key.get("time", 0.0))), cy)
+				var key_time := float(key.get("time", 0.0))
+				if key_time < view_start - 0.05 or key_time > view_end + 0.05:
+					continue
+				var kx := time_to_x(key_time)
+				if kx < x0 - 9.0 or kx > x1 + 9.0:
+					continue
+				var kp := Vector2(kx, cy)
 				var is_selected := track_index == selected_track and key_index == selected_key
 				if is_selected:
 					draw_arc(kp, 8.5, 0.0, TAU, 24, Color("#FDE68A"), 2.0, true)
 				draw_circle(kp, 6.0, Color("#07101E"))
 				draw_circle(kp, 4.0, Color("#FFFFFF") if is_selected else channel)
 			draw_line(Vector2(0.0, y0 + ROW_HEIGHT), Vector2(width, y0 + ROW_HEIGHT), Color(0.1, 0.16, 0.26, 0.6), 1.0)
-		var playhead_x := time_to_x(clampf(float(page._preview_time), 0.0, duration))
-		draw_line(Vector2(playhead_x, lanes_top), Vector2(playhead_x, lanes_bottom), Color("#38BDF8"), 1.5)
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(playhead_x - 4.0, lanes_top - 6.0),
-			Vector2(playhead_x + 4.0, lanes_top - 6.0),
-			Vector2(playhead_x, lanes_top),
-		]), Color("#38BDF8"))
+		var playhead_time := float(page._preview_time)
+		if playhead_time >= view_start - 0.05 and playhead_time <= view_end + 0.05:
+			var playhead_x := time_to_x(playhead_time)
+			draw_line(Vector2(playhead_x, lanes_top), Vector2(playhead_x, lanes_bottom), Color("#38BDF8"), 1.5)
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(playhead_x - 4.0, lanes_top - 6.0),
+				Vector2(playhead_x + 4.0, lanes_top - 6.0),
+				Vector2(playhead_x, lanes_top),
+			]), Color("#38BDF8"))
 		draw_rect(Rect2(0.5, 0.5, width - 1.0, size.y - 1.0), Color("#1E2D45"), false, 1.0)
-
 const INTERPOLATIONS := ["linear", "quadratic", "cubic", "logarithmic", "step"]
 const TARGETS := [{"id": "rotation", "label": "Rotation (joint)"}, {"id": "translation", "label": "Translation (nœud)"}, {"id": "scale", "label": "Échelle (nœud)"}]
 const GIZMO_AXIS_COLORS := [Color("#F87171"), Color("#34D399"), Color("#38BDF8")]
 const GIZMO_AXIS_LENGTH := 0.92
 const GIZMO_RING_RADIUS := 0.86
+const DEFAULT_FRAME_DURATION := 0.05
+const DEFAULT_STEP_DURATION := 0.25
+const DOPE_PIXELS_PER_STEP := 64.0
 
 var pack: VoxelContentPack
 var creator = null
@@ -197,7 +295,9 @@ var _preview: VoxelPreviewStage
 var _instance: VoxelModelInstance
 var _name_edit: LineEdit
 var _model_select: OptionButton
-var _duration_spin: SpinBox
+var _duration_label: Label
+var _frame_spin: SpinBox
+var _step_spin: SpinBox
 var _loop_check: CheckBox
 var _info_label: Label
 var _validation_label: Label
@@ -213,6 +313,7 @@ var _delete_track_button: Button
 var _keys_list: VBoxContainer
 var _key_props: VBoxContainer
 var _add_key_button: Button
+var _add_pose_key_button: Button
 var _delete_key_button: Button
 var _key_summary: Label
 var _timeline: HSlider
@@ -220,8 +321,13 @@ var _time_label: Label
 var _play_button: Button
 var _stop_button: Button
 var _dope_sheet: AnimationDopeSheet
+var _dope_scrollbar: HScrollBar
+var _timeline_view_start := 0.0
+var _timeline_extent := 0.0
+var _updating_timeline_scroll := false
 var _gizmo_hint: Label
 var _key_value_spins: Array[SpinBox] = []
+var _key_time_spin: SpinBox
 var _gizmo_root: Node3D
 var _gizmo_groups: Dictionary = {}
 var _gizmo_materials: Dictionary = {}
@@ -363,7 +469,7 @@ func _build() -> void:
 
 	# Dope sheet under the timeline bar: one lane per articulation, one dot per keyframe.
 	var dope_panel := PanelContainer.new()
-	dope_panel.custom_minimum_size.y = 190
+	dope_panel.custom_minimum_size.y = 212
 	var dope_style := StyleBoxFlat.new()
 	dope_style.bg_color = Color("#0B1423")
 	dope_style.border_color = Color("#1E2D45")
@@ -378,7 +484,8 @@ func _build() -> void:
 	dope_panel.add_child(dope_box)
 	var dope_header := Ui.hbox(8)
 	dope_header.add_child(Ui.section("ARTICULATIONS"))
-	var dope_hint := Ui.muted("Une ligne par articulation · un point par clé")
+	var dope_hint := Ui.muted("Clic ligne : créer une clé · glisser un point : temps · molette : défiler")
+	dope_hint.tooltip_text = "Maj : pas fin (frame) · glisser un point change son temps · molette : défiler la timeline"
 	dope_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	dope_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	dope_hint.clip_text = true
@@ -393,8 +500,17 @@ func _build() -> void:
 	_dope_sheet = AnimationDopeSheet.new()
 	_dope_sheet.page = self
 	_dope_sheet.key_selected.connect(_on_dope_key_selected)
+	_dope_sheet.key_time_dragged.connect(_on_dope_key_time_dragged)
+	_dope_sheet.lane_clicked.connect(_on_dope_lane_clicked)
+	_dope_sheet.key_time_drag_finished.connect(_on_dope_key_time_drag_finished)
 	_dope_sheet.time_scrubbed.connect(_on_dope_time_scrubbed)
+	_dope_sheet.resized.connect(_on_dope_sheet_resized)
 	dope_scroll.add_child(_dope_sheet)
+	_dope_scrollbar = HScrollBar.new()
+	_dope_scrollbar.custom_minimum_size.y = 12
+	_dope_scrollbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_dope_scrollbar.value_changed.connect(_on_dope_scrollbar_changed)
+	dope_box.add_child(_dope_scrollbar)
 
 	# ---- Right ----
 	var right := Ui.panel()
@@ -424,12 +540,23 @@ func _build() -> void:
 	var dur_lbl := Ui.muted("Durée")
 	dur_lbl.custom_minimum_size.x = 76
 	duration_row.add_child(dur_lbl)
-	_duration_spin = Ui.spin(0.1, 20.0, 0.05, 1.0, 2)
-	_duration_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_duration_spin.suffix = " s"
-	_duration_spin.value_changed.connect(_on_duration_changed)
-	duration_row.add_child(_duration_spin)
+	_duration_label = Ui.label("1.00 s", "BodyLabel")
+	_duration_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	duration_row.add_child(_duration_label)
 	props.add_child(duration_row)
+	var duration_hint := Ui.wrapped_muted("Durée calculée automatiquement depuis la dernière clé ; la timeline s'étend sans limite.")
+	duration_hint.add_theme_font_size_override("font_size", 11)
+	props.add_child(duration_hint)
+	_frame_spin = Ui.spin(0.01, 1.0, 0.01, DEFAULT_FRAME_DURATION, 2)
+	_frame_spin.suffix = " s"
+	_frame_spin.tooltip_text = "Durée d'une frame : plus petite unité de la grille temporelle (snap fin avec Maj)."
+	_frame_spin.value_changed.connect(_on_frame_duration_changed)
+	props.add_child(_labeled("Frame", _frame_spin))
+	_step_spin = Ui.spin(0.01, 10.0, 0.01, DEFAULT_STEP_DURATION, 2)
+	_step_spin.suffix = " s"
+	_step_spin.tooltip_text = "Durée d'une step : intervalle de la grille et pas de magnétisation des clés."
+	_step_spin.value_changed.connect(_on_step_duration_changed)
+	props.add_child(_labeled("Step", _step_spin))
 	_loop_check = CheckBox.new()
 	_loop_check.text = "Boucler l'animation"
 	_loop_check.toggled.connect(_on_loop_toggled)
@@ -484,6 +611,9 @@ func _build() -> void:
 	_delete_key_button = Ui.button("Supprimer la clé", false, true)
 	_delete_key_button.pressed.connect(_on_delete_key)
 	key_actions.add_child(_delete_key_button)
+	_add_pose_key_button = Ui.button("+ Clé de pose complète (toutes les pistes)")
+	_add_pose_key_button.pressed.connect(_on_add_pose_key)
+	props.add_child(_add_pose_key_button)
 	_key_summary = Ui.muted("Sélectionnez une clé.")
 	props.add_child(_key_summary)
 	_key_props = Ui.vbox(6)
@@ -541,6 +671,165 @@ func _default_value(target: String) -> Vector3:
 	return Vector3.ONE if target == "scale" else Vector3.ZERO
 
 
+func _sample_track_value(track: Dictionary, time: float) -> Vector3:
+	var keys: Array = (track.get("keys", []) as Array).duplicate()
+	if keys.is_empty():
+		return _default_value(str(track.get("target", "rotation")))
+	keys.sort_custom(func(a, b): return float((a as Dictionary).get("time", 0.0)) < float((b as Dictionary).get("time", 0.0)))
+	var first: Dictionary = keys[0]
+	if time <= float(first.get("time", 0.0)):
+		return VoxelContentPack.v3(first.get("value", [0, 0, 0]))
+	var last: Dictionary = keys[keys.size() - 1]
+	if time >= float(last.get("time", 0.0)):
+		return VoxelContentPack.v3(last.get("value", [0, 0, 0]))
+	for i in range(1, keys.size()):
+		var k1: Dictionary = keys[i]
+		if time <= float(k1.get("time", 0.0)):
+			var k0: Dictionary = keys[i - 1]
+			var t0 := float(k0.get("time", 0.0))
+			var t1 := float(k1.get("time", 0.0))
+			var u := 0.0 if absf(t1 - t0) < 1.0e-6 else (time - t0) / (t1 - t0)
+			u = clampf(u, 0.0, 1.0)
+			match str(k1.get("interpolation", "linear")):
+				"step":
+					u = 0.0
+				"quadratic":
+					u = u * u
+				"cubic":
+					u = u * u * u
+				"logarithmic":
+					u = log(1.0 + u * 9.0) / log(10.0)
+			return VoxelContentPack.v3(k0.get("value", [0, 0, 0])).lerp(VoxelContentPack.v3(k1.get("value", [0, 0, 0])), u)
+	return VoxelContentPack.v3(last.get("value", [0, 0, 0]))
+
+
+func _frame_duration_for(def: Dictionary) -> float:
+	return clampf(float(def.get("frame_duration", DEFAULT_FRAME_DURATION)), 0.01, 1.0)
+
+
+func _step_duration_for(def: Dictionary) -> float:
+	var frame := _frame_duration_for(def)
+	return clampf(float(def.get("step_duration", DEFAULT_STEP_DURATION)), maxf(0.01, frame), 10.0)
+
+
+func _frame_duration() -> float:
+	return _frame_duration_for(_def())
+
+
+func _step_duration() -> float:
+	return _step_duration_for(_def())
+
+
+func _pixels_per_second() -> float:
+	return DOPE_PIXELS_PER_STEP / maxf(0.001, _step_duration())
+
+
+func _snap_time(time: float, fine: bool = false) -> float:
+	var quantum := _frame_duration() if fine else _step_duration()
+	return maxf(0.0, snappedf(maxf(0.0, time), quantum))
+
+
+func _computed_duration() -> float:
+	var max_time := -1.0
+	for track_variant in _tracks():
+		if not (track_variant is Dictionary):
+			continue
+		for key_variant in (track_variant as Dictionary).get("keys", []):
+			if key_variant is Dictionary:
+				max_time = maxf(max_time, float((key_variant as Dictionary).get("time", 0.0)))
+	if max_time < 0.0:
+		return maxf(1.0, _step_duration())
+	return maxf(max_time, maxf(_step_duration(), 0.1))
+
+
+func _recompute_duration() -> void:
+	var def := _def()
+	if def.is_empty():
+		return
+	def["duration"] = _computed_duration()
+
+
+func _timeline_span_seconds() -> float:
+	if _dope_sheet == null:
+		return 2.0
+	var width := _dope_sheet.size.x
+	if width < 10.0:
+		width = 600.0
+	var area := maxf(40.0, width - AnimationDopeSheet.LABEL_WIDTH - AnimationDopeSheet.RIGHT_PAD)
+	return area / _pixels_per_second()
+
+
+func _min_timeline_extent() -> float:
+	var step := _step_duration()
+	var span := _timeline_span_seconds()
+	return maxf(maxf(_computed_duration() + 2.0 * step, span + 2.0 * step), 4.0 * step)
+
+
+func _ensure_timeline_extent() -> void:
+	_timeline_extent = maxf(_timeline_extent, _min_timeline_extent())
+
+
+func _clamp_timeline_view() -> void:
+	_ensure_timeline_extent()
+	var span := _timeline_span_seconds()
+	_timeline_view_start = clampf(_timeline_view_start, 0.0, maxf(0.0, _timeline_extent - span))
+
+
+func _update_timeline_scroll_range() -> void:
+	if _dope_scrollbar == null:
+		return
+	_ensure_timeline_extent()
+	var span := _timeline_span_seconds()
+	_timeline_view_start = clampf(_timeline_view_start, 0.0, maxf(0.0, _timeline_extent - span))
+	_updating_timeline_scroll = true
+	_dope_scrollbar.min_value = 0.0
+	_dope_scrollbar.max_value = maxf(_timeline_extent, span)
+	_dope_scrollbar.page = span
+	_dope_scrollbar.step = maxf(0.01, _step_duration())
+	_dope_scrollbar.value = _timeline_view_start
+	_updating_timeline_scroll = false
+
+
+func _pan_timeline(steps: float) -> void:
+	var span := _timeline_span_seconds()
+	var new_start := maxf(0.0, _timeline_view_start + steps * _step_duration())
+	if new_start + span > _timeline_extent - 0.001:
+		_timeline_extent = new_start + span + maxf(span, 4.0 * _step_duration())
+	_timeline_view_start = new_start
+	_update_timeline_scroll_range()
+	if _dope_sheet != null:
+		_dope_sheet.queue_redraw()
+
+
+func _ensure_time_visible(time: float) -> void:
+	var span := _timeline_span_seconds()
+	if time < _timeline_view_start or time > _timeline_view_start + span:
+		_timeline_view_start = maxf(0.0, time - span * 0.35)
+		_update_timeline_scroll_range()
+		if _dope_sheet != null:
+			_dope_sheet.queue_redraw()
+
+
+func _on_dope_scrollbar_changed(value: float) -> void:
+	if _updating_timeline_scroll:
+		return
+	var span := _timeline_span_seconds()
+	_timeline_view_start = maxf(0.0, value)
+	if _timeline_view_start + span >= _timeline_extent - 0.001:
+		_timeline_extent += maxf(span, 4.0 * _step_duration())
+		_update_timeline_scroll_range()
+	if _dope_sheet != null:
+		_dope_sheet.queue_redraw()
+
+
+func _on_dope_sheet_resized() -> void:
+	_ensure_timeline_extent()
+	_clamp_timeline_view()
+	_update_timeline_scroll_range()
+	if _dope_sheet != null:
+		_dope_sheet.queue_redraw()
+
+
 func _labeled(text: String, control: Control) -> HBoxContainer:
 	var row := Ui.hbox(6)
 	var lbl := Ui.muted(text)
@@ -587,6 +876,8 @@ func _select(id: String, reset_camera: bool) -> void:
 		return
 	if id != _selected_id:
 		_playing = false
+		_timeline_view_start = 0.0
+		_timeline_extent = 0.0
 	_selected_id = id
 	_selected_track = -1
 	_selected_key = -1
@@ -617,11 +908,13 @@ func _refresh_all() -> void:
 	var def: Dictionary = pack.anim_defs.get(_selected_id, {}) if has_anim else {}
 	_name_edit.editable = has_anim
 	_model_select.disabled = not has_anim
-	_duration_spin.editable = has_anim
+	_frame_spin.editable = has_anim
+	_step_spin.editable = has_anim
 	_loop_check.disabled = not has_anim
 	_delete_button.disabled = not has_anim
 	_name_edit.text = str(def.get("name", _selected_id)) if has_anim else ""
-	_duration_spin.set_value_no_signal(float(def.get("duration", 1.0)))
+	_frame_spin.set_value_no_signal(_frame_duration_for(def) if has_anim else DEFAULT_FRAME_DURATION)
+	_step_spin.set_value_no_signal(_step_duration_for(def) if has_anim else DEFAULT_STEP_DURATION)
 	_loop_check.set_pressed_no_signal(bool(def.get("loop", true)))
 	Ui.clear_option(_model_select)
 	var model_ids: Array = pack.model_defs.keys()
@@ -636,8 +929,7 @@ func _refresh_all() -> void:
 	_rebuild_keys_list()
 	_rebuild_key_props()
 	_refresh_add_target_select()
-	if _preview_time > float(_duration_spin.value):
-		_preview_time = 0.0
+	_recompute_duration()
 	_refresh_preview_instance()
 	_update_timeline_widgets()
 	_update_validation()
@@ -668,6 +960,7 @@ func _rebuild_track_props() -> void:
 	var tracks := _tracks()
 	_delete_track_button.disabled = _selected_track < 0 or _selected_track >= tracks.size()
 	_add_key_button.disabled = _selected_track < 0 or _selected_track >= tracks.size()
+	_add_pose_key_button.disabled = tracks.is_empty()
 	_delete_key_button.disabled = _selected_track < 0 or _selected_key < 0
 	if _selected_track < 0 or _selected_track >= tracks.size():
 		_track_summary.text = "Aucune piste sélectionnée." if tracks.is_empty() else "Sélectionnez une piste dans la liste."
@@ -695,6 +988,7 @@ func _rebuild_keys_list() -> void:
 func _rebuild_key_props() -> void:
 	Ui.clear(_key_props)
 	_key_value_spins.clear()
+	_key_time_spin = null
 	var keys := _keys()
 	_delete_key_button.disabled = _selected_key < 0 or _selected_key >= keys.size()
 	if _selected_key < 0 or _selected_key >= keys.size():
@@ -706,19 +1000,20 @@ func _rebuild_key_props() -> void:
 	var time_lbl := Ui.muted("Temps")
 	time_lbl.custom_minimum_size.x = 76
 	time_row.add_child(time_lbl)
-	var duration := maxf(0.1, float(_def().get("duration", 1.0)))
-	var time_spin := Ui.spin(0.0, duration, 0.05, float(key.get("time", 0.0)), 2)
+	var time_spin := Ui.spin(0.0, 3600.0, maxf(0.01, _frame_duration()), float(key.get("time", 0.0)), 2)
 	time_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	time_spin.suffix = " s"
 	time_spin.value_changed.connect(func(v):
 		if _updating:
 			return
-		key["time"] = v
-		_preview_time = clampf(v, 0.0, duration)
+		key["time"] = maxf(0.0, v)
+		_preview_time = maxf(0.0, v)
 		_key_changed(true)
+		_ensure_time_visible(_preview_time)
 	)
 	time_row.add_child(time_spin)
 	_key_props.add_child(time_row)
+	_key_time_spin = time_spin
 	var target := str((_tracks()[_selected_track] as Dictionary).get("target", "rotation"))
 	var step := 1.0 if target == "rotation" else 0.05
 	var minimum := -360.0 if target == "rotation" else (-8.0 if target == "translation" else 0.05)
@@ -754,8 +1049,8 @@ func _select_key(index: int) -> void:
 		return
 	_selected_key = index
 	_playing = false
-	var duration := maxf(0.1, float(_def().get("duration", 1.0)))
-	_preview_time = clampf(float((keys[index] as Dictionary).get("time", 0.0)), 0.0, duration)
+	_preview_time = maxf(0.0, float((keys[index] as Dictionary).get("time", 0.0)))
+	_ensure_time_visible(_preview_time)
 	_rebuild_tracks_list()
 	_rebuild_track_props()
 	_rebuild_keys_list()
@@ -784,6 +1079,7 @@ func _on_key_value_spin_changed() -> void:
 func _key_changed(rebuild_list: bool) -> void:
 	if _updating or _selected_id == "":
 		return
+	_recompute_duration()
 	pack.invalidate()
 	if creator != null:
 		creator.notify_changed("")
@@ -853,17 +1149,40 @@ func _on_model_selected(index: int) -> void:
 	_refresh_all()
 
 
-func _on_duration_changed(value: float) -> void:
+func _on_frame_duration_changed(value: float) -> void:
 	if _updating or _selected_id == "" or not pack.anim_defs.has(_selected_id):
 		return
-	pack.anim_defs[_selected_id]["duration"] = value
-	_preview_time = clampf(_preview_time, 0.0, value)
+	var def := _def()
+	var frame := clampf(value, 0.01, 1.0)
+	def["frame_duration"] = frame
+	if _step_duration_for(def) < frame:
+		def["step_duration"] = frame
+		if _step_spin != null:
+			_step_spin.set_value_no_signal(frame)
+	if _frame_spin != null:
+		_frame_spin.set_value_no_signal(frame)
+	_after_timing_changed()
+
+
+func _on_step_duration_changed(value: float) -> void:
+	if _updating or _selected_id == "" or not pack.anim_defs.has(_selected_id):
+		return
+	var def := _def()
+	var frame := _frame_duration_for(def)
+	var step := clampf(value, maxf(0.01, frame), 10.0)
+	def["step_duration"] = step
+	if _step_spin != null:
+		_step_spin.set_value_no_signal(step)
+	_after_timing_changed()
+
+
+func _after_timing_changed() -> void:
+	_recompute_duration()
 	pack.invalidate()
 	if creator != null:
 		creator.notify_changed("")
-	_rebuild_key_props()
-	_refresh_preview_instance()
-	_update_timeline_widgets()
+	_refresh_current_pose()
+	_refresh_dope_sheet()
 	_update_validation()
 
 
@@ -918,11 +1237,12 @@ func _on_add_track() -> void:
 		_tracks().append({"target": target, "node": node, "slot": "", "keys": [
 			{"time": 0.0, "value": base, "interpolation": "linear"},
 			{"time": 1.0, "value": base, "interpolation": "linear"}]})
-	var duration := float(_def().get("duration", 1.0))
+	var duration := maxf(0.1, float(_def().get("duration", 1.0)))
 	var track: Dictionary = _tracks()[_tracks().size() - 1]
 	track["keys"][1]["time"] = duration
 	_selected_track = _tracks().size() - 1
 	_selected_key = 0
+	_recompute_duration()
 	pack.invalidate()
 	if creator != null:
 		creator.notify_changed("")
@@ -945,6 +1265,7 @@ func _on_delete_track() -> void:
 	tracks.remove_at(_selected_track)
 	_selected_track = -1
 	_selected_key = -1
+	_recompute_duration()
 	pack.invalidate()
 	if creator != null:
 		creator.notify_changed("")
@@ -966,10 +1287,11 @@ func _on_add_key() -> void:
 	if keys.size() > 0:
 		var last: Dictionary = keys[keys.size() - 1]
 		value = VoxelContentPack.v3(last.get("value", value), value)
-	var duration := maxf(0.1, float(_def().get("duration", 1.0)))
-	var time := clampf(snappedf(_preview_time, 0.05), 0.0, duration)
+	var time := _snap_time(maxf(0.0, _preview_time))
 	keys.append({"time": time, "value": VoxelContentPack.a3(value), "interpolation": "linear"})
 	_selected_key = keys.size() - 1
+	_preview_time = time
+	_recompute_duration()
 	pack.invalidate()
 	if creator != null:
 		creator.notify_changed("")
@@ -978,6 +1300,7 @@ func _on_add_key() -> void:
 	_rebuild_keys_list()
 	_rebuild_key_props()
 	_refresh_current_pose()
+	_ensure_time_visible(_preview_time)
 	_update_validation()
 
 
@@ -987,6 +1310,8 @@ func _on_delete_key() -> void:
 		return
 	keys.remove_at(_selected_key)
 	_selected_key = -1
+	_recompute_duration()
+	_preview_time = clampf(_preview_time, 0.0, _computed_duration())
 	pack.invalidate()
 	if creator != null:
 		creator.notify_changed("")
@@ -1030,10 +1355,11 @@ func _refresh_current_pose() -> void:
 		return
 	var animation := pack.build_animation(_selected_id)
 	var duration := maxf(0.1, animation.get_duration())
-	_preview_time = clampf(_preview_time, 0.0, duration)
+	_preview_time = maxf(0.0, _preview_time)
 	_instance.play_animation(animation)
-	_instance.animation_time = _preview_time
-	_instance.seek(_preview_time)
+	var pose_time := clampf(_preview_time, 0.0, maxf(0.0, duration - 0.0001))
+	_instance.animation_time = pose_time
+	_instance.seek(pose_time)
 	_instance.playing = _playing
 	_update_timeline_widgets()
 
@@ -1045,7 +1371,12 @@ func _update_timeline_widgets() -> void:
 	_updating = true
 	_timeline.set_value_no_signal(clampf(_preview_time / duration, 0.0, 1.0))
 	_updating = false
-	_time_label.text = "%.2f / %.2f s" % [_preview_time, duration]
+	if _preview_time > duration + 0.0001:
+		_time_label.text = "%.2f s (+%.2f)" % [_preview_time, _preview_time - duration]
+	else:
+		_time_label.text = "%.2f / %.2f s" % [_preview_time, duration]
+	if _duration_label != null:
+		_duration_label.text = "%.2f s (auto)" % duration
 	_play_button.disabled = _selected_id == ""
 	_stop_button.disabled = _selected_id == ""
 	if _dope_sheet != null:
@@ -1057,6 +1388,9 @@ func _refresh_dope_sheet() -> void:
 	if _dope_sheet == null:
 		return
 	_dope_sheet.custom_minimum_size = Vector2(0.0, maxf(64.0, _dope_sheet.required_height()))
+	_ensure_timeline_extent()
+	_clamp_timeline_view()
+	_update_timeline_scroll_range()
 	_dope_sheet.queue_redraw()
 
 
@@ -1072,11 +1406,166 @@ func _on_dope_key_selected(track_index: int, key_index: int) -> void:
 	_select_key(key_index)
 
 
+func _on_dope_lane_clicked(track_index: int, time: float) -> void:
+	var tracks := _tracks()
+	if track_index < 0 or track_index >= tracks.size():
+		return
+	var track: Dictionary = tracks[track_index]
+	if not track.has("keys"):
+		track["keys"] = []
+	var keys: Array = track["keys"]
+	var tolerance := maxf(0.001, _frame_duration() * 0.25)
+	for i in keys.size():
+		if absf(float((keys[i] as Dictionary).get("time", 0.0)) - time) <= tolerance:
+			_selected_track = track_index
+			_playing = false
+			_select_key(i)
+			return
+	var value := _sample_track_value(track, time)
+	var new_key := {"time": time, "value": VoxelContentPack.a3(value), "interpolation": "linear"}
+	keys.append(new_key)
+	keys.sort_custom(func(a, b): return float((a as Dictionary).get("time", 0.0)) < float((b as Dictionary).get("time", 0.0)))
+	var new_index := -1
+	for i in keys.size():
+		if is_same(keys[i], new_key):
+			new_index = i
+			break
+	if new_index < 0:
+		for i in keys.size():
+			if absf(float((keys[i] as Dictionary).get("time", 0.0)) - time) <= tolerance:
+				new_index = i
+				break
+	if new_index < 0:
+		new_index = 0
+	_selected_track = track_index
+	_selected_key = new_index
+	_playing = false
+	_preview_time = time
+	_recompute_duration()
+	pack.invalidate()
+	if creator != null:
+		creator.notify_changed("")
+	_rebuild_tracks_list()
+	_rebuild_track_props()
+	_rebuild_keys_list()
+	_rebuild_key_props()
+	_refresh_current_pose()
+	_ensure_time_visible(_preview_time)
+	_refresh_dope_sheet()
+	_update_validation()
+	_message_label.text = "Clé créée à t=%.2f s." % time
+	_message_label.add_theme_color_override("font_color", Color("#34D399"))
+
+
+func _on_add_pose_key() -> void:
+	if _selected_id == "" or not pack.anim_defs.has(_selected_id):
+		return
+	var tracks := _tracks()
+	if tracks.is_empty():
+		return
+	var time := _snap_time(maxf(0.0, _preview_time))
+	var tolerance := maxf(0.001, _frame_duration() * 0.25)
+	var added := 0
+	for track_variant in tracks:
+		if not (track_variant is Dictionary):
+			continue
+		var track: Dictionary = track_variant
+		if not track.has("keys"):
+			track["keys"] = []
+		var keys: Array = track["keys"]
+		var exists := false
+		for key_variant in keys:
+			if absf(float((key_variant as Dictionary).get("time", 0.0)) - time) <= tolerance:
+				exists = true
+				break
+		if exists:
+			continue
+		var value := _sample_track_value(track, time)
+		keys.append({"time": time, "value": VoxelContentPack.a3(value), "interpolation": "linear"})
+		keys.sort_custom(func(a, b): return float((a as Dictionary).get("time", 0.0)) < float((b as Dictionary).get("time", 0.0)))
+		added += 1
+	_selected_key = -1
+	if _selected_track >= 0 and _selected_track < tracks.size():
+		var keys_sel: Array = (tracks[_selected_track] as Dictionary).get("keys", [])
+		for i in keys_sel.size():
+			if absf(float((keys_sel[i] as Dictionary).get("time", 0.0)) - time) <= tolerance:
+				_selected_key = i
+				break
+	_playing = false
+	_preview_time = time
+	_recompute_duration()
+	pack.invalidate()
+	if creator != null:
+		creator.notify_changed("")
+	_rebuild_tracks_list()
+	_rebuild_track_props()
+	_rebuild_keys_list()
+	_rebuild_key_props()
+	_refresh_current_pose()
+	_ensure_time_visible(_preview_time)
+	_refresh_dope_sheet()
+	_update_validation()
+	_message_label.text = "Pose complète à t=%.2f s : %d clé(s) ajoutée(s)." % [time, added]
+	_message_label.add_theme_color_override("font_color", Color("#34D399"))
+
+
 func _on_dope_time_scrubbed(time: float) -> void:
+	_scrub_to_time(time)
+
+
+func _scrub_to_time(time: float) -> void:
 	if _selected_id == "" or not pack.anim_defs.has(_selected_id):
 		return
 	var duration := maxf(0.1, float(_def().get("duration", 1.0)))
-	_on_timeline_changed(clampf(time / duration, 0.0, 1.0))
+	_playing = false
+	_preview_time = clampf(time, 0.0, maxf(duration, _timeline_extent))
+	_ensure_timeline_extent()
+	var pose_time := clampf(_preview_time, 0.0, maxf(0.0, duration - 0.0001))
+	if _instance != null:
+		_instance.playing = false
+		_instance.animation_time = pose_time
+		if _instance.current_animation != null:
+			_instance.seek(pose_time)
+	_update_timeline_widgets()
+
+
+func _on_dope_key_time_dragged(track_index: int, key_index: int, time: float) -> void:
+	var tracks := _tracks()
+	if track_index < 0 or track_index >= tracks.size():
+		return
+	var keys: Array = (tracks[track_index] as Dictionary).get("keys", [])
+	if key_index < 0 or key_index >= keys.size():
+		return
+	_selected_track = track_index
+	_selected_key = key_index
+	_playing = false
+	var key: Dictionary = keys[key_index]
+	var new_time := maxf(0.0, time)
+	if is_equal_approx(float(key.get("time", 0.0)), new_time):
+		return
+	key["time"] = new_time
+	_preview_time = new_time
+	_recompute_duration()
+	pack.invalidate()
+	if creator != null:
+		creator.notify_changed("")
+	if _key_time_spin != null:
+		_key_time_spin.set_value_no_signal(new_time)
+	_refresh_current_pose()
+	_rebuild_keys_list()
+	_refresh_dope_sheet()
+	_update_validation()
+
+
+func _on_dope_key_time_drag_finished(track_index: int, key_index: int) -> void:
+	if _selected_track != track_index or _selected_key != key_index:
+		return
+	_rebuild_track_props()
+	_rebuild_keys_list()
+	_rebuild_key_props()
+	_refresh_current_pose()
+	_refresh_dope_sheet()
+	_update_validation()
 
 
 # ---------------------------------------------------------------------------
@@ -1370,11 +1859,11 @@ func _begin_gizmo_drag(axis: int, mouse_pos: Vector2) -> void:
 	if ctx.is_empty():
 		return
 	var key: Dictionary = ctx["key"]
-	var duration := maxf(0.1, float(_def().get("duration", 1.0)))
-	var key_time := clampf(float(key.get("time", 0.0)), 0.0, duration)
+	var key_time := maxf(0.0, float(key.get("time", 0.0)))
 	if not is_equal_approx(_preview_time, key_time):
 		_preview_time = key_time
 		_playing = false
+		_ensure_time_visible(key_time)
 		_refresh_current_pose()
 		ctx = _gizmo_context()
 		if ctx.is_empty():
@@ -1519,14 +2008,7 @@ func _on_timeline_changed(value: float) -> void:
 	if _updating:
 		return
 	var duration := maxf(0.1, float(_def().get("duration", 1.0)))
-	_playing = false
-	_preview_time = clampf(value * duration, 0.0, duration)
-	if _instance != null:
-		_instance.playing = false
-		_instance.animation_time = _preview_time
-		if _instance.current_animation != null:
-			_instance.seek(_preview_time)
-	_update_timeline_widgets()
+	_scrub_to_time(clampf(value, 0.0, 1.0) * duration)
 
 
 # ---------------------------------------------------------------------------
@@ -1595,6 +2077,8 @@ func _on_new() -> void:
 		"model": model_id,
 		"duration": 1.0,
 		"loop": true,
+		"frame_duration": DEFAULT_FRAME_DURATION,
+		"step_duration": DEFAULT_STEP_DURATION,
 		"tracks": [],
 	}
 	pack.invalidate()

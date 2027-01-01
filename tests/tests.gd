@@ -1484,7 +1484,11 @@ func _run() -> void:
 	scrub_click.pressed = true
 	scrub_click.position = Vector2(anim_page._dope_sheet.time_to_x(0.5), anim_page._dope_sheet.lane_center_y(1))
 	anim_page._dope_sheet._gui_input(scrub_click)
-	_check(is_equal_approx(anim_page._preview_time, 0.5), "animation dope sheet lane click scrubs the playhead time")
+	var lane_key_ok := false
+	for lane_key in (anim_tracks[1] as Dictionary)["keys"]:
+		if is_equal_approx(float((lane_key as Dictionary).get("time", 0.0)), 0.5):
+			lane_key_ok = true
+	_check(lane_key_ok and anim_page._selected_track == 1 and is_equal_approx(anim_page._preview_time, 0.5), "clicking an articulation lane at an instant creates/selects a key at that instant and shows the pose time")
 	anim_page._selected_track = 1
 	anim_page._select_key(0)
 	var gizmo_translate_ok: bool = anim_page._gizmo_mode == "translate" and anim_page._gizmo_root != null and anim_page._gizmo_root.visible
@@ -1500,6 +1504,36 @@ func _run() -> void:
 		anim_page._on_preview_pointer_released(gstart + gdir * 25.0)
 	var drag_value_after := VoxelContentPack.v3((anim_tracks[1] as Dictionary)["keys"][0].get("value", [0, 0, 0]))
 	_check(gizmo_translate_ok and drag_value_after.x > drag_value_before.x + 0.001, "dragging the translation gizmo axis edits the selected keyframe value")
+	var key_drag_press := InputEventMouseButton.new()
+	key_drag_press.button_index = MOUSE_BUTTON_LEFT
+	key_drag_press.pressed = true
+	key_drag_press.position = anim_page._dope_sheet.key_dot_position(1, 0)
+	anim_page._dope_sheet._gui_input(key_drag_press)
+	var key_drag_motion := InputEventMouseMotion.new()
+	key_drag_motion.position = Vector2(anim_page._dope_sheet.time_to_x(0.5), key_drag_press.position.y)
+	anim_page._dope_sheet._gui_input(key_drag_motion)
+	var key_drag_release := InputEventMouseButton.new()
+	key_drag_release.button_index = MOUSE_BUTTON_LEFT
+	key_drag_release.pressed = false
+	key_drag_release.position = key_drag_motion.position
+	anim_page._dope_sheet._gui_input(key_drag_release)
+	_check(is_equal_approx(float((anim_tracks[1] as Dictionary)["keys"][0].get("time", -1.0)), 0.5) and is_equal_approx(anim_page._preview_time, 0.5), "dragging a keyframe dot horizontally moves it in time and updates the pose time")
+	anim_page._on_frame_duration_changed(0.1)
+	anim_page._on_step_duration_changed(0.5)
+	_check(is_equal_approx(float(_pack.anim_defs[new_anim_id]["frame_duration"]), 0.1) and is_equal_approx(float(_pack.anim_defs[new_anim_id]["step_duration"]), 0.5) and is_equal_approx(anim_page._snap_time(0.36, false), 0.5) and is_equal_approx(anim_page._snap_time(0.36, true), 0.4), "animation frame/step settings control timeline snapping")
+	anim_page._selected_track = 1
+	anim_page._preview_time = 3.36
+	anim_page._on_add_key()
+	var extent_before: float = anim_page._timeline_extent
+	anim_page._pan_timeline(100.0)
+	_check(is_equal_approx(float(_pack.anim_defs[new_anim_id]["duration"]), 3.5) and is_equal_approx(anim_page._preview_time, 3.5) and anim_page._timeline_view_start > 0.0 and anim_page._timeline_extent > extent_before and anim_page._timeline_extent > float(_pack.anim_defs[new_anim_id]["duration"]), "animation duration auto-extends from keys and the timeline scrolls to infinite future time")
+	var track0_before_pose := ((anim_tracks[0] as Dictionary)["keys"] as Array).size()
+	anim_page._on_add_pose_key()
+	var track0_has_end := false
+	for pose_key in (anim_tracks[0] as Dictionary)["keys"]:
+		if is_equal_approx(float((pose_key as Dictionary).get("time", 0.0)), 3.5):
+			track0_has_end = true
+	_check(track0_has_end and ((anim_tracks[0] as Dictionary)["keys"] as Array).size() == track0_before_pose + 1, "the full-pose key action snapshots every articulation at the current instant")
 	anim_page._on_play()
 	_check(anim_page._playing, "animation page plays preview")
 	anim_page._on_stop()
