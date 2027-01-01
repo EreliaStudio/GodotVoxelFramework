@@ -216,8 +216,12 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   **articulation dope sheet**: one lane per articulation/track with a colored dot at each
   keyframe time and a time cursor synchronized with playback/scrubbing; clicking a dot
   selects the matching track/key in the inspector (and moves the playhead to that key time),
-  clicking a lane scrubs time; right inspector edits the clip, model, duration/loop, tracks,
-  keys and easing.
+  clicking a lane scrubs time. Selecting a keyframe also displays the model at that exact
+  instant and shows a **3D transform gizmo** on the corresponding articulation/node:
+  rotation rings for rotation tracks, axis arrows for translation tracks and scale handles
+  for scale tracks (colored X/Y/Z, highlighted on hover/drag). Dragging a handle edits the
+  selected key value live (pose, timeline and inspector fields stay in sync); right
+  inspector edits the clip, model, duration/loop, tracks, keys and easing.
 - **Schema pages (Biomes, Entités, custom types)**: no left list either; the document bar
   opens entries (**Ouvrir un biome / une entité / …**), with icon-only Nouveau/Dupliquer/
   Suppr., the preview below and the inspector form on the right. The generic form field type

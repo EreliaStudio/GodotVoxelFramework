@@ -2,6 +2,19 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.48.0] — 2027-01-01
+
+- **Animation keyframe 3D transform gizmo**: clicking a timeline key dot (or a key row in
+  the inspector) now immediately shows the model posed at that key time and displays a
+  viewport gizmo on the corresponding articulation/node. Rotation tracks show X/Y/Z
+  rotation rings, translation tracks show axis arrows and scale tracks show scale handles;
+  hover and drag highlight the active axis. Dragging edits the selected key value live
+  (translation, rotation degrees or scale multiplier) while keeping the preview pose, the
+  timeline playhead and the inspector value fields synchronized; the playhead snaps to the
+  key time when a drag starts. Added contract tests for scale/rotation gizmo visibility and
+  translation drag editing: contract suite **367 assertions** (+3), full suite **1081
+  assertions** green; version 0.48.0.
+
 ## [0.47.0] — 2027-01-01
 
 - **Animation dope sheet under the timeline**: the playback bar is unchanged, and directly

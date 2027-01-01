@@ -1441,6 +1441,10 @@ func _run() -> void:
 	creator.open_page("animation")
 	var anim_page = creator.get_page("animation")
 	anim_page._select("idle", true)
+	anim_page._selected_track = 3
+	anim_page._select_key(0)
+	_check(anim_page._gizmo_mode == "scale" and anim_page._gizmo_root != null and anim_page._gizmo_root.visible, "selecting a scale key shows the scale gizmo on the preview")
+	anim_page._select("idle", true)
 	var anim_count := _pack.anim_defs.size()
 	var anim_menu: PopupMenu = anim_page._document_bar.open_button.get_popup()
 	anim_page._document_bar._populate(anim_menu)
@@ -1474,12 +1478,28 @@ func _run() -> void:
 	dope_click.position = anim_page._dope_sheet.key_dot_position(0, 1)
 	anim_page._dope_sheet._gui_input(dope_click)
 	_check(anim_page._selected_track == 0 and anim_page._selected_key == 1 and is_equal_approx(anim_page._preview_time, float(anim_tracks[0]["keys"][1]["time"])), "animation dope sheet selects the clicked keyframe dot and moves the playhead to it")
+	_check(anim_page._gizmo_mode == "rotate" and anim_page._gizmo_root != null and anim_page._gizmo_root.visible, "selecting a rotation key shows the rotation gizmo over the articulation")
 	var scrub_click := InputEventMouseButton.new()
 	scrub_click.button_index = MOUSE_BUTTON_LEFT
 	scrub_click.pressed = true
 	scrub_click.position = Vector2(anim_page._dope_sheet.time_to_x(0.5), anim_page._dope_sheet.lane_center_y(1))
 	anim_page._dope_sheet._gui_input(scrub_click)
 	_check(is_equal_approx(anim_page._preview_time, 0.5), "animation dope sheet lane click scrubs the playhead time")
+	anim_page._selected_track = 1
+	anim_page._select_key(0)
+	var gizmo_translate_ok: bool = anim_page._gizmo_mode == "translate" and anim_page._gizmo_root != null and anim_page._gizmo_root.visible
+	var drag_value_before := VoxelContentPack.v3((anim_tracks[1] as Dictionary)["keys"][0].get("value", [0, 0, 0]))
+	var anim_camera: Camera3D = anim_page._preview.camera
+	if anim_camera != null and gizmo_translate_ok:
+		var gp0: Vector2 = anim_camera.unproject_position(anim_page._gizmo_pivot_world)
+		var gp1: Vector2 = anim_camera.unproject_position(anim_page._gizmo_pivot_world + anim_page._gizmo_basis_world.x * (anim_page.GIZMO_AXIS_LENGTH * anim_page._gizmo_scale))
+		var gdir: Vector2 = (gp1 - gp0).normalized()
+		var gstart: Vector2 = gp0.lerp(gp1, 0.6)
+		anim_page._begin_gizmo_drag(0, gstart)
+		anim_page._update_gizmo_drag(gstart + gdir * 25.0)
+		anim_page._on_preview_pointer_released(gstart + gdir * 25.0)
+	var drag_value_after := VoxelContentPack.v3((anim_tracks[1] as Dictionary)["keys"][0].get("value", [0, 0, 0]))
+	_check(gizmo_translate_ok and drag_value_after.x > drag_value_before.x + 0.001, "dragging the translation gizmo axis edits the selected keyframe value")
 	anim_page._on_play()
 	_check(anim_page._playing, "animation page plays preview")
 	anim_page._on_stop()
