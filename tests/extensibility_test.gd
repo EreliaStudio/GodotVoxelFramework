@@ -168,6 +168,7 @@ func _run() -> void:
 	var creator := VoxelCreator.new()
 	root.add_child(creator)
 	var fixture_script: Script = preload("res://tests/custom_page_fixture.gd")
+	_check(creator._tab_scroll != null and creator._tab_row.get_parent() == creator._tab_scroll and creator._tab_scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_AUTO, "creator tabs are hosted in a horizontal scroll container")
 	_check(creator.register_page({"id": "notes", "title": "Notes du jeu", "script": fixture_script, "config": {"tag": "demo"}, "order": 20}), "register_page accepts a custom VoxelCreatorPage script before setup")
 	_check(creator.get_page("notes") != null and creator.get_page_ids().has("notes") and creator._tab_row.get_child_count() == 8, "custom page is instantiated and a tab is added")
 	_check(not creator.register_page({"id": "notes", "script": fixture_script}), "duplicate page ids are rejected")

@@ -34,6 +34,7 @@ var _next_page_order := 100
 var _next_page_serial := 0
 var _page_host: Control
 var _tab_row: HBoxContainer
+var _tab_scroll: ScrollContainer
 var _tabs: Dictionary = {}
 var _status_label: Label
 var _message_label: Label
@@ -310,6 +311,8 @@ func _rebuild_tabs() -> void:
 		_tabs[page_id] = tab
 	if _tabs.has(current_page_id):
 		(_tabs[current_page_id] as Button).button_pressed = true
+		if _tab_scroll != null:
+			_tab_scroll.ensure_control_visible(_tabs[current_page_id])
 
 
 func get_active_page() -> Control:
@@ -363,11 +366,19 @@ func _build_shell() -> void:
 	var spacer := Control.new()
 	spacer.custom_minimum_size.x = 6
 	row.add_child(spacer)
+	# Tabs live in a horizontal scroll container so games with many custom pages never
+	# widen the creator shell past the viewport (the inspector stays fully visible).
+	_tab_scroll = ScrollContainer.new()
+	_tab_scroll.name = "TabScroll"
+	_tab_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_tab_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_tab_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tab_scroll.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_tab_scroll.custom_minimum_size = Vector2(0, 42)
+	row.add_child(_tab_scroll)
 	_tab_row = Ui.hbox(4)
-	row.add_child(_tab_row)
-	var expand := Control.new()
-	expand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(expand)
+	_tab_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_tab_scroll.add_child(_tab_row)
 	_message_label = Ui.muted("")
 	_message_label.custom_minimum_size.x = 0
 	_message_label.clip_text = true

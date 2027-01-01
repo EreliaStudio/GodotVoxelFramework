@@ -2,6 +2,14 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.50.1] — 2027-01-01
+
+- **Voxel Creator scrollable tab bar**: the creator header now hosts its page tabs in a
+  horizontal `ScrollContainer` and scrolls the active tab into view. Games with many custom
+  pages no longer force the creator shell wider than the viewport, keeping the inspector panel
+  and action buttons fully visible. Extensibility tests: **118** (+1), full suite **1089
+  assertions** green; version 0.50.1.
+
 ## [0.50.0] — 2027-01-01
 
 - **Chunk mesh/collision pipeline performance pass** (no API break):
