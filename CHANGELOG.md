@@ -16,6 +16,8 @@ Stroke-first snapping and segment splitting on point placement.
   into two strokes at the snapped point (the new stroke then attaches to the new shared
   vertex); if the new stroke is rejected (too short/duplicate), the split is rolled back so
   the sketch layer stays unchanged.
+- **Stroke inspector layout**: each point row keeps the point label (`Point 1` / `Point 2`),
+  the three `X`/`Y`/`Z` fields and the lock button on the same line.
 - **Tests**: contract suite 344 assertions (+3) covering stroke-over-grid snap priority,
   exact segment splitting on point placement and grid fallback; full suite **1048
   assertions** green. Docs/version 0.39.0.

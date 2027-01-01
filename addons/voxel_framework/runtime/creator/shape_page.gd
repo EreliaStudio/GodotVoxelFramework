@@ -204,30 +204,28 @@ func _build() -> void:
 	_stroke_title_label = Ui.label("Trait", "CalloutLabel")
 	_stroke_panel.add_child(_stroke_title_label)
 	for point_index in 2:
-		var point_head := Ui.hbox(6)
+		var point_row := Ui.hbox(3)
 		var point_lbl := Ui.muted("Point %d" % (point_index + 1))
-		point_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		point_head.add_child(point_lbl)
-		var lock_btn := Button.new()
-		lock_btn.toggle_mode = true
-		lock_btn.custom_minimum_size = Vector2(30, 26)
-		lock_btn.tooltip_text = "Verrouiller le point %d" % (point_index + 1)
-		Icons.apply_icon(lock_btn, "unlock", lock_btn.tooltip_text, 16)
-		lock_btn.toggled.connect(_on_stroke_lock_toggled.bind(point_index))
-		point_head.add_child(lock_btn)
-		_stroke_lock_buttons.append(lock_btn)
-		_stroke_panel.add_child(point_head)
-		var point_row := Ui.hbox(4)
+		point_lbl.custom_minimum_size.x = 40
+		point_row.add_child(point_lbl)
 		var point_spins: Array = []
 		for axis in 3:
 			var spin := Ui.spin(-100.0, 100.0, 0.01, 0.0, 3)
 			spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			spin.prefix = ["X", "Y", "Z"][axis]
-			spin.get_line_edit().custom_minimum_size.x = 26
+			spin.get_line_edit().custom_minimum_size.x = 16
 			spin.value_changed.connect(_on_stroke_point_spin_changed.bind(point_index, axis))
 			point_row.add_child(spin)
 			point_spins.append(spin)
 		_stroke_point_spins.append(point_spins)
+		var lock_btn := Button.new()
+		lock_btn.toggle_mode = true
+		lock_btn.custom_minimum_size = Vector2(28, 26)
+		lock_btn.tooltip_text = "Verrouiller le point %d" % (point_index + 1)
+		Icons.apply_icon(lock_btn, "unlock", lock_btn.tooltip_text, 16)
+		lock_btn.toggled.connect(_on_stroke_lock_toggled.bind(point_index))
+		point_row.add_child(lock_btn)
+		_stroke_lock_buttons.append(lock_btn)
 		_stroke_panel.add_child(point_row)
 	var length_row := Ui.hbox(6)
 	var length_lbl := Ui.muted("Longueur")
