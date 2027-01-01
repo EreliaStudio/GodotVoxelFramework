@@ -118,8 +118,10 @@ add_child(world)
    connects the pass pipeline as the handler for those requests.
 2. `VoxelGenerator` answers each request: allocates a `VoxelGenerationContext`, runs enabled
    passes in order, hashes the volume and calls
-   `world.supply_chunk_volume(coord, ids, orientations)`. The world meshes/collides the chunk
-   and emits `chunk_loaded` as usual.
+   `world.supply_chunk_volume(coord, ids, orientations)`. The world publishes the volume and
+   emits `chunk_loaded`; with `worker_threads > 1` the initial occlusion mesh and greedy
+   collision are built asynchronously on the worker pool (synchronously with one worker), then
+   `chunk_remeshed` fires when the mesh is installed.
 3. Passes read/write **columns** (`context.column(x, z)`): the first query creates a cached
    `VoxelGenerationColumn` by running every enabled pass with `provides_columns` in order;
    all other passes/chunks reuse it.

@@ -361,9 +361,12 @@ func _run() -> void:
 	_check(int(chunk_info.get("alpha_blend_triangles", 0)) > 0, "chunk stats count alpha_blend triangles separately")
 	var mesh_nodes := 0
 	var has_translucent_node := false
+	var first_mesh_instance_id := 0
 	for child in world.get_children():
 		if child is MeshInstance3D:
 			mesh_nodes += 1
+			if first_mesh_instance_id == 0:
+				first_mesh_instance_id = child.get_instance_id()
 		if str(child.name).contains("Translucent"):
 			has_translucent_node = true
 	_check(mesh_nodes == 1 and not has_translucent_node, "world builds one MeshInstance3D per chunk and no legacy translucent node")
@@ -375,6 +378,11 @@ func _run() -> void:
 	_check(int(stats.get("collision_builds", 0)) == 1, "collision built once for the initial chunk")
 	# Cache reuse when replacing a voxel with another voxel having the same collision geometry.
 	_check(world.set_voxel(Vector3i(0, 0, 0), 2), "replace stone by dirt (render-only id change) succeeds")
+	var reused_mesh_id := 0
+	for child in world.get_children():
+		if child is MeshInstance3D:
+			reused_mesh_id = child.get_instance_id()
+	_check(first_mesh_instance_id != 0 and reused_mesh_id == first_mesh_instance_id, "remeshing a chunk reuses its existing MeshInstance3D node")
 	stats = world.get_stats()
 	_check(int(stats.get("collision_builds", 0)) == 1 and int(stats.get("collision_cache_hits", 0)) >= 1, "collision cache reuses the body when collision geometry is unchanged")
 	_check(world.set_voxel(Vector3i(0, 0, 0), 1), "restore stone voxel")

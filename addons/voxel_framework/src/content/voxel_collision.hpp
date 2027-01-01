@@ -77,6 +77,8 @@ namespace vx
 		std::vector<CollisionShapeSpec> shapes;
 		// voxel registry id -> shape index in `shapes` (absent = no collision).
 		std::unordered_map<int32_t, int32_t> voxel_shape;
+		// Dense cache for low voxel ids (same fast-lookup idea as MeshSpec).
+		std::vector<int32_t> voxel_shape_fast;
 		std::uint64_t version_hash = 0;
 
 		[[nodiscard]] int32_t shape_for_voxel(int32_t voxel_id) const noexcept;
@@ -106,5 +108,6 @@ namespace vx
 	};
 
 	[[nodiscard]] std::uint64_t collision_chunk_signature(const Volume &volume, const CollisionSpec &spec);
+	[[nodiscard]] std::uint64_t collision_volume_signature(const Volume &volume, const CollisionSpec &spec, float voxel_size);
 	[[nodiscard]] CollisionBuildResult build_chunk_collision(const Volume &volume, const CollisionSpec &spec, float voxel_size);
 }

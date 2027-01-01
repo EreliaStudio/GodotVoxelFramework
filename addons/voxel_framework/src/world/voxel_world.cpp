@@ -507,16 +507,18 @@ namespace vx
 		const int64_t count = static_cast<int64_t>(volume.ids.size());
 		godot::PackedInt32Array ids;
 		ids.resize(count);
+		int32_t *ids_ptr = ids.ptrw();
 		for (int64_t i = 0; i < count; ++i)
 		{
-			ids[i] = volume.ids[static_cast<std::size_t>(i)];
+			ids_ptr[i] = volume.ids[static_cast<std::size_t>(i)];
 		}
 		godot::PackedByteArray orientations;
 		orientations.resize(count);
+		uint8_t *orientations_ptr = orientations.ptrw();
+		const bool has_orientations = volume.orientations.size() == volume.ids.size();
 		for (int64_t i = 0; i < count; ++i)
 		{
-			orientations[i] = static_cast<std::uint8_t>(
-				static_cast<std::size_t>(i) < volume.orientations.size() ? (volume.orientations[static_cast<std::size_t>(i)] & 7u) : 0u);
+			orientations_ptr[i] = has_orientations ? static_cast<std::uint8_t>(volume.orientations[static_cast<std::size_t>(i)] & 7u) : 0u;
 		}
 		result["loaded"] = true;
 		result["size"] = volume.size;
@@ -548,12 +550,15 @@ namespace vx
 		}
 		auto volume = std::make_shared<Volume>();
 		volume->allocate(godot::Vector3i(_chunk_size, _chunk_size, _chunk_size));
+		const int32_t *source_ids = ids.ptr();
+		const bool has_source_orientations = !orientations.is_empty();
+		const uint8_t *source_orientations = has_source_orientations ? orientations.ptr() : nullptr;
 		for (int64_t i = 0; i < count; ++i)
 		{
-			volume->ids[static_cast<std::size_t>(i)] = ids[i];
-			if (!orientations.is_empty())
+			volume->ids[static_cast<std::size_t>(i)] = source_ids[i];
+			if (has_source_orientations)
 			{
-				volume->orientations[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(orientations[i] & 7u);
+				volume->orientations[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(source_orientations[i] & 7u);
 			}
 		}
 		std::array<VolumePtr, kDirectionCount> neighbour_volumes;
@@ -562,13 +567,21 @@ namespace vx
 			const std::lock_guard<std::mutex> lock(_mutex);
 			_capture_neighbours_locked(coord, neighbour_volumes, seen_versions);
 		}
+		_requested.erase(coord);
+		if (_worker_threads > 1 && !_workers.empty())
+		{
+			// With a worker pool the freshly supplied volume is published immediately
+			// (so neighbours/edits/streaming see it) while occlusion meshing and greedy
+			// collision generation run on a worker instead of blocking the main thread.
+			_install_chunk_async(coord, std::move(volume), seen_versions);
+			return true;
+		}
 		NeighbourVolumes neighbours;
 		neighbours.volumes = neighbour_volumes;
 		MeshStats stats;
 		const double start = now_ms();
 		const MeshArrays arrays = _main_mesher->build(*volume, neighbours, false, &stats);
 		const double mesh_ms = now_ms() - start;
-		_requested.erase(coord);
 		_record_mesh_stats(stats, mesh_ms);
 		_install_chunk(coord, std::move(volume), arrays, stats, seen_versions);
 		return true;
@@ -623,6 +636,7 @@ namespace vx
 		_last_mesh_stats = MeshStats{};
 		_total_mesh_stats = MeshStats{};
 		_group_materials.clear();
+		_box_shape_cache.clear();
 		_fallback_material = default_shape_material();
 		_collision_spec = std::make_shared<CollisionSpec>();
 		if (_registry.is_valid())
@@ -693,8 +707,16 @@ namespace vx
 			MeshStats stats;
 			result.arrays = mesher.build(*job.target, neighbours, false, &stats);
 			result.stats = stats;
-			result.version = job.version;
 			result.mesh_ms = now_ms() - start;
+			if (job.build_collision && job.collision_spec)
+			{
+				const double collision_start = now_ms();
+				result.collision = build_chunk_collision(*job.target, *job.collision_spec, job.voxel_size);
+				result.collision_signature = collision_volume_signature(*job.target, *job.collision_spec, job.voxel_size);
+				result.has_collision = true;
+				result.collision_ms = now_ms() - collision_start;
+			}
+			result.version = job.version;
 			{
 				const std::lock_guard<std::mutex> lock(_mutex);
 				if (_stop)
@@ -888,7 +910,8 @@ namespace vx
 				{
 					continue;
 				}
-				if (_boundary_planes_interact(*chunk.volume, direction, *it->second.volume))
+				if (chunk.boundary_solid[static_cast<std::size_t>(direction)] &&
+					it->second.boundary_solid[static_cast<std::size_t>(opposite_dir(direction))])
 				{
 					remesh_after_unload.insert(neighbour);
 				}
@@ -1116,6 +1139,8 @@ namespace vx
 		}
 		chunk.collision_built = false;
 		chunk.collision_signature = 0;
+		chunk.collision_volume_version = 0;
+		chunk.collision_spec_version = 0;
 		chunk.collision_boxes = 0;
 		chunk.collision_shapes = 0;
 		chunk.collision_triangles = 0;
@@ -1125,15 +1150,6 @@ namespace vx
 	void VoxelWorld::_apply_mesh(LoadedChunk &chunk, const ChunkCoord &coord, const MeshArrays &arrays)
 	{
 		_loaded_triangles -= chunk.triangles;
-		if (chunk.mesh != nullptr)
-		{
-			if (chunk.mesh->get_parent() == this)
-			{
-				remove_child(chunk.mesh);
-			}
-			chunk.mesh->queue_free();
-			chunk.mesh = nullptr;
-		}
 		chunk.triangles = 0;
 		chunk.alpha_blend_triangles = 0;
 		chunk.vertices = 0;
@@ -1141,32 +1157,66 @@ namespace vx
 		chunk.render_groups = 0;
 		if (arrays.empty())
 		{
+			if (chunk.mesh != nullptr)
+			{
+				if (chunk.mesh->get_parent() == this)
+				{
+					remove_child(chunk.mesh);
+				}
+				chunk.mesh->queue_free();
+				chunk.mesh = nullptr;
+			}
 			return;
 		}
 		const godot::Vector3 origin(
 			static_cast<float>(coord.x * _chunk_size) * _voxel_size,
 			static_cast<float>(coord.y * _chunk_size) * _voxel_size,
 			static_cast<float>(coord.z * _chunk_size) * _voxel_size);
-		godot::MeshInstance3D *mesh_instance = memnew(godot::MeshInstance3D);
-		mesh_instance->set_name("Chunk");
-		mesh_instance->set_mesh(mesh_from_arrays(arrays, _group_materials, _fallback_material));
-		mesh_instance->set_position(origin);
-		add_child(mesh_instance);
-		chunk.mesh = mesh_instance;
-		chunk.triangles = arrays.total_triangle_count();
-		chunk.alpha_blend_triangles = arrays.alpha_blend_triangle_count();
-		chunk.vertices = arrays.vertex_count();
+		godot::Ref<godot::Mesh> mesh = mesh_from_arrays(arrays, _group_materials, _fallback_material);
+		// Remesh reuses the chunk's MeshInstance3D instead of removing/recreating the node
+		// on every edit or neighbour reconciliation.
+		if (chunk.mesh == nullptr)
+		{
+			godot::MeshInstance3D *mesh_instance = memnew(godot::MeshInstance3D);
+			mesh_instance->set_name("Chunk");
+			add_child(mesh_instance);
+			chunk.mesh = mesh_instance;
+		}
+		chunk.mesh->set_position(origin);
+		chunk.mesh->set_mesh(mesh);
+		int triangles = 0;
+		int alpha_blend_triangles = 0;
+		int vertices = 0;
 		int surface_count = 0;
 		for (const SurfaceArrays &surface_entry : arrays.surfaces)
 		{
-			if (!surface_entry.vertices.empty())
+			const int vertex_count = static_cast<int>(surface_entry.vertices.size());
+			if (vertex_count == 0)
 			{
-				++surface_count;
+				continue;
+			}
+			const int triangle_count = vertex_count / 3;
+			triangles += triangle_count;
+			vertices += vertex_count;
+			++surface_count;
+			if (surface_entry.alpha_blend)
+			{
+				alpha_blend_triangles += triangle_count;
 			}
 		}
+		chunk.triangles = triangles;
+		chunk.alpha_blend_triangles = alpha_blend_triangles;
+		chunk.vertices = vertices;
 		chunk.surfaces = surface_count;
 		chunk.render_groups = surface_count;
 		_loaded_triangles += chunk.triangles;
+	}
+
+	bool VoxelWorld::_collision_current(const LoadedChunk &chunk) const noexcept
+	{
+		return chunk.collision_built && _collision_spec &&
+				chunk.collision_volume_version == chunk.volume_version &&
+				chunk.collision_spec_version == _collision_spec->version_hash;
 	}
 
 	void VoxelWorld::_apply_collision(LoadedChunk &chunk, const ChunkCoord &coord, const Volume &volume)
@@ -1176,19 +1226,42 @@ namespace vx
 			_free_collision(chunk);
 			return;
 		}
-		const std::uint64_t signature = collision_chunk_signature(volume, *_collision_spec) ^ (static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(_voxel_size)) << 32);
-		if (chunk.collision_built && chunk.collision_signature == signature)
+		const std::uint64_t spec_version = _collision_spec->version_hash;
+		// Neighbour-driven remeshes do not change the volume: skip the signature hash and
+		// reuse the existing collision body directly.
+		if (_collision_current(chunk))
 		{
 			_collision_cache_hits += 1;
 			return;
 		}
-		_free_collision(chunk);
+		const std::uint64_t signature = collision_volume_signature(volume, *_collision_spec, _voxel_size);
+		if (chunk.collision_built && chunk.collision_spec_version == spec_version && chunk.collision_signature == signature)
+		{
+			chunk.collision_volume_version = chunk.volume_version;
+			_collision_cache_hits += 1;
+			return;
+		}
 		const double start = now_ms();
 		const CollisionBuildResult built = build_chunk_collision(volume, *_collision_spec, _voxel_size);
-		_collision_build_ms = now_ms() - start;
+		_apply_collision_built(chunk, coord, built, signature, chunk.volume_version, spec_version, now_ms() - start);
+	}
+
+	void VoxelWorld::_apply_collision_built(
+		LoadedChunk &chunk,
+		const ChunkCoord &coord,
+		const CollisionBuildResult &built,
+		std::uint64_t signature,
+		std::uint64_t volume_version,
+		std::uint64_t spec_version,
+		double build_ms)
+	{
+		_free_collision(chunk);
+		_collision_build_ms = build_ms;
 		_collision_builds += 1;
 		chunk.collision_signature = signature;
 		chunk.collision_built = true;
+		chunk.collision_volume_version = volume_version;
+		chunk.collision_spec_version = spec_version;
 		chunk.collision_boxes = built.stats.boxes;
 		chunk.collision_shapes = built.stats.shapes;
 		chunk.collision_triangles = built.stats.triangles;
@@ -1208,11 +1281,18 @@ namespace vx
 		body->set_position(origin);
 		for (const CollisionBox &box : built.boxes)
 		{
-			godot::Ref<godot::BoxShape3D> box_ref;
-			box_ref.instantiate();
-			box_ref->set_size(box.maximum - box.minimum);
+			const godot::Vector3 size = box.maximum - box.minimum;
+			const std::array<float, 3> cache_key{size.x, size.y, size.z};
+			auto cached = _box_shape_cache.find(cache_key);
+			if (cached == _box_shape_cache.end())
+			{
+				godot::Ref<godot::BoxShape3D> box_ref;
+				box_ref.instantiate();
+				box_ref->set_size(size);
+				cached = _box_shape_cache.emplace(cache_key, std::move(box_ref)).first;
+			}
 			godot::CollisionShape3D *collision = memnew(godot::CollisionShape3D);
-			collision->set_shape(box_ref);
+			collision->set_shape(cached->second);
 			collision->set_position((box.minimum + box.maximum) * 0.5f);
 			body->add_child(collision);
 		}
@@ -1222,9 +1302,10 @@ namespace vx
 			concave_ref.instantiate();
 			godot::PackedVector3Array faces;
 			faces.resize(static_cast<int64_t>(built.concave_triangles.size()));
+			godot::Vector3 *faces_ptr = faces.ptrw();
 			for (std::size_t i = 0; i < built.concave_triangles.size(); ++i)
 			{
-				faces[static_cast<int64_t>(i)] = built.concave_triangles[i];
+				faces_ptr[i] = built.concave_triangles[i];
 			}
 			concave_ref->set_faces(faces);
 			godot::CollisionShape3D *collision = memnew(godot::CollisionShape3D);
@@ -1254,6 +1335,7 @@ namespace vx
 		chunk.volume = volume;
 		chunk.volume_version = ++_next_version;
 		chunk.mesh_version = ++_next_version;
+		chunk.boundary_solid = _compute_boundary_solid(*volume);
 		_chunks.emplace(coord, std::move(chunk));
 		LoadedChunk &stored = _chunks.find(coord)->second;
 		_apply_mesh(stored, coord, arrays);
@@ -1263,11 +1345,40 @@ namespace vx
 		_reconcile_loaded_chunk(coord, *stored.volume, seen_neighbour_versions);
 	}
 
+	void VoxelWorld::_install_chunk_async(
+		const ChunkCoord &coord,
+		VolumePtr volume,
+		const std::array<std::uint64_t, kDirectionCount> &seen_neighbour_versions)
+	{
+		if (_chunks.find(coord) != _chunks.end())
+		{
+			return;
+		}
+		LoadedChunk chunk;
+		chunk.volume = volume;
+		chunk.volume_version = ++_next_version;
+		chunk.mesh_version = ++_next_version;
+		chunk.boundary_solid = _compute_boundary_solid(*volume);
+		_chunks.emplace(coord, std::move(chunk));
+		LoadedChunk &stored = _chunks.find(coord)->second;
+		_publish_snapshot(coord, stored.volume, stored.volume_version);
+		_queue_remesh(coord, -1000000);
+		emit_signal("chunk_loaded", godot::Vector3i(coord.x, coord.y, coord.z));
+		_reconcile_loaded_chunk(coord, *stored.volume, seen_neighbour_versions);
+	}
+
 	void VoxelWorld::_reconcile_loaded_chunk(
 		const ChunkCoord &coord,
 		const Volume &volume,
 		const std::array<std::uint64_t, kDirectionCount> &seen_neighbour_versions)
 	{
+		(void)volume;
+		const auto self_it = _chunks.find(coord);
+		if (self_it == _chunks.end())
+		{
+			return;
+		}
+		const std::array<bool, kDirectionCount> &self_flags = self_it->second.boundary_solid;
 		bool self_dirty = false;
 		for (int direction = 0; direction < kDirectionCount; ++direction)
 		{
@@ -1277,7 +1388,8 @@ namespace vx
 			{
 				continue;
 			}
-			if (!_boundary_planes_interact(volume, direction, *it->second.volume))
+			if (!self_flags[static_cast<std::size_t>(direction)] ||
+				!it->second.boundary_solid[static_cast<std::size_t>(opposite_dir(direction))])
 			{
 				continue;
 			}
@@ -1306,6 +1418,12 @@ namespace vx
 		job.coord = coord;
 		job.version = it->second.mesh_version;
 		job.cost = cost;
+		if (_collision_enabled && _collision_spec && !_collision_current(it->second))
+		{
+			job.build_collision = true;
+			job.collision_spec = _collision_spec;
+			job.voxel_size = _voxel_size;
+		}
 		{
 			const std::lock_guard<std::mutex> lock(_mutex);
 			VolumePtr target;
@@ -1378,11 +1496,43 @@ namespace vx
 		_apply_mesh(chunk, result.coord, result.arrays);
 		if (chunk.volume)
 		{
-			_apply_collision(chunk, result.coord, *chunk.volume);
+			if (!_collision_enabled || !_collision_spec)
+			{
+				_free_collision(chunk);
+			}
+			else if (_collision_current(chunk))
+			{
+				_collision_cache_hits += 1;
+			}
+			else if (result.has_collision)
+			{
+				_apply_collision_built(
+					chunk,
+					result.coord,
+					result.collision,
+					result.collision_signature,
+					chunk.volume_version,
+					_collision_spec->version_hash,
+					result.collision_ms);
+			}
+			else
+			{
+				_apply_collision(chunk, result.coord, *chunk.volume);
+			}
 		}
 		_record_mesh_stats(result.stats, result.mesh_ms);
 		_remeshed_chunks += 1;
 		emit_signal("chunk_remeshed", godot::Vector3i(result.coord.x, result.coord.y, result.coord.z));
+	}
+
+	std::array<bool, kDirectionCount> VoxelWorld::_compute_boundary_solid(const Volume &volume) const noexcept
+	{
+		std::array<bool, kDirectionCount> result{};
+		for (int direction = 0; direction < kDirectionCount; ++direction)
+		{
+			result[static_cast<std::size_t>(direction)] = _boundary_layer_has_solid(volume, direction);
+		}
+		return result;
 	}
 
 	bool VoxelWorld::_boundary_layer_has_solid(const Volume &volume, int direction) const noexcept
@@ -1486,11 +1636,6 @@ namespace vx
 		}
 	}
 
-	bool VoxelWorld::_boundary_planes_interact(const Volume &a, int direction, const Volume &b) const noexcept
-	{
-		return _boundary_layer_has_solid(a, direction) && _boundary_layer_has_solid(b, opposite_dir(direction));
-	}
-
 	void VoxelWorld::_process(double delta)
 	{
 		(void)delta;
@@ -1521,6 +1666,10 @@ namespace vx
 			const Volume &old_volume = *chunk.volume;
 			auto new_volume = std::make_shared<Volume>(old_volume);
 			bool changed = false;
+			std::array<bool, kDirectionCount> touched{};
+			const int max_x = old_volume.size.x - 1;
+			const int max_y = old_volume.size.y - 1;
+			const int max_z = old_volume.size.z - 1;
 			for (const LocalEdit &edit : list)
 			{
 				if (!new_volume->in_bounds(edit.x, edit.y, edit.z))
@@ -1531,12 +1680,36 @@ namespace vx
 				const int index = new_volume->index(edit.x, edit.y, edit.z);
 				const std::uint8_t new_orientation = edit.id == 0 ? 0 : static_cast<std::uint8_t>(edit.orientation & 7u);
 				const std::uint8_t old_orientation = new_volume->orientations.empty()
-														 ? 0
-														 : static_cast<std::uint8_t>(new_volume->orientations[static_cast<std::size_t>(index)] & 7u);
+													 ? 0
+													 : static_cast<std::uint8_t>(new_volume->orientations[static_cast<std::size_t>(index)] & 7u);
 				const std::int32_t old_id = new_volume->ids[static_cast<std::size_t>(index)];
 				if (old_id != edit.id || old_orientation != new_orientation)
 				{
 					changed = true;
+					if (edit.x == 0)
+					{
+						touched[DirNx] = true;
+					}
+					else if (edit.x == max_x)
+					{
+						touched[DirPx] = true;
+					}
+					if (edit.y == 0)
+					{
+						touched[DirNy] = true;
+					}
+					else if (edit.y == max_y)
+					{
+						touched[DirPy] = true;
+					}
+					if (edit.z == 0)
+					{
+						touched[DirNz] = true;
+					}
+					else if (edit.z == max_z)
+					{
+						touched[DirPz] = true;
+					}
 					if (applied_edits != nullptr)
 					{
 						godot::Dictionary entry;
@@ -1553,21 +1726,27 @@ namespace vx
 			{
 				continue;
 			}
-			std::array<bool, kDirectionCount> old_has{};
-			std::array<bool, kDirectionCount> new_has{};
+			// Only boundary planes actually touched by an edit can change neighbour occlusion;
+			// interior edits no longer rescan all six boundary layers or remesh neighbours.
+			const std::array<bool, kDirectionCount> old_has = chunk.boundary_solid;
+			std::array<bool, kDirectionCount> new_has = chunk.boundary_solid;
 			for (int direction = 0; direction < kDirectionCount; ++direction)
 			{
-				old_has[static_cast<std::size_t>(direction)] = _boundary_layer_has_solid(old_volume, direction);
-				new_has[static_cast<std::size_t>(direction)] = _boundary_layer_has_solid(*new_volume, direction);
+				const std::size_t d = static_cast<std::size_t>(direction);
+				if (touched[d])
+				{
+					new_has[d] = _boundary_layer_has_solid(*new_volume, direction);
+				}
 			}
 			chunk.volume = new_volume;
 			chunk.volume_version = ++_next_version;
+			chunk.boundary_solid = new_has;
 			_publish_snapshot(key, chunk.volume, chunk.volume_version);
 			dirty.insert(key);
 			for (int direction = 0; direction < kDirectionCount; ++direction)
 			{
 				const std::size_t d = static_cast<std::size_t>(direction);
-				if (!old_has[d] && !new_has[d])
+				if (!touched[d] || (!old_has[d] && !new_has[d]))
 				{
 					continue;
 				}
@@ -1577,7 +1756,7 @@ namespace vx
 				{
 					continue;
 				}
-				if (_boundary_layer_has_solid(*neighbour_it->second.volume, opposite_dir(direction)))
+				if (neighbour_it->second.boundary_solid[static_cast<std::size_t>(opposite_dir(direction))])
 				{
 					dirty.insert(neighbour);
 				}

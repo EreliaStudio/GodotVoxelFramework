@@ -310,9 +310,51 @@ func _run() -> void:
 	var reuse_count := int(edge_stats.get("occlusion_cache_hits", 0)) + int(edge_stats.get("total_occlusion_local_hits", 0))
 	_check(cache_entries_before >= 1 and int(edge_stats.get("occlusion_cache_entries", 0)) == cache_entries_before, "occlusion cache keeps the pair entries across remeshes")
 	_check(reuse_count >= 1, "repeated cube/slab remesh reuses cached occlusion results (hits/local=%d)" % reuse_count)
+	# Interior edit in chunk A (not touching its +X boundary) must not dirty adjacent chunk B.
+	var neighbour_before: Dictionary = edge.get_chunk_info(Vector3i(1, 0, 0))
+	edge.set_voxel(Vector3i(3, 0, 0), 7)
+	var neighbour_after: Dictionary = edge.get_chunk_info(Vector3i(1, 0, 0))
+	_check(edge.get_chunk_info(Vector3i(0, 0, 0)).triangles == 24 and neighbour_after.mesh_version == neighbour_before.mesh_version and neighbour_after.triangles == 10 and edge.get_stats().loaded_triangles == 34, "an interior edit does not rescan borders or remesh a solid-boundary neighbour")
 	edge.queue_free()
 	server_gen.detach()
 	server.queue_free()
+	await process_frame
+	await process_frame
+
+	# ------------------------------------------------------------------
+	# 5. Worker-pool async initial meshing/collision for supplied chunks.
+	# ------------------------------------------------------------------
+	var async_world := VoxelWorld.new()
+	async_world.set_chunk_size(8)
+	async_world.set_view_distance(0)
+	async_world.set_vertical_radius(0)
+	async_world.set_worker_threads(2)
+	async_world.set_stream_center(Vector3(4.5, 4.5, 4.5))
+	async_world.set_registry(registry)
+	root.add_child(async_world)
+	var async_requests: Array = []
+	async_world.chunk_requested.connect(func(coord): async_requests.append(coord))
+	for _frame in 10:
+		await process_frame
+		if not async_requests.is_empty():
+			break
+	var async_loaded_signals := [0]
+	async_world.chunk_loaded.connect(func(_coord): async_loaded_signals[0] += 1)
+	var async_ids := _zero_ids(512)
+	async_ids[0] = 7
+	var async_ok := async_world.supply_chunk_volume(Vector3i(0, 0, 0), async_ids, _zero_orientations(512))
+	var async_immediate: Dictionary = async_world.get_chunk_info(Vector3i(0, 0, 0))
+	var async_deferred: bool = async_ok and async_loaded_signals[0] == 1 and bool(async_immediate.get("loaded", false)) and not bool(async_immediate.get("has_mesh", true)) and int(async_world.get_stats().get("pending_remesh", 0)) >= 1
+	var async_ready := false
+	for _frame in 240:
+		await process_frame
+		var async_info_now: Dictionary = async_world.get_chunk_info(Vector3i(0, 0, 0))
+		if bool(async_info_now.get("has_mesh", false)) and bool(async_info_now.get("collision_built", false)) and int(async_world.get_stats().get("pending_remesh", 0)) == 0:
+			async_ready = true
+			break
+	var async_info: Dictionary = async_world.get_chunk_info(Vector3i(0, 0, 0))
+	_check(async_deferred and async_ready and int(async_info.get("triangles", 0)) == 12 and int(async_info.get("collision_boxes", 0)) == 1 and int(async_world.get_stats().get("collision_builds", 0)) == 1, "worker-thread pool meshes and builds collision for a supplied chunk asynchronously while loading its volume immediately")
+	async_world.queue_free()
 	await process_frame
 	await process_frame
 

@@ -184,9 +184,10 @@ namespace vx
 		{
 			std::vector<godot::Ref<VoxelMaterial>> representatives;
 			std::vector<godot::String> keys;
-			int group_for_material(const godot::String &material_id) const;
 		};
-		[[nodiscard]] RenderGroups _build_render_groups() const;
+		mutable RenderGroups _render_groups_cache;
+		mutable bool _render_groups_dirty = true;
+		[[nodiscard]] const RenderGroups &_build_render_groups() const;
 		[[nodiscard]] godot::Ref<godot::Shader> _get_base_shader(bool alpha_blend) const;
 
 	protected:

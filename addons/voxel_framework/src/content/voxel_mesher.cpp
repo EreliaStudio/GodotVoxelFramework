@@ -179,6 +179,11 @@ namespace vx
 			{
 				append_polygon_triangles(entry.inner, polygon);
 			}
+			entry.has_geometry = entry.has_inner || entry.is_full_cube;
+			for (int d = 0; d < kDirectionCount && !entry.has_geometry; ++d)
+			{
+				entry.has_geometry = entry.has_outer[static_cast<std::size_t>(d)];
+			}
 			slot.emplace(std::move(entry));
 			if (stats != nullptr)
 			{
@@ -246,12 +251,7 @@ namespace vx
 			shape = &_spec->fallback_shape();
 		}
 		const CellTemplate &entry = _get_template(*shape, orientation, stats);
-		bool has_geometry = entry.has_inner || entry.is_full_cube;
-		for (int d = 0; d < kDirectionCount && !has_geometry; ++d)
-		{
-			has_geometry = entry.has_outer[static_cast<std::size_t>(d)];
-		}
-		return has_geometry ? &entry : nullptr;
+		return entry.has_geometry ? &entry : nullptr;
 	}
 
 	bool Mesher::_fully_occludes(CellTemplate &blocker, int direction)
@@ -363,7 +363,8 @@ namespace vx
 		const bool has_orientations = volume.orientations.size() == volume.ids.size();
 		st->cells = static_cast<std::uint64_t>(static_cast<std::size_t>(dx) * static_cast<std::size_t>(y_limit) * static_cast<std::size_t>(dz));
 
-		std::vector<CellTemplate *> cell_templates(cell_count, nullptr);
+		_cell_templates.assign(cell_count, nullptr);
+		std::vector<CellTemplate *> &cell_templates = _cell_templates;
 		for (int z = 0; z < dz; ++z)
 		{
 			for (int y = 0; y < y_limit; ++y)
@@ -386,12 +387,7 @@ namespace vx
 														 ? static_cast<std::uint8_t>(volume.orientations[index] & 7u)
 														 : 0u;
 					CellTemplate &entry = _get_template(*shape, orientation, st);
-					bool has_geometry = entry.has_inner || entry.is_full_cube;
-					for (int d = 0; d < kDirectionCount && !has_geometry; ++d)
-					{
-						has_geometry = entry.has_outer[static_cast<std::size_t>(d)];
-					}
-					if (!has_geometry)
+					if (!entry.has_geometry)
 					{
 						continue;
 					}

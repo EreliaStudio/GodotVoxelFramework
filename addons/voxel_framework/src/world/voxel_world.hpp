@@ -10,6 +10,7 @@
 #include <thread>
 #include <vector>
 
+#include <godot_cpp/classes/box_shape3d.hpp>
 #include <godot_cpp/classes/collision_shape3d.hpp>
 #include <godot_cpp/classes/material.hpp>
 #include <godot_cpp/classes/mesh_instance3d.hpp>
@@ -108,6 +109,9 @@ namespace vx
 			VolumePtr target;
 			std::array<VolumePtr, kDirectionCount> neighbours{};
 			std::int64_t cost = 0;
+			bool build_collision = false;
+			CollisionSpecPtr collision_spec;
+			float voxel_size = 1.0f;
 		};
 
 		struct ChunkResult
@@ -117,6 +121,10 @@ namespace vx
 			MeshArrays arrays;
 			MeshStats stats;
 			double mesh_ms = 0.0;
+			bool has_collision = false;
+			CollisionBuildResult collision;
+			std::uint64_t collision_signature = 0;
+			double collision_ms = 0.0;
 		};
 
 		struct LoadedChunk
@@ -131,8 +139,11 @@ namespace vx
 			int vertices = 0;
 			int surfaces = 0;
 			int render_groups = 0;
+			std::array<bool, kDirectionCount> boundary_solid{};
 			bool collision_built = false;
 			std::uint64_t collision_signature = 0;
+			std::uint64_t collision_volume_version = 0;
+			std::uint64_t collision_spec_version = 0;
 			int collision_boxes = 0;
 			int collision_shapes = 0;
 			int collision_triangles = 0;
@@ -181,6 +192,8 @@ namespace vx
 		std::vector<godot::Ref<godot::Material>> _group_materials;
 		godot::Ref<godot::Material> _fallback_material;
 		CollisionSpecPtr _collision_spec;
+		// Shared BoxShape3D resources keyed by size (greedy boxes repeat sizes a lot).
+		std::map<std::array<float, 3>, godot::Ref<godot::BoxShape3D>> _box_shape_cache;
 		std::map<ChunkCoord, LoadedChunk> _chunks;
 		std::uint64_t _next_version = 0;
 
@@ -218,6 +231,10 @@ namespace vx
 			const MeshArrays &arrays,
 			const MeshStats &stats,
 			const std::array<std::uint64_t, kDirectionCount> &seen_neighbour_versions);
+		void _install_chunk_async(
+			const ChunkCoord &coord,
+			VolumePtr volume,
+			const std::array<std::uint64_t, kDirectionCount> &seen_neighbour_versions);
 		void _reconcile_loaded_chunk(
 			const ChunkCoord &coord,
 			const Volume &volume,
@@ -239,8 +256,17 @@ namespace vx
 		void _free_collision(LoadedChunk &chunk);
 		void _apply_mesh(LoadedChunk &chunk, const ChunkCoord &coord, const MeshArrays &arrays);
 		void _apply_collision(LoadedChunk &chunk, const ChunkCoord &coord, const Volume &volume);
+		void _apply_collision_built(
+			LoadedChunk &chunk,
+			const ChunkCoord &coord,
+			const CollisionBuildResult &built,
+			std::uint64_t signature,
+			std::uint64_t volume_version,
+			std::uint64_t spec_version,
+			double build_ms);
+		[[nodiscard]] std::array<bool, kDirectionCount> _compute_boundary_solid(const Volume &volume) const noexcept;
+		[[nodiscard]] bool _collision_current(const LoadedChunk &chunk) const noexcept;
 		[[nodiscard]] bool _boundary_layer_has_solid(const Volume &volume, int direction) const noexcept;
-		[[nodiscard]] bool _boundary_planes_interact(const Volume &a, int direction, const Volume &b) const noexcept;
 
 		void _publish_snapshot(const ChunkCoord &coord, const VolumePtr &volume, std::uint64_t volume_version);
 		void _remove_snapshot(const ChunkCoord &coord);

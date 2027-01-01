@@ -72,6 +72,7 @@ namespace vx
 			std::array<bool, kDirectionCount> full_face{};
 			std::array<std::int8_t, kDirectionCount> fully_occludes{};
 			bool isolated_built = false;
+			bool has_geometry = false;
 			bool has_inner = false;
 			bool is_full_cube = false;
 			bool alpha_blend = false;
@@ -82,6 +83,7 @@ namespace vx
 		std::shared_ptr<OcclusionCache> _cache;
 		float _tolerance = kOcclusionTolerance;
 		std::vector<std::array<std::optional<CellTemplate>, 8>> _templates;
+		std::vector<CellTemplate *> _cell_templates;
 		std::unordered_map<std::uint64_t, std::shared_ptr<const OcclusionResult>> _local_occlusion;
 		static constexpr std::size_t kLocalOcclusionLimit = 4096;
 

@@ -242,7 +242,6 @@ namespace vx
 		{
 			const int axis = direction / 2;
 			const int u_dim = axis == 0 ? 1 : 0;
-			const int v_dim = axis == 2 ? 1 : 2;
 			const float c[3] = {unit_corner.x, unit_corner.y, unit_corner.z};
 			Vector3 result;
 			float *dst[3] = {&result.x, &result.y, &result.z};
@@ -749,6 +748,14 @@ namespace vx
 
 	int32_t CollisionSpec::shape_for_voxel(int32_t voxel_id) const noexcept
 	{
+		if (voxel_id <= 0)
+		{
+			return -1;
+		}
+		if (static_cast<std::size_t>(voxel_id) < voxel_shape_fast.size())
+		{
+			return voxel_shape_fast[static_cast<std::size_t>(voxel_id)];
+		}
 		const auto it = voxel_shape.find(voxel_id);
 		return it == voxel_shape.end() ? -1 : it->second;
 	}
@@ -768,17 +775,31 @@ namespace vx
 
 	std::uint64_t collision_chunk_signature(const Volume &volume, const CollisionSpec &spec)
 	{
-		std::uint64_t hash = 1469598103934665603ull;
-		hash_mix(hash, static_cast<std::uint64_t>(static_cast<std::uint32_t>(volume.size.x)));
-		hash_mix(hash, static_cast<std::uint64_t>(static_cast<std::uint32_t>(volume.size.y)));
-		hash_mix(hash, static_cast<std::uint64_t>(static_cast<std::uint32_t>(volume.size.z)));
-		hash_mix(hash, spec.version_hash);
+		// Fast non-cryptographic mix over collision-relevant cells only: empty cells are
+		// skipped and each shape/orientation pair is looked up in the dense voxel cache.
+		// The cell index is folded in so moving a voxel changes the signature.
+		std::uint64_t hash = spec.version_hash ^ (static_cast<std::uint64_t>(static_cast<std::uint32_t>(volume.size.x)) << 1) ^
+							 (static_cast<std::uint64_t>(static_cast<std::uint32_t>(volume.size.y)) << 17) ^
+							 (static_cast<std::uint64_t>(static_cast<std::uint32_t>(volume.size.z)) << 33);
+		const bool has_orientations = volume.orientations.size() == volume.ids.size();
 		for (std::size_t i = 0; i < volume.ids.size(); ++i)
 		{
-			const std::uint8_t orientation = i < volume.orientations.size() ? static_cast<std::uint8_t>(volume.orientations[i] & 7u) : 0u;
-			hash_mix(hash, spec.cell_key(volume.ids[i], orientation));
+			const int32_t id = volume.ids[i];
+			if (id == 0)
+			{
+				continue;
+			}
+			const std::uint8_t orientation = has_orientations ? static_cast<std::uint8_t>(volume.orientations[i] & 7u) : 0u;
+			const std::uint64_t cell_key = spec.cell_key(id, orientation);
+			const std::uint64_t packed = (static_cast<std::uint64_t>(i) << 32) ^ cell_key;
+			hash ^= packed + 0x9e3779b97f4a7c15ull + (hash << 6) + (hash >> 2);
 		}
 		return hash == 0 ? 1u : hash;
+	}
+
+	std::uint64_t collision_volume_signature(const Volume &volume, const CollisionSpec &spec, float voxel_size)
+	{
+		return collision_chunk_signature(volume, spec) ^ (static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(voxel_size)) << 32);
 	}
 
 	CollisionBuildResult build_chunk_collision(const Volume &volume, const CollisionSpec &spec, float voxel_size)

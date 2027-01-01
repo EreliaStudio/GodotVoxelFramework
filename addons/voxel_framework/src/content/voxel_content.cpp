@@ -2333,6 +2333,7 @@ namespace vx
 	void VoxelRegistry::set_materials(const godot::Array &materials)
 	{
 		_materials = materials;
+		_render_groups_dirty = true;
 		emit_changed();
 	}
 
@@ -2346,6 +2347,7 @@ namespace vx
 		if (material.is_valid())
 		{
 			_materials.push_back(material);
+			_render_groups_dirty = true;
 			emit_changed();
 		}
 	}
@@ -2458,9 +2460,13 @@ namespace vx
 		return errors;
 	}
 
-	VoxelRegistry::RenderGroups VoxelRegistry::_build_render_groups() const
+	const VoxelRegistry::RenderGroups &VoxelRegistry::_build_render_groups() const
 	{
-		RenderGroups groups;
+		if (!_render_groups_dirty)
+		{
+			return _render_groups_cache;
+		}
+		_render_groups_cache = RenderGroups{};
 		for (int64_t i = 0; i < _materials.size(); ++i)
 		{
 			const godot::Ref<VoxelMaterial> material = _materials[i];
@@ -2470,7 +2476,7 @@ namespace vx
 			}
 			const godot::String key = material->render_group_key();
 			bool found = false;
-			for (const godot::String &existing : groups.keys)
+			for (const godot::String &existing : _render_groups_cache.keys)
 			{
 				if (existing == key)
 				{
@@ -2480,17 +2486,12 @@ namespace vx
 			}
 			if (!found)
 			{
-				groups.keys.push_back(key);
-				groups.representatives.push_back(material);
+				_render_groups_cache.keys.push_back(key);
+				_render_groups_cache.representatives.push_back(material);
 			}
 		}
-		return groups;
-	}
-
-	int VoxelRegistry::RenderGroups::group_for_material(const godot::String &material_id) const
-	{
-		(void)material_id;
-		return -1;
+		_render_groups_dirty = false;
+		return _render_groups_cache;
 	}
 
 	godot::Ref<godot::Shader> VoxelRegistry::_get_base_shader(bool alpha_blend) const
@@ -2546,7 +2547,7 @@ namespace vx
 
 	godot::Ref<godot::ShaderMaterial> VoxelRegistry::make_material_for_group(int group) const
 	{
-		const RenderGroups groups = _build_render_groups();
+		const RenderGroups &groups = _build_render_groups();
 		if (group < 0 || static_cast<std::size_t>(group) >= groups.representatives.size())
 		{
 			return make_fallback_material();
@@ -2571,7 +2572,7 @@ namespace vx
 	MeshSpec VoxelRegistry::make_mesh_spec() const
 	{
 		MeshSpec spec;
-		const RenderGroups groups = _build_render_groups();
+		const RenderGroups &groups = _build_render_groups();
 		spec.render_group_count = static_cast<std::int32_t>(groups.representatives.size());
 		for (int64_t i = 0; i < _definitions.size(); ++i)
 		{
@@ -2727,6 +2728,23 @@ namespace vx
 			version *= 1099511628211ull;
 		}
 		spec.version_hash = version == 0 ? 1u : version;
+		int32_t max_voxel_id = -1;
+		for (const auto &[voxel_id, shape_index] : spec.voxel_shape)
+		{
+			max_voxel_id = std::max(max_voxel_id, voxel_id);
+		}
+		if (max_voxel_id >= 0)
+		{
+			const std::size_t lookup_size = static_cast<std::size_t>(max_voxel_id) + 1;
+			spec.voxel_shape_fast.assign(std::min<std::size_t>(lookup_size, 4096), -1);
+			for (const auto &[voxel_id, shape_index] : spec.voxel_shape)
+			{
+				if (voxel_id > 0 && static_cast<std::size_t>(voxel_id) < spec.voxel_shape_fast.size())
+				{
+					spec.voxel_shape_fast[static_cast<std::size_t>(voxel_id)] = shape_index;
+				}
+			}
+		}
 		return spec;
 	}
 
@@ -2775,16 +2793,20 @@ namespace vx
 			normals.resize(count);
 			uvs.resize(count);
 			flipbook.resize(count * 4);
+			godot::Vector3 *vertex_ptr = vertices.ptrw();
+			godot::Vector3 *normal_ptr = normals.ptrw();
+			godot::Vector2 *uv_ptr = uvs.ptrw();
+			float *flipbook_ptr = flipbook.ptrw();
 			for (int64_t i = 0; i < count; ++i)
 			{
 				const MeshVertex &vertex = surface_source.vertices[static_cast<std::size_t>(i)];
-				vertices[i] = vertex.position;
-				normals[i] = vertex.normal;
-				uvs[i] = vertex.uv;
-				flipbook[i * 4 + 0] = vertex.flipbook.start_tile;
-				flipbook[i * 4 + 1] = vertex.flipbook.frame_count;
-				flipbook[i * 4 + 2] = vertex.flipbook.frame_stride;
-				flipbook[i * 4 + 3] = vertex.flipbook.duration;
+				vertex_ptr[i] = vertex.position;
+				normal_ptr[i] = vertex.normal;
+				uv_ptr[i] = vertex.uv;
+				flipbook_ptr[i * 4 + 0] = vertex.flipbook.start_tile;
+				flipbook_ptr[i * 4 + 1] = vertex.flipbook.frame_count;
+				flipbook_ptr[i * 4 + 2] = vertex.flipbook.frame_stride;
+				flipbook_ptr[i * 4 + 3] = vertex.flipbook.duration;
 			}
 			godot::Dictionary surface_dict;
 			surface_dict["group"] = surface_source.group;

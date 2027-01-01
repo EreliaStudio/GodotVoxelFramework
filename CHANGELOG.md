@@ -2,6 +2,33 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.50.0] — 2027-01-01
+
+- **Chunk mesh/collision pipeline performance pass** (no API break):
+  - **Worker-pool initial chunk meshing + collision**: with `worker_threads > 1`,
+    `supply_chunk_volume` now publishes the volume immediately (chunk is loaded, streaming,
+    neighbours and edits see it) and queues its initial occlusion-mesh + greedy-collision job on
+    the worker pool instead of meshing synchronously on the main thread. Workers return
+    `CollisionBuildResult` data; Godot nodes/resources are still created on the main thread.
+    With 1 worker or no active pool the path stays synchronous. Benchmark on a dense 16³ mixed
+    chunk: main-thread `supply_chunk_volume` call 2.66 ms → 0.02 ms with 2 workers (mesh/collision
+    work moves off-thread).
+  - **Collision cache**: dense voxel→shape lookup table, fast collision-only signature over
+    non-empty cells, volume/spec version fast path (neighbour-only remeshes skip signature
+    scanning), collision data passed straight from workers, and shared `BoxShape3D` resources
+    cached by box size.
+  - **Boundary masks + targeted edits**: each chunk caches 6 boundary solid flags; streaming
+    reconciliation/unload uses them instead of rescanning layers; edits only recompute touched
+    boundary planes and no longer dirty solid-boundary neighbours for interior edits.
+  - **Mesher/mesh application**: cached `has_geometry` per cell template, reusable cell-template
+    scratch buffer per mesher thread, single-pass chunk surface stats, raw-pointer packing for
+    mesh/collision/volume arrays, and reusable `MeshInstance3D` nodes on remesh.
+  - **Registry/lights**: cached material render groups in `VoxelRegistry`; `VoxelLightManager`
+    skips chunk export/rescan when `volume_version` is unchanged and caches normalized light
+    profiles per voxel id.
+  - Tests: voxel slice **86** (+1), streaming **60** (+2), full suite **1088 assertions** green;
+    version 0.50.0.
+
 ## [0.49.0] — 2027-01-01
 
 - **Animation timing settings + infinite scrollable timeline**: each animation now exposes a

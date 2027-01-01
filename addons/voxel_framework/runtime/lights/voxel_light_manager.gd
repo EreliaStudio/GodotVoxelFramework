@@ -20,6 +20,8 @@ var camera: Camera3D
 
 var _bound_world: VoxelWorld
 var _chunk_lights: Dictionary = {}
+var _chunk_versions: Dictionary = {}
+var _profile_cache: Dictionary = {}
 var _active: Array = []
 var _pool: Array[Light3D] = []
 var _time := 0.0
@@ -61,6 +63,8 @@ func _bind_world(new_world: VoxelWorld) -> void:
 	if _bound_world != null and is_instance_valid(_bound_world):
 		_disconnect_world(_bound_world)
 	_chunk_lights.clear()
+	_chunk_versions.clear()
+	_profile_cache.clear()
 	_bound_world = new_world
 	if _bound_world != null:
 		_connect_world(_bound_world)
@@ -97,6 +101,7 @@ func _disconnect_world(w: VoxelWorld) -> void:
 
 func _scan_all_chunks() -> void:
 	_chunk_lights.clear()
+	_chunk_versions.clear()
 	if _bound_world == null:
 		return
 	for chunk_coord in _bound_world.get_loaded_chunks():
@@ -141,16 +146,39 @@ func _on_voxel_changed(cell: Vector3i, _id: int) -> void:
 	refresh()
 
 
+func _cached_light_profile(registry: VoxelRegistry, voxel_id: int) -> Dictionary:
+	if _profile_cache.has(voxel_id):
+		return _profile_cache[voxel_id]
+	var definition: VoxelDefinition = registry.get_definition(voxel_id)
+	var light: Dictionary = definition.get_light() if definition != null else {}
+	var profile: Dictionary = _normalize_profile(light) if not light.is_empty() else {}
+	_profile_cache[voxel_id] = profile
+	return profile
+
+
 func _rescan_chunk(chunk_coord: Vector3i) -> void:
 	if _bound_world == null:
 		_chunk_lights.erase(chunk_coord)
-		return
-	var exported: Dictionary = _bound_world.export_chunk_volume(chunk_coord)
-	if not bool(exported.get("loaded", false)):
-		_chunk_lights.erase(chunk_coord)
+		_chunk_versions.erase(chunk_coord)
 		return
 	var registry: VoxelRegistry = _bound_world.get_registry()
 	if registry == null:
+		_chunk_lights.erase(chunk_coord)
+		_chunk_versions.erase(chunk_coord)
+		return
+	# A remesh triggered only by a neighbour does not change the volume: skip the full
+	# export/scan when the chunk volume_version is unchanged.
+	var chunk_info: Dictionary = _bound_world.get_chunk_info(chunk_coord)
+	if not bool(chunk_info.get("loaded", false)):
+		_chunk_lights.erase(chunk_coord)
+		_chunk_versions.erase(chunk_coord)
+		return
+	var volume_version := int(chunk_info.get("volume_version", 0))
+	if _chunk_versions.get(chunk_coord, -1) == volume_version and _chunk_lights.has(chunk_coord):
+		return
+	_chunk_versions[chunk_coord] = volume_version
+	var exported: Dictionary = _bound_world.export_chunk_volume(chunk_coord)
+	if not bool(exported.get("loaded", false)):
 		_chunk_lights.erase(chunk_coord)
 		return
 	var size: Vector3i = exported.get("size", Vector3i.ZERO)
@@ -166,14 +194,10 @@ func _rescan_chunk(chunk_coord: Vector3i) -> void:
 					var id := int(ids[index])
 					if id == 0:
 						continue
-					var definition: VoxelDefinition = registry.get_definition(id)
-					if definition == null:
-						continue
-					var light: Dictionary = definition.get_light()
-					if light.is_empty():
+					var profile := _cached_light_profile(registry, id)
+					if profile.is_empty():
 						continue
 					var orientation: int = (int(orientations[index]) & 7) if index < orientations.size() else 0
-					var profile := _normalize_profile(light)
 					var cell := Vector3i(chunk_coord.x * size.x + x, chunk_coord.y * size.y + y, chunk_coord.z * size.z + z)
 					var local_offset: Vector3 = _transform_vector(profile["offset"], orientation, true)
 					var world_pos := Vector3((float(cell.x) + local_offset.x) * voxel_size, (float(cell.y) + local_offset.y) * voxel_size, (float(cell.z) + local_offset.z) * voxel_size)

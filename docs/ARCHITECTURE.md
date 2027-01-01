@@ -274,17 +274,23 @@ through `opened`/`closed` (the studio handles mouse capture and cameras itself).
 
 `VoxelWorld` runs `worker_threads` (1–4, default 2) C++ workers. Each worker owns a persistent
 `Mesher` (template cache + local occlusion cache) sharing the world's thread-safe
-`OcclusionCache` and immutable `MeshSpec`. Pending jobs are occlusion remeshes; they sit in a
-priority heap ordered by observer-weighted chunk cost. Each remesh job receives captured
-shared `shared_ptr<const Volume>` target/neighbour snapshots under a short mutex and meshes with
-cross-chunk occlusion. The main
-thread drains completed results, discards stale results by mesh revision, creates
-`MeshInstance3D`/`StaticBody3D` nodes and reconciles border interactions with loaded
-neighbours (queuing an asynchronous neighbour remesh only when both boundary layers contain
-solid cells). Edits (`set_voxel_oriented` / `apply_voxel_edits`) run synchronously on the main
-thread through a persistent main-thread `Mesher`: edited chunks are copy-on-write snapshots,
-only chunks whose boundary layers interact are remeshed, and pending remesh jobs for those
-chunks are invalidated by revision. Multi-observer streaming recomputes the wanted union only
+`OcclusionCache` and immutable `MeshSpec`. Pending jobs sit in a priority heap ordered by
+observer-weighted chunk cost. Each job receives captured shared `shared_ptr<const Volume>`
+target/neighbour snapshots under a short mutex, meshes with cross-chunk occlusion, and when
+needed also runs greedy collision generation in the worker (`CollisionBuildResult` only — Godot
+nodes stay main-thread). When `worker_threads > 1`, `supply_chunk_volume` publishes the volume
+immediately (`chunk_loaded`, neighbours, edits see it) and queues its initial mesh+collision
+job instead of blocking the main thread; with 1 worker/no pool the path remains synchronous.
+The main thread drains completed results, discards stale results by mesh revision, reuses/creates
+the chunk `MeshInstance3D` (node preserved across remesh), creates `StaticBody3D` nodes from
+worker collision data (cached `BoxShape3D` resources by size) and reconciles border interactions
+using cached per-chunk 6-direction boundary masks (queuing an asynchronous neighbour remesh only
+when both masks are solid). Edits (`set_voxel_oriented` / `apply_voxel_edits`) run synchronously
+on the main thread through a persistent main-thread `Mesher`: edited chunks are copy-on-write
+snapshots, only boundary planes actually touched by an edit trigger neighbour remeshes (interior
+edits never rescan borders or dirty neighbours), collision stays cached by volume/spec version
+and collision-only signature, and pending remesh jobs for dirty chunks are invalidated by
+revision. Multi-observer streaming recomputes the wanted union only
 when an observer changes chunk center, radius, priority or target configuration; per-frame
 position updates (e.g. many networked players) are cheap. Content reload stops and joins the
 workers, frees chunk nodes, clears snapshots/cache and restarts with the new registry spec.
