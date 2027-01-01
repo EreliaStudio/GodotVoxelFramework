@@ -24,9 +24,10 @@ In addition to Q1–Q49 (with Q2/Q40/Q40b amended below):
    character/entity chantier. Games never provide or replace voxel/character shaders.
 3. **Dynamic light defaults** — `max_lights = 32`, `max_shadow_lights = 4`,
    `max_distance = 64.0`; all configurable on the light manager node.
-4. **Collision editor V1 = complete simplified** — base cube, add/subtract box, add convex
-   prism, face selection + extrude/cut, import-copy from render shape, 3D collision preview,
-   undo/reset/delete, validation. Collision files store final convex polygons only.
+4. **Collision editor** — shared SketchUp-style workspace (Crayon + Pousser/Tirer profiles on
+   faces or y=0 ground), explicit import-copy from a render shape, 3D collision preview,
+   undo/delete, validation. Legacy box/prism/hole/extrude helpers are removed. Collision files
+   store final convex polygons only.
 5. Q9b is narrowed by Q11/Q12: the **material owns the atlas grid and render parameters**;
    a material does not declare named tiles or animations. The **voxel slot** chooses its
    tile(s) and flipbook parameters. Render shape polygons carry slots and local UVs.
@@ -258,8 +259,8 @@ Geometry-only C++ resource exposing to GDScript: data get/set, `validate()`,
 the Studio page: `make_box(min, max)` / unit base cube, `add_box(min, max)`,
 `subtract_box(min, max)`, `add_convex_prism(center, sides, radius, height, rotation_y)`
 (sides 3..12, prism along Y), `face_centroid(i)`, `face_normal(i)`,
-`extrude_face(i, depth)` (positive extrude / negative cut, returns error string or empty),
-`clear()`, `is_full_cube()`. It uses convex-polygon/CSG utilities without slots/UVs.
+`push_pull_profile(profile, normal, depth)` (free drawn profile add/carve), `clear()`,
+`is_full_cube()`. Legacy `extrude_face` is removed. It uses convex-polygon/CSG utilities without slots/UVs.
 
 ### 3.2 Chunk collision builder
 
@@ -344,10 +345,10 @@ render shape editor), **Collision** (`collision_shape`), **Voxel** (`voxel`), **
   realistic. No environment data is written to the pack.
 - **Forme**: existing render shape editor (slots/UVs/CSG), unchanged except label.
 - **Collision**: separate editor for `collision_shapes/` using `VoxelCollisionShape`:
-  list/CRUD, base cube, add/subtract box, convex prism, preview face picking + extrude/cut,
-  **Import from render shape** action (choose render shape, copy positions only into the
-  collision shape after confirmation when non-empty; no link; explicit re-import replaces),
-  undo/reset/delete, validation, 3D solid preview.
+  list/CRUD, shared SketchUp workspace (Crayon + Pousser/Tirer profiles on faces or y=0
+  ground), **Import from render shape** action (choose render shape, copy positions only into
+  the collision shape after confirmation when non-empty; no link; explicit re-import
+  replaces), undo/delete, validation, 3D solid preview.
 - **Voxel**: name, registry id, render shape, optional collision shape ("none —
   traversable"), single material picker; per slot: tile picker over the material atlas,
   tile span, static/flipbook toggle with frame_count / duration (ms or s) / frame_stride
@@ -396,7 +397,7 @@ render shape editor), **Collision** (`collision_shape`), **Voxel** (`voxel`), **
     multi-material/alpha_blend tests;
   - update `tests/tests.gd` (counts/validation/build_definition_mesh/mesh debug format),
     `tools/validate.gd`, `tests/studio_test.gd` (new pages, material CRUD/preview,
-    collision import copy + box/prism/extrude/save, voxel material/slots/flipbook/tags/
+    collision import copy + workspace push/pull/save, voxel material/slots/flipbook/tags/
     light) and any suite broken by the clean break (`visual_test`, `generator_test`,
     `shared_foundation_test`, `walk_test`, `save_load_test`, `multiplayer_test`,
     `script_test`, `extensibility_test`); full suite green, assertion count recorded.

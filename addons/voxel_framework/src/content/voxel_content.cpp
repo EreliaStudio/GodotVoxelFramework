@@ -556,20 +556,6 @@ namespace vx
 			return true;
 		}
 
-		bool face_entry_has_holes(const godot::Variant &entry)
-		{
-			if (entry.get_type() != godot::Variant::DICTIONARY)
-			{
-				return false;
-			}
-			const godot::Dictionary dict = entry;
-			if (!dict.has("holes") || dict["holes"].get_type() != godot::Variant::ARRAY)
-			{
-				return false;
-			}
-			return !(godot::Array(dict["holes"])).is_empty();
-		}
-
 		bool extract_face_layers(const godot::Variant &entry, FaceLayer &outer, std::vector<FaceLayer> &holes)
 		{
 			if (entry.get_type() != godot::Variant::DICTIONARY)
@@ -1177,8 +1163,6 @@ namespace vx
 		godot::ClassDB::bind_method(godot::D_METHOD("build_preview_mesh"), &VoxelShape::build_preview_mesh);
 		godot::ClassDB::bind_method(godot::D_METHOD("face_centroid", "index"), &VoxelShape::face_centroid);
 		godot::ClassDB::bind_method(godot::D_METHOD("face_normal", "index"), &VoxelShape::face_normal);
-		godot::ClassDB::bind_method(godot::D_METHOD("extrude_face", "index", "depth"), &VoxelShape::extrude_face);
-		godot::ClassDB::bind_method(godot::D_METHOD("extrude_profile", "face_index", "profile", "depth"), &VoxelShape::extrude_profile);
 		godot::ClassDB::bind_method(godot::D_METHOD("push_pull_profile", "profile", "normal", "depth", "slot"), &VoxelShape::push_pull_profile);
 		godot::ClassDB::bind_method(godot::D_METHOD("push_pull_profile_with_holes", "profile", "holes", "normal", "depth", "slot"), &VoxelShape::push_pull_profile_with_holes);
 		godot::ClassDB::bind_method(godot::D_METHOD("add_box", "minimum", "maximum"), &VoxelShape::add_box);
@@ -1916,128 +1900,6 @@ namespace vx
 	{
 		const std::vector<Vector3> positions = polygon_positions(index);
 		return polygon_normal(positions);
-	}
-
-	godot::String VoxelShape::extrude_face(int index, float depth)
-	{
-		if (index < 0 || index >= _polygons.size())
-		{
-			return godot::String("Face invalide.");
-		}
-		if (face_entry_has_holes(_polygons[index]))
-		{
-			return godot::String("Face à trou : extrusion directe impossible (utilisez un profil).");
-		}
-		if (std::abs(depth) < 1.0e-4f)
-		{
-			return godot::String("Profondeur trop faible.");
-		}
-		const std::vector<CsgPolygon> current = _csg_polygons();
-		const std::vector<Vector3> positions = polygon_positions(index);
-		const Vector3 normal = face_normal(index);
-		const std::string slot = std::string(polygon_slot(index).utf8().get_data());
-		const std::vector<CsgPolygon> cutter = csg_make_profile_prism(positions, normal, depth, slot);
-		const std::vector<CsgPolygon> result = depth > 0.0f ? csg_union(current, cutter) : csg_subtract(current, cutter);
-		if (result.empty())
-		{
-			return godot::String("L'opération supprimerait toute la matière de la forme.");
-		}
-		_register_slots(result);
-		_set_csg_polygons(result);
-		emit_changed();
-		return {};
-	}
-
-	godot::String VoxelShape::extrude_profile(int face_index, const godot::PackedVector3Array &profile, float depth)
-	{
-		if (face_index < 0 || face_index >= _polygons.size())
-		{
-			return godot::String("Face invalide.");
-		}
-		if (face_entry_has_holes(_polygons[face_index]))
-		{
-			return godot::String("Face à trou : extrusion directe impossible.");
-		}
-		const std::vector<Vector3> face_positions = polygon_positions(face_index);
-		if (face_positions.size() < 3)
-		{
-			return godot::String("Face invalide.");
-		}
-		if (std::abs(depth) < 0.02f)
-		{
-			return godot::String("Profondeur trop faible (minimum 0.02).");
-		}
-		if (profile.size() < 3)
-		{
-			return godot::String("Un polygone exige au moins 3 points.");
-		}
-		if (profile.size() > 32)
-		{
-			return godot::String("Un polygone ne peut pas dépasser 32 points.");
-		}
-		const Vector3 normal = polygon_normal(face_positions);
-		const Vector3 origin = face_positions[0];
-		std::vector<Vector3> projected;
-		projected.reserve(static_cast<std::size_t>(profile.size()));
-		for (int64_t i = 0; i < profile.size(); ++i)
-		{
-			const Vector3 point = profile[i];
-			if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z))
-			{
-				return godot::String("Point non fini.");
-			}
-			const Vector3 on_plane = point - normal * (point - origin).dot(normal);
-			if (!point_in_convex_polygon(face_positions, on_plane, 2.0e-3f))
-			{
-				return godot::String("Le polygone doit rester dans la face sélectionnée.");
-			}
-			for (const Vector3 &existing : projected)
-			{
-				if ((existing - on_plane).length() < 2.0e-3f)
-				{
-					return godot::String("Le polygone contient des sommets en double.");
-				}
-			}
-			projected.push_back(on_plane);
-		}
-		double signed_area = 0.0;
-		for (std::size_t i = 0; i < projected.size(); ++i)
-		{
-			const Vector3 &a = projected[i];
-			const Vector3 &b = projected[(i + 1) % projected.size()];
-			signed_area += static_cast<double>((a - origin).cross(b - origin).dot(normal));
-		}
-		if (std::abs(signed_area) < 1.0e-7)
-		{
-			return godot::String("Le polygone est dégénéré.");
-		}
-		if (signed_area < 0.0)
-		{
-			std::reverse(projected.begin(), projected.end());
-		}
-		const std::size_t count = projected.size();
-		for (std::size_t i = 0; i < count; ++i)
-		{
-			const Vector3 &a = projected[i];
-			const Vector3 &b = projected[(i + 1) % count];
-			const Vector3 &c = projected[(i + 2) % count];
-			if ((b - a).cross(c - b).dot(normal) <= 1.0e-6f)
-			{
-				return godot::String("Le polygone doit être strictement convexe.");
-			}
-		}
-		const std::string slot = std::string(polygon_slot(face_index).utf8().get_data());
-		const std::vector<CsgPolygon> current = _csg_polygons();
-		const std::vector<CsgPolygon> cutter = csg_make_prism(projected, normal, depth, slot);
-		const std::vector<CsgPolygon> result = depth > 0.0f ? csg_union(current, cutter) : csg_subtract(current, cutter);
-		if (result.empty())
-		{
-			return godot::String("L'opération supprimerait toute la matière de la forme.");
-		}
-		_register_slots(result);
-		_set_csg_polygons(result);
-		emit_changed();
-		return {};
 	}
 
 	godot::String VoxelShape::push_pull_profile(const godot::PackedVector3Array &profile, const godot::Vector3 &normal, float depth, const godot::String &slot)

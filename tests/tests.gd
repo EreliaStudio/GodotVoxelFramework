@@ -513,15 +513,7 @@ func _run() -> void:
 	_check(_pack.collision_shape_defs.size() == collision_count + 1, "collision page creates a new geometry-only collision shape")
 	var new_collision_id: String = collision_page._selected_id
 	_check(collision_page._shape != null and collision_page._shape.is_full_cube(), "new collision shape starts as a unit cube")
-	collision_page._shape.make_box(Vector3(0.3, 0.3, 0.3), Vector3(0.7, 0.7, 0.7))
-	var polys_start: int = collision_page._shape.polygon_count()
-	collision_page._apply_add_prism()
-	_check(collision_page._shape.polygon_count() > polys_start and collision_page._shape.validate().is_empty(), "collision page adds a convex prism")
-	collision_page._on_undo()
-	_check(collision_page._shape.polygon_count() == polys_start, "collision page undo restores previous geometry")
-	collision_page._on_reset_cube()
-	collision_page._apply_subtract_box()
-	_check(collision_page._shape.validate().is_empty(), "collision page subtracts a box")
+	_check(not collision_page.has_method("_apply_add_prism") and not collision_page.has_method("_apply_add_box") and not collision_page.has_method("_apply_subtract_box") and not collision_page.has_method("_apply_extrude") and not collision_page.has_method("_apply_hole") and not collision_page.has_method("_on_reset_cube") and not collision_page.has_method("_init_legacy_inputs") and not collision_page.has_node("LegacyInputs") and not collision_page._shape.has_method("extrude_face"), "collision page and kernel expose no legacy box/prism/extrude/hole/reset APIs")
 	collision_page._import_from_render("stairs")
 	var imported_collision: Dictionary = _pack.collision_shape_defs[new_collision_id]["data"]
 	_check((imported_collision["polygons"] as Array).size() == _pack.shape_defs["stairs"]["data"]["polygons"].size() and collision_page._shape.validate().is_empty(), "collision page import-copy replaces geometry from the render shape (positions only)")
@@ -572,20 +564,14 @@ func _run() -> void:
 	collision_page._on_delete()
 	_check(_pack.collision_shape_defs.size() == collision_count, "collision page deletes collision shape")
 
-	# Shape page: create, extrude face, undo, delete.
+	# Shape page: create, shared workspace modeling, delete.
 	creator.open_page("shape")
 	var shape_page = creator.get_page("shape")
 	var shape_count := _pack.shape_defs.size()
 	shape_page._on_new()
 	_check(_pack.shape_defs.size() == shape_count + 1, "shape page creates a new shape")
 	var new_shape_id: String = shape_page._selected_id
-	shape_page._selected_face = 0
-	var polys_before: int = int(shape_page._shape.polygon_count())
-	shape_page._apply_extrude(1.0)
-	_check(shape_page._shape.polygon_count() != polys_before or shape_page._undo_stack.size() == 1, "shape page extrudes selected face")
-	_check(shape_page._shape.validate().is_empty(), "extruded shape stays valid: %s" % str(shape_page._shape.validate()))
-	shape_page._on_undo()
-	_check(shape_page._shape.polygon_count() == polys_before, "shape page undo restores polygon count")
+	_check(not shape_page.has_method("_apply_extrude") and not shape_page.has_method("_apply_hole") and not shape_page.has_method("_on_reset_cube") and not shape_page._shape.has_method("extrude_face") and not shape_page._shape.has_method("extrude_profile"), "form page and shape kernel expose no legacy extrude/hole/reset APIs")
 	# Shared SketchUp workspace on Forme: empty ground drawing + push/pull face.
 	var shape_ws: VoxelSketchWorkspace = shape_page._workspace
 	shape_page._on_clear_shape()
@@ -875,10 +861,7 @@ func _run() -> void:
 	_check(_pack.part_defs.size() == part_count + 1, "part page creates a new part")
 	var new_part_id: String = part_page._selected_id
 	_check(FileAccess.file_exists(_pack.part_texture_path(new_part_id)), "new part gets a generated texture PNG")
-	var forms_before: int = (part_page._forms() as Array).size()
-	part_page.add_form("prism", "add")
-	part_page.add_form("box", "subtract")
-	_check((part_page._forms() as Array).size() == forms_before + 2, "part page adds prism and subtractive box")
+	_check(not part_page.has_method("add_form") and not part_page.has_method("_on_delete_form") and not part_page.has_node("LegacyFormControls"), "part page exposes no legacy form editor controls or APIs")
 	part_page._on_add_slot()
 	_check((part_page._slots() as Array).size() == 2, "part page adds an articulation slot")
 	var built_part := _pack.build_part(new_part_id)
@@ -891,10 +874,9 @@ func _run() -> void:
 
 	# SketchUp-style tools: pencil draws on y=0 when empty, push/pull previews + commits.
 	var sketch_ws: VoxelSketchWorkspace = part_page._workspace
-	while (part_page._forms() as Array).size() > 0:
-		part_page._selected_form = 0
-		part_page._on_delete_form()
-	_check((part_page._forms() as Array).is_empty() and part_page._baked_faces.is_empty(), "deleting every form leaves an empty part ready for y=0 ground drawing")
+	_pack.part_defs[new_part_id]["forms"] = []
+	part_page._select(new_part_id, true)
+	_check((part_page._forms() as Array).is_empty() and part_page._baked_faces.is_empty(), "an empty part is ready for y=0 ground drawing")
 	sketch_ws.set_tool("pencil")
 	_check(sketch_ws.get_tool() == "pencil" and part_page._preview.camera.global_position.y > 0.0, "pencil tool on an empty part frames the y=0 ground plane from above")
 	var ground_pts := [Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(0, 0, 1)]

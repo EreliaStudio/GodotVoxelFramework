@@ -1,6 +1,6 @@
 extends Control
 ## In-game Collision Shape editor: shared SketchUp-style workspace (Crayon + Pousser/Tirer)
-## for geometry-only collision shapes, plus box/prism/hole helpers and explicit render import.
+## for geometry-only collision shapes and explicit render import.
 
 const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
 const Icons = preload("res://addons/voxel_framework/runtime/creator/icons.gd")
@@ -19,14 +19,6 @@ var _message_label: Label
 var _right_panel: PanelContainer
 var _root_box: HBoxContainer
 var _undo_button: Button
-var _box_min_edits: Array[SpinBox] = []
-var _box_max_edits: Array[SpinBox] = []
-var _prism_center_edits: Array[SpinBox] = []
-var _prism_sides_spin: SpinBox
-var _prism_radius_spin: SpinBox
-var _prism_height_spin: SpinBox
-var _prism_rotation_spin: SpinBox
-var _import_select: OptionButton
 var _import_confirm: ConfirmationDialog
 
 var _selected_id := ""
@@ -114,42 +106,12 @@ func _build() -> void:
 	_message_label = Ui.muted("")
 	_message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	props.add_child(_message_label)
-	_init_legacy_inputs()
 
 	_import_confirm = ConfirmationDialog.new()
 	_import_confirm.title = "Remplacer la collision ?"
 	_import_confirm.dialog_text = "Importer copie la géométrie de la forme de rendu et remplace la forme de collision actuelle. Continuer ?"
 	_import_confirm.confirmed.connect(_on_import_confirmed)
 	add_child(_import_confirm)
-
-
-func _init_legacy_inputs() -> void:
-	# Hidden defaults kept for the legacy box/prism/face API used by scripts/tests.
-	if _box_min_edits.is_empty():
-		var hidden := Control.new()
-		hidden.name = "LegacyInputs"
-		hidden.visible = false
-		add_child(hidden)
-		_box_min_edits = _hidden_vec3([0.25, 0.0, 0.25], hidden)
-		_box_max_edits = _hidden_vec3([0.75, 0.75, 0.75], hidden)
-		_prism_center_edits = _hidden_vec3([0.5, 0.5, 0.5], hidden)
-		_prism_sides_spin = Ui.spin(3, 12, 1, 6, 0)
-		_prism_radius_spin = Ui.spin(0.05, 0.9, 0.05, 0.3, 2)
-		_prism_height_spin = Ui.spin(0.05, 1.0, 0.05, 0.6, 2)
-		_prism_rotation_spin = Ui.spin(-180.0, 180.0, 5.0, 0.0, 1)
-		hidden.add_child(_prism_sides_spin)
-		hidden.add_child(_prism_radius_spin)
-		hidden.add_child(_prism_height_spin)
-		hidden.add_child(_prism_rotation_spin)
-
-
-func _hidden_vec3(values: Array, parent: Node) -> Array[SpinBox]:
-	var spins: Array[SpinBox] = []
-	for value in values:
-		var spin := Ui.spin(0.0, 1.0, 0.05, float(value), 2)
-		parent.add_child(spin)
-		spins.append(spin)
-	return spins
 
 
 func _header_items() -> Array:
@@ -302,20 +264,6 @@ func _refresh_list() -> void:
 		_list_box.add_child(btn)
 
 
-func _refresh_import_options() -> void:
-	if _import_select == null:
-		return
-	Ui.clear_option(_import_select)
-	var ids: Array = pack.shape_defs.keys()
-	ids.sort()
-	for id in ids:
-		_import_select.add_item(str(pack.shape_defs[id].get("name", id)), _import_select.item_count)
-		_import_select.set_item_metadata(_import_select.item_count - 1, str(id))
-	if _import_select.item_count == 0:
-		_import_select.add_item("—")
-		_import_select.set_item_metadata(0, "")
-
-
 func _select(id: String, reset_camera: bool) -> void:
 	if not pack.collision_shape_defs.has(id):
 		return
@@ -354,7 +302,6 @@ func _refresh_all() -> void:
 	if _undo_button != null:
 		_undo_button.disabled = _undo_stack.is_empty()
 	_updating = false
-	_refresh_import_options()
 	_update_info()
 	_refresh_preview()
 	if _workspace != null:
@@ -455,121 +402,6 @@ func _commit_shape() -> void:
 	_refresh_all()
 
 
-func _vec_from_spins(spins: Array) -> Vector3:
-	var values: Array = []
-	for spin in spins:
-		values.append((spin as SpinBox).value)
-	if values.size() < 3:
-		return Vector3.ZERO
-	return Vector3(float(values[0]), float(values[1]), float(values[2]))
-
-
-func _apply_add_box() -> void:
-	if _shape == null:
-		return
-	if _workspace != null:
-		_workspace.reset()
-	_push_undo()
-	var err: String = _shape.add_box(_vec_from_spins(_box_min_edits), _vec_from_spins(_box_max_edits))
-	if err != "":
-		_undo_stack.pop_back()
-		_set_message(err, true)
-		return
-	_set_message("Boîte ajoutée.")
-	_selected_face = -1
-	_commit_shape()
-
-
-func _apply_subtract_box() -> void:
-	if _shape == null:
-		return
-	if _workspace != null:
-		_workspace.reset()
-	_push_undo()
-	var err: String = _shape.subtract_box(_vec_from_spins(_box_min_edits), _vec_from_spins(_box_max_edits))
-	if err != "":
-		_undo_stack.pop_back()
-		_set_message(err, true)
-		return
-	_set_message("Boîte soustraite.")
-	_selected_face = -1
-	_commit_shape()
-
-
-func _apply_add_prism() -> void:
-	if _shape == null:
-		return
-	if _workspace != null:
-		_workspace.reset()
-	_push_undo()
-	var err: String = _shape.add_convex_prism(_vec_from_spins(_prism_center_edits), int(_prism_sides_spin.value), float(_prism_radius_spin.value), float(_prism_height_spin.value), float(_prism_rotation_spin.value))
-	if err != "":
-		_undo_stack.pop_back()
-		_set_message(err, true)
-		return
-	_set_message("Prisme convexe ajouté.")
-	_selected_face = -1
-	_commit_shape()
-
-
-## Legacy/API face extrusion (kept for scripts); UI uses Crayon + Pousser/Tirer.
-func _apply_extrude(sign_value: float) -> void:
-	if _shape == null or _selected_face < 0:
-		return
-	var depth := _workspace.get_depth_value() if _workspace != null else 0.2
-	if depth < 0.02:
-		depth = 0.2
-	_push_undo()
-	var err: String = _shape.extrude_face(_selected_face, sign_value * depth)
-	if err != "":
-		_undo_stack.pop_back()
-		_set_message(err, true)
-		return
-	_set_message("Face extrudée." if sign_value > 0.0 else "Poche creusée.")
-	_selected_face = -1
-	_commit_shape()
-
-
-func _apply_hole(axis: String) -> void:
-	if _shape == null:
-		return
-	if _workspace != null:
-		_workspace.reset()
-	_push_undo()
-	var minimum := Vector3.ZERO
-	var maximum := Vector3.ZERO
-	match axis:
-		"X":
-			minimum = Vector3(-0.05, 0.3, 0.3)
-			maximum = Vector3(1.05, 0.7, 0.7)
-		"Y":
-			minimum = Vector3(0.3, -0.05, 0.3)
-			maximum = Vector3(0.7, 1.05, 0.7)
-		_:
-			minimum = Vector3(0.3, 0.3, -0.05)
-			maximum = Vector3(0.7, 0.7, 1.05)
-	var err: String = _shape.subtract_box(minimum, maximum)
-	if err != "":
-		_undo_stack.pop_back()
-		_set_message(err, true)
-		return
-	_set_message("Perçage axe %s effectué." % axis)
-	_selected_face = -1
-	_commit_shape()
-
-
-func _on_reset_cube() -> void:
-	if _shape == null:
-		return
-	if _workspace != null:
-		_workspace.reset()
-	_push_undo()
-	_shape.make_box(Vector3.ZERO, Vector3.ONE)
-	_selected_face = -1
-	_set_message("Collision réinitialisée : cube 1×1×1.")
-	_commit_shape()
-
-
 func _on_clear_shape() -> void:
 	if _shape == null:
 		return
@@ -608,19 +440,9 @@ func _on_redo() -> void:
 	_commit_shape()
 
 
-func _on_import_pressed() -> void:
-	if _shape == null or _import_select == null:
-		return
-	_import_confirm.set_meta("render_id", str(_import_select.get_item_metadata(_import_select.selected)))
-	_import_confirm.popup_centered()
-
-
 func _on_import_confirmed() -> void:
 	var render_id := str(_import_confirm.get_meta("render_id", ""))
-	if render_id == "" and _import_select != null:
-		render_id = str(_import_select.get_item_metadata(_import_select.selected))
 	_import_from_render(render_id)
-
 
 ## Explicit copy-import: copies polygon positions only (slots/UVs stripped).
 func _import_from_render(render_id: String) -> bool:

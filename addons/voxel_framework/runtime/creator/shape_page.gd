@@ -836,64 +836,6 @@ func _can_redo() -> bool:
 	return not _redo_stack.is_empty()
 
 
-## Legacy/API face extrusion (kept for scripts/tests); UI uses Crayon + Pousser/Tirer.
-func _apply_extrude(sign_value: float) -> void:
-	if _shape == null or _selected_face < 0:
-		return
-	var depth := _workspace.get_depth_value() if _workspace != null else 0.2
-	if depth < 0.02:
-		depth = 0.2
-	_push_undo()
-	var err: String = _shape.extrude_face(_selected_face, sign_value * depth)
-	if err != "":
-		_undo_stack.pop_back()
-		_set_message(err, true)
-		return
-	_set_message("Face extrudée." if sign_value > 0.0 else "Poches creusées.")
-	_selected_face = -1
-	_commit_shape()
-
-
-func _apply_hole(axis: String) -> void:
-	if _shape == null:
-		return
-	if _workspace != null:
-		_workspace.reset()
-	_push_undo()
-	var minimum := Vector3.ZERO
-	var maximum := Vector3.ZERO
-	match axis:
-		"X":
-			minimum = Vector3(-0.05, 0.3, 0.3)
-			maximum = Vector3(1.05, 0.7, 0.7)
-		"Y":
-			minimum = Vector3(0.3, -0.05, 0.3)
-			maximum = Vector3(0.7, 1.05, 0.7)
-		_:
-			minimum = Vector3(0.3, 0.3, -0.05)
-			maximum = Vector3(0.7, 0.7, 1.05)
-	var err: String = _shape.subtract_box(minimum, maximum)
-	if err != "":
-		_undo_stack.pop_back()
-		_set_message(err, true)
-		return
-	_set_message("Perçage axe %s effectué." % axis)
-	_selected_face = -1
-	_commit_shape()
-
-
-func _on_reset_cube() -> void:
-	if _shape == null:
-		return
-	if _workspace != null:
-		_workspace.reset()
-	_push_undo()
-	_shape.make_box(1.0)
-	_selected_face = -1
-	_set_message("Forme réinitialisée : cube 1×1×1.")
-	_commit_shape()
-
-
 func _on_clear_shape() -> void:
 	if _shape == null:
 		return

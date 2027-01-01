@@ -129,27 +129,6 @@ namespace vx
 		return normal / length;
 	}
 
-	bool point_in_convex_polygon(const std::vector<Vector3> &polygon, const Vector3 &point, float epsilon)
-	{
-		if (polygon.size() < 3)
-		{
-			return false;
-		}
-		const Vector3 normal = polygon_normal(polygon);
-		const std::size_t count = polygon.size();
-		for (std::size_t i = 0; i < count; ++i)
-		{
-			const Vector3 &a = polygon[i];
-			const Vector3 &b = polygon[(i + 1) % count];
-			const Vector3 cross = (b - a).cross(point - a);
-			if (cross.dot(normal) < -epsilon)
-			{
-				return false;
-			}
-		}
-		return true;
-	}
-
 	std::uint64_t volume_hash(const Volume &volume)
 	{
 		std::uint64_t hash = 1469598103934665603ull;

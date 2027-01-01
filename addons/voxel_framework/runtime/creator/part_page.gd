@@ -19,9 +19,6 @@ var _preview: VoxelPreviewStage
 var _name_edit: LineEdit
 var _color_picker: ColorPickerButton
 var _info_label: Label
-var _forms_list: VBoxContainer
-var _form_props: VBoxContainer
-var _form_summary: Label
 var _slots_list: VBoxContainer
 var _slot_props: VBoxContainer
 var _slot_summary: Label
@@ -40,7 +37,6 @@ var _reload_button: Button
 var _copy_path_button: Button
 
 var _selected_id := ""
-var _selected_form := -1
 var _selected_slot := -1
 var _updating := false
 var _preview_initialized := false
@@ -137,18 +133,6 @@ func _build() -> void:
 	props.add_child(_info_label)
 	props.add_child(Ui.divider())
 
-
-	# Modeling is done in the shared viewport workspace; hidden containers keep the legacy form API/tests working.
-	var hidden_forms := Control.new()
-	hidden_forms.name = "LegacyFormControls"
-	hidden_forms.visible = false
-	add_child(hidden_forms)
-	_forms_list = Ui.vbox(3)
-	_form_props = Ui.vbox(6)
-	_form_summary = Ui.muted("")
-	hidden_forms.add_child(_forms_list)
-	hidden_forms.add_child(_form_props)
-	hidden_forms.add_child(_form_summary)
 
 	# Slots
 	props.add_child(Ui.section("SLOTS D'ARTICULATION"))
@@ -250,7 +234,6 @@ func _select(id: String, reset_camera: bool) -> void:
 	if not pack.part_defs.has(id):
 		return
 	_selected_id = id
-	_selected_form = -1
 	_selected_slot = -1
 	_geometry_dirty = false
 	_undo_stack.clear()
@@ -292,8 +275,6 @@ func _refresh_all() -> void:
 	_name_edit.text = str(def.get("name", _selected_id)) if has_part else ""
 	_color_picker.color = VoxelContentPack.color_of(def.get("base_color", [0.34, 0.5, 0.7, 1.0])) if has_part else Color(0.34, 0.5, 0.7)
 	_updating = false
-	_rebuild_forms_list()
-	_rebuild_form_props()
 	_rebuild_slots_list()
 	_rebuild_slot_props()
 	_refresh_texture_preview()
@@ -322,204 +303,6 @@ func _slots() -> Array:
 		d["slots"] = []
 	return d["slots"]
 
-
-# ---------------------------------------------------------------------------
-# Forms
-# ---------------------------------------------------------------------------
-
-func _rebuild_forms_list() -> void:
-	Ui.clear(_forms_list)
-	var forms := _forms()
-	for i in forms.size():
-		var form: Dictionary = forms[i]
-		var op := str(form.get("op", "add"))
-		var kind := str(form.get("kind", "box"))
-		var symbol := "+" if op == "add" else "−"
-		var kind_label: String
-		if kind == "box":
-			kind_label = "boîte"
-		elif kind == "prism":
-			kind_label = "prisme %d côtés" % int(form.get("sides", 6))
-		else:
-			kind_label = "profil libre · %d pts" % (form.get("profile", []) as Array).size()
-		var text := "%d  %s  %s" % [i + 1, symbol, kind_label]
-		var btn := Ui.list_button(text, i == _selected_form, func():
-			_selected_form = i
-			_rebuild_forms_list()
-			_rebuild_form_props()
-		)
-		_forms_list.add_child(btn)
-
-
-func _form_changed(rebuild_list: bool = false) -> void:
-	if _updating or _selected_id == "":
-		return
-	_geometry_dirty = true
-	pack.invalidate()
-	if creator != null:
-		creator.notify_changed("")
-	if rebuild_list:
-		_rebuild_forms_list()
-	_refresh_preview()
-	_refresh_texture_preview()
-	_update_validation()
-	_update_form_summary()
-
-
-func _rebuild_form_props() -> void:
-	Ui.clear(_form_props)
-	var forms := _forms()
-	if _selected_form < 0 or _selected_form >= forms.size():
-		_form_summary.text = "Aucune forme sélectionnée." if forms.is_empty() else "Sélectionnez une forme dans la liste."
-		return
-	_update_form_summary()
-	var form: Dictionary = forms[_selected_form]
-	var kind := str(form.get("kind", "box"))
-	var op_select := Ui.option([{"id": "add", "label": "Ajouter (union)"}, {"id": "subtract", "label": "Soustraire (creuser)"}], str(form.get("op", "add")))
-	op_select.item_selected.connect(func(_i):
-		form["op"] = Ui.option_value(op_select)
-		_form_changed(true)
-	)
-	_form_props.add_child(_labeled("Opération", op_select))
-	if kind == "profile":
-		var points_count := (form.get("profile", []) as Array).size()
-		_form_props.add_child(_labeled("Type", Ui.muted("Profil dessiné libre (%d points)" % points_count)))
-		_form_props.add_child(Ui.vec3_row("Position", VoxelContentPack.v3(form.get("position", [0, 0, 0])), -8.0, 8.0, 0.05, func(v):
-			form["position"] = VoxelContentPack.a3(v)
-			_form_changed()
-		))
-		_form_props.add_child(Ui.vec3_row("Rotation", VoxelContentPack.v3(form.get("rotation", [0, 0, 0])), -180.0, 180.0, 5.0, func(v):
-			form["rotation"] = VoxelContentPack.a3(v)
-			_form_changed()
-		))
-		var depth_row := Ui.hbox(6)
-		var depth_lbl := Ui.muted("Profondeur")
-		depth_lbl.custom_minimum_size.x = 76
-		depth_row.add_child(depth_lbl)
-		var depth_spin := Ui.spin(0.05, 4.0, 0.05, float(form.get("depth", 0.4)), 2)
-		depth_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		depth_spin.value_changed.connect(func(v):
-			form["depth"] = float(v)
-			_form_changed()
-			_update_form_summary()
-		)
-		depth_row.add_child(depth_spin)
-		_form_props.add_child(depth_row)
-		return
-	var kind_select := Ui.option([{"id": "box", "label": "Boîte"}, {"id": "prism", "label": "Prisme régulier"}], kind)
-	kind_select.item_selected.connect(func(_i):
-		form["kind"] = Ui.option_value(kind_select)
-		_form_changed(true)
-		_rebuild_form_props()
-	)
-	_form_props.add_child(_labeled("Type", kind_select))
-	_form_props.add_child(Ui.vec3_row("Position", VoxelContentPack.v3(form.get("position", [0, 0, 0])), -8.0, 8.0, 0.05, func(v):
-		form["position"] = VoxelContentPack.a3(v)
-		_form_changed()
-	))
-	_form_props.add_child(Ui.vec3_row("Rotation", VoxelContentPack.v3(form.get("rotation", [0, 0, 0])), -180.0, 180.0, 5.0, func(v):
-		form["rotation"] = VoxelContentPack.a3(v)
-		_form_changed()
-	))
-	_form_props.add_child(Ui.vec3_row("Taille", VoxelContentPack.v3(form.get("size", [1, 1, 1]), Vector3(1, 1, 1)), 0.05, 8.0, 0.05, func(v):
-		form["size"] = VoxelContentPack.a3(v)
-		_form_changed()
-	))
-	if kind == "prism":
-		var sides_row := Ui.hbox(6)
-		var lbl := Ui.muted("Côtés")
-		lbl.custom_minimum_size.x = 76
-		sides_row.add_child(lbl)
-		var sides_spin := Ui.spin(3, 12, 1, float(form.get("sides", 6)), 0)
-		sides_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sides_spin.value_changed.connect(func(v):
-			form["sides"] = int(v)
-			_form_changed(true)
-		)
-		sides_row.add_child(sides_spin)
-		_form_props.add_child(sides_row)
-
-
-func _update_form_summary() -> void:
-	var forms := _forms()
-	if _selected_form < 0 or _selected_form >= forms.size():
-		return
-	var form: Dictionary = forms[_selected_form]
-	var kind := str(form.get("kind", "box"))
-	if kind == "profile":
-		_form_summary.text = "Forme %d : %s · profil libre (%d points) · profondeur %.2f" % [
-			_selected_form + 1, "ajout" if str(form.get("op", "add")) == "add" else "soustraction",
-			(form.get("profile", []) as Array).size(), float(form.get("depth", 0.4))]
-		return
-	_form_summary.text = "Forme %d : %s · %s · taille (%.2f, %.2f, %.2f)" % [
-		_selected_form + 1, "ajout" if str(form.get("op", "add")) == "add" else "soustraction",
-		"boîte" if kind == "box" else "prisme",
-		VoxelContentPack.v3(form.get("size", [1, 1, 1]), Vector3.ONE).x,
-		VoxelContentPack.v3(form.get("size", [1, 1, 1]), Vector3.ONE).y,
-		VoxelContentPack.v3(form.get("size", [1, 1, 1]), Vector3.ONE).z]
-
-
-func _labeled(text: String, control: Control) -> HBoxContainer:
-	var row := Ui.hbox(6)
-	var lbl := Ui.muted(text)
-	lbl.custom_minimum_size.x = 76
-	row.add_child(lbl)
-	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(control)
-	return row
-
-
-func add_form(kind: String, op: String) -> void:
-	if _selected_id == "" or not pack.part_defs.has(_selected_id):
-		return
-	if _workspace != null:
-		_workspace.reset()
-	_push_undo_snapshot()
-	var forms := _forms()
-	var pos := Vector3(0, 0.25 * forms.size(), 0) if op == "add" else Vector3(0.5, 0.5, 0.5)
-	var form := {
-		"op": op,
-		"kind": kind,
-		"position": VoxelContentPack.a3(pos),
-		"rotation": [0, 0, 0],
-		"size": [1, 1, 1] if kind == "box" else [0.8, 0.8, 0.8],
-		"sides": 6,
-	}
-	forms.append(form)
-	_selected_form = forms.size() - 1
-	_geometry_dirty = true
-	pack.invalidate()
-	if creator != null:
-		creator.notify_changed("")
-	_rebuild_forms_list()
-	_rebuild_form_props()
-	_refresh_preview()
-	_refresh_texture_preview()
-	_update_validation()
-	_message_label.text = "Forme ajoutée%s. Régénérez la texture pour mettre à jour la disposition UV." % (" (soustraction)" if op == "subtract" else "")
-	_message_label.add_theme_color_override("font_color", Color("#FBBF24"))
-
-
-func _on_delete_form() -> void:
-	if _selected_id == "" or _selected_form < 0:
-		return
-	if _workspace != null:
-		_workspace.reset()
-	_push_undo_snapshot()
-	var forms := _forms()
-	if _selected_form >= forms.size():
-		return
-	forms.remove_at(_selected_form)
-	_selected_form = -1
-	_geometry_dirty = true
-	pack.invalidate()
-	if creator != null:
-		creator.notify_changed("")
-	_rebuild_forms_list()
-	_rebuild_form_props()
-	_refresh_preview()
-	_refresh_texture_preview()
-	_update_validation()
 
 
 # ---------------------------------------------------------------------------
@@ -794,7 +577,6 @@ func _restore_forms_snapshot(snapshot: Array) -> void:
 	if _selected_id == "" or not pack.part_defs.has(_selected_id):
 		return
 	pack.part_defs[_selected_id]["forms"] = snapshot.duplicate(true)
-	_selected_form = -1
 	_geometry_dirty = true
 	pack.invalidate()
 	if creator != null:
@@ -961,7 +743,6 @@ func _workspace_commit_profile(profile: Array[Vector3], normal: Vector3, signed_
 		return str(errors[0]) if not errors.is_empty() else "L'opération ne produit aucune géométrie."
 	_push_undo_snapshot()
 	forms.append(form)
-	_selected_form = forms.size() - 1
 	_geometry_dirty = true
 	pack.invalidate()
 	if creator != null:
@@ -972,8 +753,6 @@ func _workspace_commit_profile(profile: Array[Vector3], normal: Vector3, signed_
 
 
 func _on_workspace_refresh() -> void:
-	_rebuild_forms_list()
-	_rebuild_form_props()
 	_refresh_preview()
 	_refresh_texture_preview()
 	_update_validation()
@@ -1002,7 +781,6 @@ func _on_new() -> void:
 	var part := pack.build_part(id)
 	pack.save_part_texture(id, part.generate_texture(512))
 	_selected_id = id
-	_selected_form = -1
 	_selected_slot = -1
 	_geometry_dirty = false
 	_refresh_list()
@@ -1038,7 +816,6 @@ func _on_delete() -> void:
 	pack.part_defs.erase(old_id)
 	pack.invalidate()
 	_selected_id = ""
-	_selected_form = -1
 	_selected_slot = -1
 	_undo_stack.clear()
 	_redo_stack.clear()

@@ -272,7 +272,6 @@ namespace vx
 		}
 	};
 
-	[[nodiscard]] bool point_in_convex_polygon(const std::vector<Vector3> &polygon, const Vector3 &point, float epsilon = 1.0e-4f);
 	[[nodiscard]] Vector3 polygon_normal(const std::vector<Vector3> &polygon);
 
 	[[nodiscard]] std::uint64_t volume_hash(const Volume &volume);

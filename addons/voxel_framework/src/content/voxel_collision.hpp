@@ -52,7 +52,6 @@ namespace vx
 		[[nodiscard]] godot::Ref<godot::ArrayMesh> build_preview_mesh() const;
 		[[nodiscard]] godot::Vector3 face_centroid(int index) const;
 		[[nodiscard]] godot::Vector3 face_normal(int index) const;
-		[[nodiscard]] godot::String extrude_face(int index, float depth);
 		[[nodiscard]] godot::String push_pull_profile(const godot::PackedVector3Array &profile, const godot::Vector3 &normal, float depth);
 		[[nodiscard]] godot::String add_box(const godot::Vector3 &minimum, const godot::Vector3 &maximum);
 		[[nodiscard]] godot::String subtract_box(const godot::Vector3 &minimum, const godot::Vector3 &maximum);

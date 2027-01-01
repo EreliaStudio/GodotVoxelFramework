@@ -2,6 +2,35 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.36.0] — 2027-01-01
+
+Remove all legacy modeling APIs, wrappers and hidden controls.
+
+### Removed
+
+- **C++ legacy extrusion kernels**: `VoxelShape.extrude_face(index, depth)`,
+  `VoxelShape.extrude_profile(face_index, profile, depth)` and
+  `VoxelCollisionShape.extrude_face(index, depth)` (bindings, declarations, implementations)
+  and the now-dead `point_in_convex_polygon` helper in `voxel_mesh.*`. Geometry editing uses
+  `push_pull_profile` / `push_pull_profile_with_holes` through Crayon + Pousser/Tirer.
+- **Shape page**: `_apply_extrude`, `_apply_hole`, `_on_reset_cube` legacy wrappers.
+- **Collision page**: hidden `LegacyInputs` control (`_init_legacy_inputs`, `_hidden_vec3`,
+  `_vec_from_spins` and hidden box/prism spin fields), `_apply_add_box`, `_apply_subtract_box`,
+  `_apply_add_prism`, `_apply_extrude`, `_apply_hole`, `_on_reset_cube`, plus the dead
+  `_import_select` option and `_refresh_import_options` / `_on_import_pressed` helpers.
+- **Part page**: hidden `LegacyFormControls` container, form list/property/summary widgets and
+  methods (`_rebuild_forms_list`, `_form_changed`, `_rebuild_form_props`,
+  `_update_form_summary`, `_labeled`, `add_form`, `_on_delete_form`, `_selected_form`).
+  Parts are authored only with Crayon + Pousser/Tirer; existing CSG box/prism forms in part
+  data still bake.
+- **Tests**: contract tests rewritten for the workspace-only creator and now assert the
+  legacy methods/nodes/kernels are absent (`299 contract assertions; full suite 1003
+  assertions`); collision kernel tests use `add_box` / `subtract_box` instead of
+  `extrude_face` (same 85 voxel-slice assertions).
+- Docs updated to remove legacy helper mentions (README, ARCHITECTURE, STUDIO,
+  VOXELS_AND_MODELS, CONTENT_PACK, VOXEL_VERTICAL_SLICE, VISUAL_CONTENT,
+  PROJECT_SKELETON, MINI_MINECRAFT, MINI_MINECRAFT_SCREENS, addon README); version 0.36.0.
+
 ## [0.35.0] — 2026-12-31
 
 Hole-aware Pousser/Tirer: pushing a face with holes no longer needs a guard.

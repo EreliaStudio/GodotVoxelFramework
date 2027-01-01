@@ -103,7 +103,8 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   the right inspector is hidden (full-width viewport) for lighter modeling. The right
   inspector is intentionally minimal: metadata/validation only (+ contextual face inspector
   and ground slot for Forme; articulation slots/texture for Partie); legacy hole/box/prism
-  buttons are gone from the UI (methods remain for scripts).
+  buttons, face extrude/profile helpers and hidden form editor controls are removed from the UI
+  and the API (modeling uses only Crayon + Pousser/Tirer).
 - **Forme — contextual face inspector + UV editor**: in Sélection, clicking a face
   highlights/selects it (translucent fill, bright outline and **numbered 3D markers/labels**
   at each polygon vertex) and opens the **Inspecteur de face** (current face only: name, slot,

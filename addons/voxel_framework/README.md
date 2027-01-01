@@ -56,10 +56,11 @@ the Forme selected-face 3D numbers + 2D 0–1 UV editor landed in 0.31.0, 0.32.0
 concave N-gon faces (shared ear-clipped triangulation for preview/CSG/meshing) and UV-edit
 undo, 0.33.0 added through-hole/tube validation with depth-tested inner-face labels, 0.34.0
 added merged faces with holes (tube top/bottom rings as one face with outer + hole loops,
-JSON/Undo/triangulation/collision-copy/mesher/UV-editor support), and 0.35.0 made
-Pousser/Tirer hole-aware (`push_pull_profile_with_holes` ring-prism extrusion/carving) (see
-`docs/VOXEL_VERTICAL_SLICE.md` in the repository root); the remaining analyses are
-proposals, not implemented features.
+JSON/Undo/triangulation/collision-copy/mesher/UV-editor support), 0.35.0 made
+Pousser/Tirer hole-aware (`push_pull_profile_with_holes` ring-prism extrusion/carving), and
+0.36.0 removed all legacy modeling helpers/controls (`extrude_face`, `extrude_profile`,
+page box/prism/hole wrappers, hidden legacy form inputs) (see `docs/VOXEL_VERTICAL_SLICE.md`
+in the repository root); the remaining analyses are proposals, not implemented features.
 
 To use it in a game: copy this directory into your Godot project's `addons/` folder (keep the
 compiled binaries in `bin/`), then follow `docs/PROJECT_SKELETON.md` and

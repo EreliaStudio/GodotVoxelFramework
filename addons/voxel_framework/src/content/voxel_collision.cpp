@@ -284,7 +284,6 @@ namespace vx
 		godot::ClassDB::bind_method(godot::D_METHOD("build_preview_mesh"), &VoxelCollisionShape::build_preview_mesh);
 		godot::ClassDB::bind_method(godot::D_METHOD("face_centroid", "index"), &VoxelCollisionShape::face_centroid);
 		godot::ClassDB::bind_method(godot::D_METHOD("face_normal", "index"), &VoxelCollisionShape::face_normal);
-		godot::ClassDB::bind_method(godot::D_METHOD("extrude_face", "index", "depth"), &VoxelCollisionShape::extrude_face);
 		godot::ClassDB::bind_method(godot::D_METHOD("push_pull_profile", "profile", "normal", "depth"), &VoxelCollisionShape::push_pull_profile);
 		godot::ClassDB::bind_method(godot::D_METHOD("add_box", "minimum", "maximum"), &VoxelCollisionShape::add_box);
 		godot::ClassDB::bind_method(godot::D_METHOD("subtract_box", "minimum", "maximum"), &VoxelCollisionShape::subtract_box);
@@ -564,34 +563,6 @@ namespace vx
 			return {};
 		}
 		return polygon_normal(positions);
-	}
-
-	godot::String VoxelCollisionShape::extrude_face(int index, float depth)
-	{
-		if (index < 0 || index >= _polygons.size())
-		{
-			return godot::String("Face invalide.");
-		}
-		if (std::abs(depth) < 1.0e-4f)
-		{
-			return godot::String("Profondeur trop faible.");
-		}
-		std::vector<Vector3> positions;
-		if (!extract_positions(_polygons[index], positions) || positions.size() < 3)
-		{
-			return godot::String("Face invalide.");
-		}
-		const Vector3 normal = polygon_normal(positions);
-		const std::vector<CsgPolygon> current = _csg_polygons();
-		const std::vector<CsgPolygon> cutter = csg_make_prism(positions, normal, depth, "");
-		const std::vector<CsgPolygon> result = depth > 0.0f ? csg_union(current, cutter) : csg_subtract(current, cutter);
-		if (result.empty())
-		{
-			return godot::String("L'opération supprimerait toute la matière de la forme.");
-		}
-		_set_csg_polygons(result);
-		emit_changed();
-		return {};
 	}
 
 	godot::String VoxelCollisionShape::push_pull_profile(const godot::PackedVector3Array &profile, const godot::Vector3 &normal, float depth)

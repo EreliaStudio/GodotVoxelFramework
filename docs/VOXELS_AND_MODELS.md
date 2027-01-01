@@ -175,11 +175,11 @@ game-layer `VoxelGenerator` passes ([GENERATION.md](GENERATION.md)).
   [CONTENT_PACK.md](CONTENT_PACK.md)). Render shapes, slots, UVs and materials never influence
   physics. A voxel without `collision.shape` has no collider. The Collision editor shares the
   same SketchUp-style workspace as Forme (Crayon + Pousser/Tirer drawn profiles on faces or
-  y=0 ground, constrained to the unit cube) alongside box/prism/hole helpers and explicit
-  render-to-collision copy-import.
+  y=0 ground, constrained to the unit cube) and explicit render-to-collision copy-import;
+  legacy box/prism/hole/extrude helpers are removed.
 - `VoxelCollisionShape` (C++ resource) provides `make_box`, `add_box`, `subtract_box`,
   `add_convex_prism(center, sides, radius, height, rotation_y)`, `face_centroid`, `face_normal`,
-  `extrude_face(index, depth)`, `clear`, `is_full_cube`, `validate`, `build_preview_mesh` and
+  `push_pull_profile`, `clear`, `is_full_cube`, `validate`, `build_preview_mesh` and
   geometry-only data get/set. The Studio **Collision** page is a separate editor using this
   kernel; importing from a render shape is an explicit one-shot copy of positions
   (`VoxelContentPack.render_polygons_as_collision_data`), with no runtime link.
@@ -240,8 +240,9 @@ on the ground plane y=0 (click the first point / double-click to close, 0.05 gri
 optional); it then switches automatically to **Pousser/Tirer**, which previews the live
 extruded/carved solid along the normal as the mouse moves (positive = add, negative = carve,
 numeric depth editable) and commits on click/Valider. **Pousser/Tirer** also works directly on
-any baked face. Quick CSG boxes/prisms remain available in the part forms list. The page also
-edits slots, previews the baked part and exports/regenerates/reloads the PNG texture. You can
+any baked face. Existing CSG box/prism forms in part data are still baked, but new forms are
+authored only through Crayon + Pousser/Tirer (legacy form-list controls are removed). The page
+also edits slots, previews the baked part and exports/regenerates/reloads the PNG texture. You can
 repaint the PNG externally (e.g. in an image editor) and click reload; the part then uses the
 new texture.
 
