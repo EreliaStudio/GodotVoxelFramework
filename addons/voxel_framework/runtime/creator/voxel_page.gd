@@ -3,6 +3,7 @@ extends Control
 ## tiles + flipbook parameters, free tags, optional dynamic light profile, textured preview.
 
 const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
+const Icons = preload("res://addons/voxel_framework/runtime/creator/icons.gd")
 const DocumentBar = preload("res://addons/voxel_framework/runtime/creator/document_bar.gd")
 
 
@@ -236,27 +237,9 @@ func _build() -> void:
 	id_row.add_child(_id_spin)
 	props.add_child(id_row)
 
-	_shape_select = _add_selector(props, "Forme rendu", "render", "_on_shape_selected")
-	_open_shape_button = Ui.button("Ouvrir l'éditeur Forme")
-	_open_shape_button.pressed.connect(func():
-		if creator != null and creator.has_method("open_page"):
-			creator.open_page("shape")
-	)
-	props.add_child(_open_shape_button)
-	_collision_select = _add_selector(props, "Collision", "collision", "_on_collision_selected")
-	_open_collision_button = Ui.button("Ouvrir l'éditeur Collision")
-	_open_collision_button.pressed.connect(func():
-		if creator != null and creator.has_method("open_page"):
-			creator.open_page("collision_shape")
-	)
-	props.add_child(_open_collision_button)
-	_material_select = _add_selector(props, "Matériau", "material", "_on_material_selected")
-	_open_material_button = Ui.button("Ouvrir l'éditeur Matériaux")
-	_open_material_button.pressed.connect(func():
-		if creator != null and creator.has_method("open_page"):
-			creator.open_page("material")
-	)
-	props.add_child(_open_material_button)
+	_shape_select = _add_selector(props, "Forme rendu", "render", "_on_shape_selected", "Ouvrir l'éditeur Forme", "shape")
+	_collision_select = _add_selector(props, "Collision", "collision", "_on_collision_selected", "Ouvrir l'éditeur Collision", "collision_shape")
+	_material_select = _add_selector(props, "Matériau", "material", "_on_material_selected", "Ouvrir l'éditeur Matériaux", "material")
 
 	props.add_child(Ui.divider())
 	props.add_child(Ui.section("SLOTS · TUILES & FLIPBOOK"))
@@ -397,7 +380,7 @@ func _build() -> void:
 	props.add_child(_message_label)
 
 
-func _add_selector(parent: VBoxContainer, label_text: String, key: String, callback: String) -> OptionButton:
+func _add_selector(parent: VBoxContainer, label_text: String, key: String, callback: String, open_tooltip: String, open_page_id: String) -> OptionButton:
 	var row := Ui.hbox(6)
 	var lbl := Ui.muted(label_text)
 	lbl.custom_minimum_size.x = 88
@@ -410,8 +393,22 @@ func _add_selector(parent: VBoxContainer, label_text: String, key: String, callb
 		select.item_selected.connect(_on_collision_selected)
 	else:
 		select.item_selected.connect(_on_material_selected)
-	parent.add_child(row)
 	row.add_child(select)
+	var open_button := Ui.button("")
+	open_button.custom_minimum_size = Vector2(32, 30)
+	Icons.apply_icon(open_button, "open", open_tooltip, 16)
+	open_button.pressed.connect(func():
+		if creator != null and creator.has_method("open_page"):
+			creator.open_page(open_page_id)
+	)
+	row.add_child(open_button)
+	if key == "render":
+		_open_shape_button = open_button
+	elif key == "collision":
+		_open_collision_button = open_button
+	else:
+		_open_material_button = open_button
+	parent.add_child(row)
 	return select
 
 

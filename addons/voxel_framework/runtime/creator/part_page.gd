@@ -21,6 +21,7 @@ var _name_edit: LineEdit
 var _color_picker: ColorPickerButton
 var _info_label: Label
 var _slots_list: VBoxContainer
+var _add_anchor_button: Button
 var _slot_props: VBoxContainer
 var _slot_summary: Label
 var _texture_rect: TextureRect
@@ -141,25 +142,17 @@ func _build() -> void:
 	props.add_child(Ui.divider())
 
 
-	# Slots
+	# Slots / anchors: row list (name + relative position + trash icon), wide add button below.
 	props.add_child(Ui.section("SLOTS D'ARTICULATION"))
-	_slots_list = Ui.vbox(3)
+	_slots_list = Ui.vbox(4)
 	props.add_child(_slots_list)
-	var slot_actions := Ui.hbox(6)
-	props.add_child(slot_actions)
-	var add_slot_btn := Ui.button("Ajouter un slot", true)
-	add_slot_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_slot_btn.custom_minimum_size = Vector2(0, 30)
-	add_slot_btn.tooltip_text = "Ajouter un slot"
-	add_slot_btn.pressed.connect(_on_add_slot)
-	slot_actions.add_child(add_slot_btn)
-	var del_slot_btn := Ui.button("Supprimer le slot", false, true)
-	del_slot_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	del_slot_btn.custom_minimum_size = Vector2(0, 30)
-	del_slot_btn.tooltip_text = "Supprimer le slot"
-	del_slot_btn.pressed.connect(_on_delete_slot)
-	slot_actions.add_child(del_slot_btn)
-	_slot_summary = Ui.muted("Sélectionnez un slot pour régler sa position et son orientation.")
+	_add_anchor_button = Ui.button("Ajouter anchor", true)
+	_add_anchor_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_add_anchor_button.custom_minimum_size = Vector2(0, 32)
+	_add_anchor_button.tooltip_text = "Ajouter un anchor (slot d'articulation)"
+	_add_anchor_button.pressed.connect(_on_add_slot)
+	props.add_child(_add_anchor_button)
+	_slot_summary = Ui.muted("Sélectionnez un anchor pour régler sa position et son orientation.")
 	props.add_child(_slot_summary)
 	_slot_props = Ui.vbox(6)
 	props.add_child(_slot_props)
@@ -343,16 +336,27 @@ func _slots() -> Array:
 func _rebuild_slots_list() -> void:
 	Ui.clear(_slots_list)
 	var slots := _slots()
+	if slots.is_empty():
+		_slots_list.add_child(Ui.muted("Aucun anchor."))
+		return
 	for i in slots.size():
 		var slot: Dictionary = slots[i]
 		var pos := VoxelContentPack.v3(slot.get("position", [0, 0, 0]))
-		var text := "%s   ·   (%.2f, %.2f, %.2f)" % [str(slot.get("name", "slot")), pos.x, pos.y, pos.z]
-		var btn := Ui.list_button(text, i == _selected_slot, func():
+		var slot_name := str(slot.get("name", "slot"))
+		var row := Ui.hbox(4)
+		_slots_list.add_child(row)
+		var select_btn := Ui.list_button("%s   ·   (%.2f, %.2f, %.2f)" % [slot_name, pos.x, pos.y, pos.z], i == _selected_slot, func():
 			_selected_slot = i
 			_rebuild_slots_list()
 			_rebuild_slot_props()
 		)
-		_slots_list.add_child(btn)
+		select_btn.tooltip_text = "Position relative à la partie : (%.2f, %.2f, %.2f)" % [pos.x, pos.y, pos.z]
+		row.add_child(select_btn)
+		var remove_btn := Ui.button("", false, true)
+		remove_btn.custom_minimum_size = Vector2(32, 30)
+		Icons.apply_icon(remove_btn, "delete", "Retirer l'anchor", 16)
+		remove_btn.pressed.connect(func(): _on_delete_slot_at(i))
+		row.add_child(remove_btn)
 
 
 func _on_add_slot() -> void:
@@ -363,9 +367,9 @@ func _on_add_slot() -> void:
 	for slot in slots:
 		used[str(slot.get("name", ""))] = true
 	var index := 1
-	while used.has("slot_%d" % index):
+	while used.has("anchor_%d" % index):
 		index += 1
-	slots.append({"name": "slot_%d" % index, "position": [0.0, 0.5, 0.0], "rotation": [0.0, 0.0, 0.0]})
+	slots.append({"name": "anchor_%d" % index, "position": [0.0, 0.5, 0.0], "rotation": [0.0, 0.0, 0.0]})
 	_selected_slot = slots.size() - 1
 	pack.invalidate()
 	if creator != null:
@@ -374,18 +378,26 @@ func _on_add_slot() -> void:
 	_rebuild_slot_props()
 	_refresh_preview()
 	_update_validation()
-	_message_label.text = "Slot « slot_%d » ajouté." % index
+	_message_label.text = "Anchor « anchor_%d » ajouté." % index
 	_message_label.add_theme_color_override("font_color", Color("#34D399"))
 
 
 func _on_delete_slot() -> void:
-	if _selected_id == "" or _selected_slot < 0:
+	_on_delete_slot_at(_selected_slot)
+
+
+func _on_delete_slot_at(index: int) -> void:
+	if _selected_id == "" or not pack.part_defs.has(_selected_id):
 		return
 	var slots := _slots()
-	if _selected_slot >= slots.size():
+	if index < 0 or index >= slots.size():
 		return
-	slots.remove_at(_selected_slot)
-	_selected_slot = -1
+	var removed_name := str((slots[index] as Dictionary).get("name", "anchor"))
+	slots.remove_at(index)
+	if _selected_slot == index:
+		_selected_slot = -1
+	elif _selected_slot > index:
+		_selected_slot -= 1
 	pack.invalidate()
 	if creator != null:
 		creator.notify_changed("")
@@ -393,6 +405,8 @@ func _on_delete_slot() -> void:
 	_rebuild_slot_props()
 	_refresh_preview()
 	_update_validation()
+	_message_label.text = "Anchor « %s » retiré." % removed_name
+	_message_label.add_theme_color_override("font_color", Color("#A9BCD8"))
 
 
 func _slot_changed() -> void:
@@ -410,15 +424,15 @@ func _rebuild_slot_props() -> void:
 	Ui.clear(_slot_props)
 	var slots := _slots()
 	if _selected_slot < 0 or _selected_slot >= slots.size():
-		_slot_summary.text = "Aucun slot sélectionné." if slots.is_empty() else "Sélectionnez un slot dans la liste."
+		_slot_summary.text = "Aucun anchor sélectionné." if slots.is_empty() else "Sélectionnez un anchor dans la liste."
 		return
 	var slot: Dictionary = slots[_selected_slot]
-	_slot_summary.text = "Slot « %s »" % str(slot.get("name", "slot"))
+	_slot_summary.text = "Anchor « %s »" % str(slot.get("name", "slot"))
 	var name_row := Ui.hbox(6)
 	var lbl := Ui.muted("Nom")
 	lbl.custom_minimum_size.x = 76
 	name_row.add_child(lbl)
-	var name_edit := Ui.line_edit(str(slot.get("name", "slot")), "nom du slot")
+	var name_edit := Ui.line_edit(str(slot.get("name", "slot")), "nom de l'anchor")
 	name_edit.text_changed.connect(func(text):
 		if _updating:
 			return

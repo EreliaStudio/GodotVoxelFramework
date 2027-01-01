@@ -186,7 +186,10 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   shape ("none — traversable"), per-slot tile picker + tile span + flipbook fields (start
   tile, frame count, duration ms, frame stride) with animated preview, free tag chips,
   optional light profile fields (omni/spot, color/energy/range/attenuation/offset/shadow/
-  priority/flicker/spot direction/angle), orientation preview.
+  priority/flicker/spot direction/angle), orientation preview. The render shape, collision
+  and material rows each have an icon-only **open editor** button beside their selector
+  (tooltips Ouvrir l'éditeur Forme / Collision / Matériaux) instead of separate full-width
+  text buttons underneath.
 - **Partie** reuses the same **VoxelSketchWorkspace** modeling UI/UX (document bar with
   « Ouvrir une partie », toolbar, shortcuts, status bar, snap, overlays, live preview) with
   open part bounds instead of the unit cube. The inspector exposes a **Pixels / unité**
@@ -195,10 +198,13 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   uniform square cells (auto-regenerates the PNG; atlas may grow above 512 to preserve the
   requested density). Touching coplanar face fragments (e.g. the head front frame around its
   visor opening) are packed together as one logical group block preserving their relative 2D
-  layout, so repainting a face region in the atlas stays coherent. Undo/Redo works on form
-  snapshots; the inspector keeps only metadata/validation, articulation slots and texture
-  generation/export/reload. (A future part collision mode will reuse the same workspace and
-  document bar.)
+  layout, so repainting a face region in the atlas stays coherent. Articulation anchors are
+  shown as a compact list where each row displays the anchor name, its position relative to
+  the part and an icon-only trash button to remove that row; a full-width **Ajouter anchor**
+  button sits directly below the list (selecting a row opens its name/position/rotation
+  fields). Undo/Redo works on form snapshots; the inspector keeps only metadata/validation,
+  articulation slots and texture generation/export/reload. (A future part collision mode will
+  reuse the same workspace and document bar.)
 - **Modèle**: document bar above the 3D preview (**Ouvrir un modèle**, Nouveau, Dupliquer,
   Suppr., Ouvrir l'éditeur Partie); minimal right inspector for properties, node hierarchy
   and add-node controls, animation preview bar under the viewport.

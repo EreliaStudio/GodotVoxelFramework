@@ -1224,6 +1224,13 @@ func _run() -> void:
 	var voxel_menu: PopupMenu = voxel_page._document_bar.open_button.get_popup()
 	voxel_page._document_bar._populate(voxel_menu)
 	_check(not ("_list_box" in voxel_page) and voxel_page._document_bar != null and voxel_page._document_bar.open_button.tooltip_text == "Ouvrir un voxel" and voxel_menu.item_count == voxel_count and voxel_page._delete_button.text == "", "voxel page has no left list and exposes icon-only document-bar actions with an Ouvrir un voxel menu")
+	var voxel_editor_buttons_ok: bool = voxel_page._open_shape_button != null and voxel_page._open_collision_button != null and voxel_page._open_material_button != null
+	for entry in [[voxel_page._open_shape_button, voxel_page._shape_select, "Ouvrir l'éditeur Forme"], [voxel_page._open_collision_button, voxel_page._collision_select, "Ouvrir l'éditeur Collision"], [voxel_page._open_material_button, voxel_page._material_select, "Ouvrir l'éditeur Matériaux"]]:
+		var open_btn: Button = entry[0]
+		var select: OptionButton = entry[1]
+		if open_btn.text != "" or open_btn.icon == null or open_btn.tooltip_text != str(entry[2]) or open_btn.get_parent() != select.get_parent():
+			voxel_editor_buttons_ok = false
+	_check(voxel_editor_buttons_ok, "voxel render/collision/material rows each expose an icon-only open-editor button beside the selector")
 	voxel_page._on_new()
 	_check(_pack.voxel_defs.size() == voxel_count + 1, "voxel page creates a new voxel")
 	var new_voxel_id: String = voxel_page._selected_id
@@ -1268,7 +1275,25 @@ func _run() -> void:
 	_check(FileAccess.file_exists(_pack.part_texture_path(new_part_id)), "new part gets a generated texture PNG")
 	_check(not part_page.has_method("add_form") and not part_page.has_method("_on_delete_form") and not part_page.has_node("LegacyFormControls"), "part page exposes no legacy form editor controls or APIs")
 	part_page._on_add_slot()
-	_check((part_page._slots() as Array).size() == 2, "part page adds an articulation slot")
+	var slot_rows: Array = part_page._slots_list.get_children()
+	var slot_rows_ok: bool = slot_rows.size() == 2
+	for row_variant in slot_rows:
+		var row_node = row_variant as HBoxContainer
+		if row_node == null or row_node.get_child_count() != 2:
+			slot_rows_ok = false
+			continue
+		var select_btn := row_node.get_child(0) as Button
+		var trash_btn := row_node.get_child(1) as Button
+		if select_btn == null or select_btn.text == "" or not select_btn.text.contains("("):
+			slot_rows_ok = false
+		if trash_btn == null or trash_btn.text != "" or trash_btn.icon == null or trash_btn.tooltip_text != "Retirer l'anchor":
+			slot_rows_ok = false
+	_check((part_page._slots() as Array).size() == 2 and slot_rows_ok and part_page._add_anchor_button != null and part_page._add_anchor_button.text == "Ajouter anchor" and part_page._add_anchor_button.size_flags_horizontal == Control.SIZE_EXPAND_FILL and str((part_page._slots()[1] as Dictionary).get("name", "")) == "anchor_1", "part page lists anchors as rows with name/position/trash icon and a wide Ajouter anchor button below")
+	var slots_before_delete: int = (part_page._slots() as Array).size()
+	part_page._on_delete_slot_at(1)
+	var slot_deleted_ok: bool = (part_page._slots() as Array).size() == slots_before_delete - 1 and part_page._selected_slot == -1
+	part_page._on_add_slot()
+	_check(slot_deleted_ok and (part_page._slots() as Array).size() == slots_before_delete, "anchor row trash button removes its own row and clears selection")
 	_check(is_equal_approx(part_page._ppu_spin.value, 64.0) and is_equal_approx(float(_pack.part_defs[new_part_id].get("pixels_per_unit", 0.0)), 64.0), "new part defaults to 64 pixels per unit")
 	part_page._ppu_spin.value = 32.0
 	await process_frame

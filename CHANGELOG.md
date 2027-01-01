@@ -2,6 +2,21 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.46.0] — 2027-01-01
+
+- **Partie anchor list redesign**: articulation slots/anchors are listed as rows showing the
+  anchor name + its position relative to the part, each with an icon-only trash button
+  (tooltip « Retirer l'anchor ») removing that specific row. The old side-by-side text
+  buttons are replaced by one full-width primary **Ajouter anchor** button below the list;
+  new anchors are named `anchor_1`, `anchor_2`, … and the selected anchor still exposes
+  name/position/rotation fields below.
+- **Voxel editor shortcuts are icon-only buttons beside the rows**: the render shape,
+  collision and material selectors each get a compact icon-only « open » button on the same
+  line (tooltips Ouvrir l'éditeur Forme / Collision / Matériaux), replacing the three
+  full-width text buttons underneath.
+- Contract suite **360 assertions** (+2), full suite **1074 assertions** green; version
+  0.46.0.
+
 ## [0.45.1] — 2027-01-01
 
 - **Map field row remove buttons are icon-only trash buttons** (tooltip « Retirer ») instead
