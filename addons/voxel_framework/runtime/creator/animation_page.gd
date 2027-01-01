@@ -5,6 +5,183 @@ extends Control
 const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
 const DocumentBar = preload("res://addons/voxel_framework/runtime/creator/document_bar.gd")
 
+
+## Dope sheet drawn under the playback bar: one lane per articulation/track with a dot for
+## every keyframe of that articulation, plus a movable time cursor. Clicking a dot selects
+## the matching track/key in the inspector; clicking elsewhere on a lane scrubs time.
+class AnimationDopeSheet extends Control:
+	const ROW_HEIGHT := 21.0
+	const RULER_HEIGHT := 18.0
+	const LABEL_WIDTH := 148.0
+	const RIGHT_PAD := 10.0
+	const TOP_PAD := 2.0
+	const BOTTOM_PAD := 4.0
+
+	signal key_selected(track_index: int, key_index: int)
+	signal time_scrubbed(time: float)
+
+	var page = null
+
+	func _init() -> void:
+		focus_mode = Control.FOCUS_NONE
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		clip_contents = true
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	func _tracks_list() -> Array:
+		if page == null:
+			return []
+		var tracks = page._tracks()
+		return tracks if tracks is Array else []
+
+	func lane_count() -> int:
+		return _tracks_list().size()
+
+	func _duration() -> float:
+		if page == null:
+			return 1.0
+		return maxf(0.1, float(page._def().get("duration", 1.0)))
+
+	func _time_span() -> float:
+		return maxf(20.0, size.x - LABEL_WIDTH - RIGHT_PAD)
+
+	func required_height() -> float:
+		return TOP_PAD + RULER_HEIGHT + float(maxi(1, lane_count())) * ROW_HEIGHT + BOTTOM_PAD
+
+	func lane_rect(index: int) -> Rect2:
+		return Rect2(0.0, TOP_PAD + RULER_HEIGHT + float(index) * ROW_HEIGHT, size.x, ROW_HEIGHT)
+
+	func lane_center_y(index: int) -> float:
+		return TOP_PAD + RULER_HEIGHT + (float(index) + 0.5) * ROW_HEIGHT
+
+	func time_to_x(time: float) -> float:
+		return LABEL_WIDTH + clampf(time / _duration(), 0.0, 1.0) * _time_span()
+
+	func x_to_time(x: float) -> float:
+		return clampf((x - LABEL_WIDTH) / _time_span(), 0.0, 1.0) * _duration()
+
+	func key_dot_position(track_index: int, key_index: int) -> Vector2:
+		var tracks := _tracks_list()
+		if track_index < 0 or track_index >= tracks.size():
+			return Vector2.ZERO
+		var keys: Array = (tracks[track_index] as Dictionary).get("keys", [])
+		if key_index < 0 or key_index >= keys.size():
+			return Vector2.ZERO
+		return Vector2(time_to_x(float((keys[key_index] as Dictionary).get("time", 0.0))), lane_center_y(track_index))
+
+	func key_at(pos: Vector2) -> Vector2i:
+		var tracks := _tracks_list()
+		for track_index in tracks.size():
+			var keys: Array = (tracks[track_index] as Dictionary).get("keys", [])
+			for key_index in keys.size():
+				if pos.distance_to(key_dot_position(track_index, key_index)) <= 9.0:
+					return Vector2i(track_index, key_index)
+		return Vector2i(-1, -1)
+
+	func _channel_color(track: Dictionary) -> Color:
+		match str(track.get("target", "rotation")):
+			"translation":
+				return Color("#FBBF24")
+			"scale":
+				return Color("#34D399")
+			_:
+				return Color("#38BDF8")
+
+	func _short_label(track: Dictionary) -> String:
+		var target := str(track.get("target", "rotation"))
+		if target == "rotation":
+			return "%s :: %s" % [str(track.get("node", "")), str(track.get("slot", ""))]
+		return "%s · %s" % [target, str(track.get("node", ""))]
+
+	func _get_tooltip(at_position: Vector2) -> String:
+		var hit := key_at(at_position)
+		if hit.x >= 0:
+			var track: Dictionary = _tracks_list()[hit.x]
+			var keys: Array = track.get("keys", [])
+			var key: Dictionary = keys[hit.y]
+			var value: Vector3 = VoxelContentPack.v3(key.get("value", [0, 0, 0]))
+			return "%s — clé %d · t=%.2f s · (%.2f, %.2f, %.2f) · %s" % [
+				_short_label(track), hit.y + 1, float(key.get("time", 0.0)),
+				value.x, value.y, value.z, str(key.get("interpolation", "linear")),
+			]
+		if at_position.x >= LABEL_WIDTH and at_position.y >= TOP_PAD:
+			return "Cliquez une valeur pour sélectionner la clé · cliquez la ligne pour déplacer le temps."
+		return ""
+
+	func _gui_input(event: InputEvent) -> void:
+		if page == null:
+			return
+		var mb := event as InputEventMouseButton
+		if mb == null or mb.button_index != MOUSE_BUTTON_LEFT or not mb.pressed:
+			return
+		var hit := key_at(mb.position)
+		if hit.x >= 0:
+			key_selected.emit(hit.x, hit.y)
+			accept_event()
+			return
+		if mb.position.x >= LABEL_WIDTH and mb.position.y >= TOP_PAD + RULER_HEIGHT * 0.5:
+			time_scrubbed.emit(x_to_time(mb.position.x))
+			accept_event()
+
+	func _draw() -> void:
+		var font: Font = get_theme_font("font", "Label")
+		var width := size.x
+		var tracks := _tracks_list()
+		var duration := _duration()
+		draw_rect(Rect2(0.0, 0.0, width, size.y), Color("#0B1423"), true)
+		var x0 := LABEL_WIDTH
+		var x1 := x0 + _time_span()
+		var lanes_top := TOP_PAD + RULER_HEIGHT
+		var lanes_bottom := lanes_top + float(maxi(1, tracks.size())) * ROW_HEIGHT
+		draw_line(Vector2(0.0, lanes_top - 1.0), Vector2(width, lanes_top - 1.0), Color("#1E2D45"), 1.0)
+		for tick in 5:
+			var frac := float(tick) / 4.0
+			var x := x0 + frac * (x1 - x0)
+			draw_line(Vector2(x, lanes_top - 1.0), Vector2(x, lanes_bottom), Color(0.16, 0.24, 0.36, 0.85), 1.0)
+			var label := "%.2f s" % (frac * duration)
+			var text_w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
+			var text_x := x - text_w * 0.5
+			if tick == 0:
+				text_x = x + 3.0
+			elif tick == 4:
+				text_x = x - text_w - 3.0
+			draw_string(font, Vector2(text_x, TOP_PAD + 11.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("#7B93B4"))
+		if tracks.is_empty():
+			draw_string(font, Vector2(LABEL_WIDTH, lanes_top + 24.0), "Aucune articulation dans cette animation.", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#7389A8"))
+		var selected_track: int = int(page._selected_track)
+		var selected_key: int = int(page._selected_key)
+		for track_index in tracks.size():
+			var track: Dictionary = tracks[track_index]
+			var y0 := TOP_PAD + RULER_HEIGHT + float(track_index) * ROW_HEIGHT
+			var cy := y0 + ROW_HEIGHT * 0.5
+			var bg := Color(0.07, 0.13, 0.22, 0.55) if track_index % 2 == 0 else Color(0.0, 0.0, 0.0, 0.0)
+			if track_index == selected_track:
+				bg = Color(0.22, 0.74, 0.97, 0.12)
+			draw_rect(Rect2(0.0, y0, width, ROW_HEIGHT), bg, true)
+			var channel := _channel_color(track)
+			draw_rect(Rect2(0.0, y0 + 2.0, 3.0, ROW_HEIGHT - 4.0), channel, true)
+			var text_color := Color("#EAF1FC") if track_index == selected_track else Color("#A9BCD8")
+			draw_string(font, Vector2(9.0, cy + 4.0), _short_label(track), HORIZONTAL_ALIGNMENT_LEFT, LABEL_WIDTH - 14.0, 11, text_color)
+			draw_line(Vector2(x0, cy), Vector2(x1, cy), Color("#223652"), 1.5)
+			var keys: Array = track.get("keys", [])
+			for key_index in keys.size():
+				var key: Dictionary = keys[key_index]
+				var kp := Vector2(time_to_x(float(key.get("time", 0.0))), cy)
+				var is_selected := track_index == selected_track and key_index == selected_key
+				if is_selected:
+					draw_arc(kp, 8.5, 0.0, TAU, 24, Color("#FDE68A"), 2.0, true)
+				draw_circle(kp, 6.0, Color("#07101E"))
+				draw_circle(kp, 4.0, Color("#FFFFFF") if is_selected else channel)
+			draw_line(Vector2(0.0, y0 + ROW_HEIGHT), Vector2(width, y0 + ROW_HEIGHT), Color(0.1, 0.16, 0.26, 0.6), 1.0)
+		var playhead_x := time_to_x(clampf(float(page._preview_time), 0.0, duration))
+		draw_line(Vector2(playhead_x, lanes_top), Vector2(playhead_x, lanes_bottom), Color("#38BDF8"), 1.5)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(playhead_x - 4.0, lanes_top - 6.0),
+			Vector2(playhead_x + 4.0, lanes_top - 6.0),
+			Vector2(playhead_x, lanes_top),
+		]), Color("#38BDF8"))
+		draw_rect(Rect2(0.5, 0.5, width - 1.0, size.y - 1.0), Color("#1E2D45"), false, 1.0)
+
 const INTERPOLATIONS := ["linear", "quadratic", "cubic", "logarithmic", "step"]
 const TARGETS := [{"id": "rotation", "label": "Rotation (joint)"}, {"id": "translation", "label": "Translation (nœud)"}, {"id": "scale", "label": "Échelle (nœud)"}]
 
@@ -39,6 +216,7 @@ var _timeline: HSlider
 var _time_label: Label
 var _play_button: Button
 var _stop_button: Button
+var _dope_sheet: AnimationDopeSheet
 
 var _selected_id := ""
 var _selected_track := -1
@@ -159,6 +337,41 @@ func _build() -> void:
 	_time_label.custom_minimum_size.x = 92
 	_time_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	bar_row.add_child(_time_label)
+
+	# Dope sheet under the timeline bar: one lane per articulation, one dot per keyframe.
+	var dope_panel := PanelContainer.new()
+	dope_panel.custom_minimum_size.y = 190
+	var dope_style := StyleBoxFlat.new()
+	dope_style.bg_color = Color("#0B1423")
+	dope_style.border_color = Color("#1E2D45")
+	dope_style.border_width_top = 1
+	dope_style.content_margin_left = 10.0
+	dope_style.content_margin_right = 10.0
+	dope_style.content_margin_top = 7.0
+	dope_style.content_margin_bottom = 8.0
+	dope_panel.add_theme_stylebox_override("panel", dope_style)
+	center_box.add_child(dope_panel)
+	var dope_box := Ui.vbox(4)
+	dope_panel.add_child(dope_box)
+	var dope_header := Ui.hbox(8)
+	dope_header.add_child(Ui.section("ARTICULATIONS"))
+	var dope_hint := Ui.muted("Une ligne par articulation · un point par clé")
+	dope_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dope_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	dope_hint.clip_text = true
+	dope_header.add_child(dope_hint)
+	dope_box.add_child(dope_header)
+	var dope_scroll := ScrollContainer.new()
+	dope_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	dope_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	dope_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dope_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	dope_box.add_child(dope_scroll)
+	_dope_sheet = AnimationDopeSheet.new()
+	_dope_sheet.page = self
+	_dope_sheet.key_selected.connect(_on_dope_key_selected)
+	_dope_sheet.time_scrubbed.connect(_on_dope_time_scrubbed)
+	dope_scroll.add_child(_dope_sheet)
 
 	# ---- Right ----
 	var right := Ui.panel()
@@ -421,6 +634,7 @@ func _rebuild_tracks_list() -> void:
 			_rebuild_key_props()
 		)
 		_tracks_list.add_child(btn)
+	_refresh_dope_sheet()
 
 
 func _rebuild_track_props() -> void:
@@ -505,6 +719,7 @@ func _key_changed(rebuild_list: bool) -> void:
 		_rebuild_keys_list()
 		_rebuild_track_props()
 	_refresh_current_pose()
+	_refresh_dope_sheet()
 	_update_validation()
 
 
@@ -760,6 +975,43 @@ func _update_timeline_widgets() -> void:
 	_time_label.text = "%.2f / %.2f s" % [_preview_time, duration]
 	_play_button.disabled = _selected_id == ""
 	_stop_button.disabled = _selected_id == ""
+	if _dope_sheet != null:
+		_dope_sheet.queue_redraw()
+
+
+func _refresh_dope_sheet() -> void:
+	if _dope_sheet == null:
+		return
+	_dope_sheet.custom_minimum_size = Vector2(0.0, maxf(64.0, _dope_sheet.required_height()))
+	_dope_sheet.queue_redraw()
+
+
+func _on_dope_key_selected(track_index: int, key_index: int) -> void:
+	var tracks := _tracks()
+	if track_index < 0 or track_index >= tracks.size():
+		return
+	var keys: Array = (tracks[track_index] as Dictionary).get("keys", [])
+	if key_index < 0 or key_index >= keys.size():
+		return
+	_selected_track = track_index
+	_selected_key = key_index
+	_playing = false
+	var duration := maxf(0.1, float(_def().get("duration", 1.0)))
+	_preview_time = clampf(float((keys[key_index] as Dictionary).get("time", 0.0)), 0.0, duration)
+	_rebuild_tracks_list()
+	_rebuild_track_props()
+	_rebuild_keys_list()
+	_rebuild_key_props()
+	_refresh_current_pose()
+	_update_timeline_widgets()
+	_refresh_dope_sheet()
+
+
+func _on_dope_time_scrubbed(time: float) -> void:
+	if _selected_id == "" or not pack.anim_defs.has(_selected_id):
+		return
+	var duration := maxf(0.1, float(_def().get("duration", 1.0)))
+	_on_timeline_changed(clampf(time / duration, 0.0, 1.0))
 
 
 func _on_play() -> void:

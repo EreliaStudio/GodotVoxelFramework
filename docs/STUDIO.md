@@ -212,8 +212,12 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   Suppr., Ouvrir l'éditeur Partie); minimal right inspector for properties, node hierarchy
   and add-node controls, animation preview bar under the viewport.
 - **Animation**: document bar (**Ouvrir une animation**, Nouvelle, Dupliquer, Suppr., Ouvrir
-  l'éditeur Modèle) above the 3D preview; timeline/play bar under the viewport; right
-  inspector edits the clip, model, duration/loop, tracks, keys and easing.
+  l'éditeur Modèle) above the 3D preview; timeline/play bar under the viewport followed by an
+  **articulation dope sheet**: one lane per articulation/track with a colored dot at each
+  keyframe time and a time cursor synchronized with playback/scrubbing; clicking a dot
+  selects the matching track/key in the inspector (and moves the playhead to that key time),
+  clicking a lane scrubs time; right inspector edits the clip, model, duration/loop, tracks,
+  keys and easing.
 - **Schema pages (Biomes, Entités, custom types)**: no left list either; the document bar
   opens entries (**Ouvrir un biome / une entité / …**), with icon-only Nouveau/Dupliquer/
   Suppr., the preview below and the inspector form on the right. The generic form field type

@@ -2,6 +2,17 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.47.0] — 2027-01-01
+
+- **Animation dope sheet under the timeline**: the playback bar is unchanged, and directly
+  below it a new **ARTICULATIONS** panel lists one lane per articulation/track with a
+  colored dot at each keyframe time (rotation cyan, translation amber, scale green) plus a
+  time ruler and cursor synced with playback/scrubbing. Clicking a dot selects the matching
+  track and key in the right inspector (and jumps the playhead to that key time); clicking
+  anywhere else on a lane scrubs the playhead time; hover shows key time/value/interpolation
+  in a tooltip. Selected lane and dot are highlighted. Contract suite **364 assertions**
+  (+3), full suite **1078 assertions** green; version 0.47.0.
+
 ## [0.46.1] — 2027-01-01
 
 - **Contextual Voxel editor shortcuts**: the icon-only open buttons beside the render shape,

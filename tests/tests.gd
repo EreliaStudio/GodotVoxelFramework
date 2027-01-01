@@ -1458,6 +1458,28 @@ func _run() -> void:
 	anim_page._selected_key = -1
 	anim_page._on_add_key()
 	_check((_pack.anim_defs[new_anim_id]["tracks"][0]["keys"] as Array).size() == 3, "animation page adds a keyframe")
+	var anim_tracks: Array = _pack.anim_defs[new_anim_id]["tracks"]
+	var dope_lanes: int = anim_page._dope_sheet.lane_count()
+	var dope_dots_ok: bool = anim_page._dope_sheet != null and dope_lanes == anim_tracks.size()
+	for ti in anim_tracks.size():
+		var track_keys: Array = (anim_tracks[ti] as Dictionary).get("keys", [])
+		for ki in track_keys.size():
+			var dot: Vector2 = anim_page._dope_sheet.key_dot_position(ti, ki)
+			if absf(dot.y - anim_page._dope_sheet.lane_center_y(ti)) > 0.01:
+				dope_dots_ok = false
+	_check(dope_dots_ok, "animation dope sheet draws one lane per articulation/track with a dot per keyframe")
+	var dope_click := InputEventMouseButton.new()
+	dope_click.button_index = MOUSE_BUTTON_LEFT
+	dope_click.pressed = true
+	dope_click.position = anim_page._dope_sheet.key_dot_position(0, 1)
+	anim_page._dope_sheet._gui_input(dope_click)
+	_check(anim_page._selected_track == 0 and anim_page._selected_key == 1 and is_equal_approx(anim_page._preview_time, float(anim_tracks[0]["keys"][1]["time"])), "animation dope sheet selects the clicked keyframe dot and moves the playhead to it")
+	var scrub_click := InputEventMouseButton.new()
+	scrub_click.button_index = MOUSE_BUTTON_LEFT
+	scrub_click.pressed = true
+	scrub_click.position = Vector2(anim_page._dope_sheet.time_to_x(0.5), anim_page._dope_sheet.lane_center_y(1))
+	anim_page._dope_sheet._gui_input(scrub_click)
+	_check(is_equal_approx(anim_page._preview_time, 0.5), "animation dope sheet lane click scrubs the playhead time")
 	anim_page._on_play()
 	_check(anim_page._playing, "animation page plays preview")
 	anim_page._on_stop()
