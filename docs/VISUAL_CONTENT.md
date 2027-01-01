@@ -40,7 +40,7 @@ edited in Voxel Studio or written by tools. The framework provides schemas and r
 | --- | --- | --- | --- |
 | **Shape** | Forme | Convex block geometry edited with the shared SketchUp-style workspace (Crayon draws profiles on faces or y=0 ground, Pousser/Tirer live extrude/carve in the unit cube, Undo/Redo, shortcuts, contextual face inspector with face name/slot editing, inspector hidden while modeling) (defaults: cube, slab, slope, stairs, wall, muret, post, window, bracket). Add a new block form by creating/editing a shape (polygons/CSG, 8 orientations). | Compiled into C++ `MeshSpec`; meshed/collided/occluded automatically. |
 | **Voxel** | Voxel | A block: render shape + optional geometry-only collision shape + one material (atlas grid + render params + emission) + per-slot tile/flipbook config + tags + optional light profile + stable registry id. New block = material + render/collision shapes + voxel. | Placed with `set_voxel_oriented`, streamed, replicated, saved; `VoxelLightManager` pools dynamic lights. |
-| **Part** | Partie | A reusable 3D piece: SketchUp-style Crayon + Pousser/Tirer (drawn profiles on faces or y=0 ground, live extrude/carve), articulation **slots**, baked mesh + generated 512×512 PNG texture. Existing CSG box/prism forms in data remain supported. Arms, legs, heads, weapons, armour pieces, machine parts are all parts; a "new arm type" is a part with its own slots/texture. | `VoxelModelPart` in snapshot. |
+| **Part** | Partie | A reusable 3D piece: SketchUp-style Crayon / Rectangle / Cercle + Pousser/Tirer (drawn or parametric profiles on faces or y=0 ground, live extrude/carve, hierarchical ground grid), articulation **slots**, baked mesh + generated 512×512 PNG texture. Existing CSG box/prism forms in data remain supported. Arms, legs, heads, weapons, armour pieces, machine parts are all parts; a "new arm type" is a part with its own slots/texture. | `VoxelModelPart` in snapshot. |
 | **Model** | Modèle | Hierarchy of parts attached through slots (rigid articulation tree). | `VoxelModelInstance.setup_from_snapshot(snapshot, model_id, cache)`. |
 | **Animation** | Animation | Sparkle-style rigid transform clips: joint rotations `(parent node, slot)`, node translation/scale, easing, duration/loop. | `VoxelModelInstance.play/seek`, shared by all entities using the model. |
 | **Entity visuelle** | Entités | Pure visual entity definition: `model`, `scale`, role→animation map (`animation_idle/walk/run/attack/hurt/death`), `walk_threshold`/`run_threshold`. **No gameplay, no pre-attached effect.** | `VoxelVisualEntity`: `setup_from_snapshot`, `set_move_velocity`, `play_idle/walk/run/attack/hurt/death`, signal `role_changed`, open subclass hook. |
@@ -72,7 +72,7 @@ new voxel using that render shape, optional collision shape, one material, slot 
 tags and light, save. It is immediately placeable, oriented,
 meshed with occlusion, replicated and saved — no code.
 
-**New arm type** — Studio → *Partie* → new part, draw/extrude a profile with Crayon + Pousser/Tirer, add joints/slots
+**New arm type** — Studio → *Partie* → new part, draw/extrude a profile with Crayon / Rectangle / Cercle + Pousser/Tirer, add joints/slots
 (e.g. `hand`, `shoulder`), texture it (generated PNG, repaint externally if desired); assemble
 it in *Modèle* on a parent's shoulder slot; animate joints in *Animation*. Declare an entity
 using the model.

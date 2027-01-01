@@ -149,8 +149,9 @@ Dedicated geometry-only format (no slots, UVs, materials or textures):
 
 - Every polygon is convex, coplanar, 3+ vertices, inside `[0,1]³`, non-degenerate and
   consistently wound.
-- The Studio **Collision** editor uses the shared SketchUp workspace (Crayon + Pousser/Tirer
-  profiles on faces or y=0 ground) plus explicit import-copy from a render shape; legacy
+- The Studio **Collision** editor uses the shared SketchUp workspace (Crayon, Rectangle, Cercle
+  and Pousser/Tirer profiles on faces or y=0 ground, hierarchical ground grid, page settings)
+  plus explicit import-copy from a render shape; legacy
   box/prism/hole/extrude helpers are removed. Operations bake into final convex polygons.
 - Importing a render shape copies polygon positions only (slots/UVs stripped). There is no
   runtime link: editing the render shape never changes collision.

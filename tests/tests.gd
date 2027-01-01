@@ -810,6 +810,151 @@ func _run() -> void:
 				if (child as Label3D).no_depth_test:
 					tube_depth_tested = false
 	_check(tube_labels == 4 and tube_depth_tested, "selected tube inner wall labels are depth-tested (no bleed through outer walls)")
+	# Shared workspace: rectangle/circle tools + page settings (circle sides, hierarchical ground grid).
+	shape_page._select(new_shape_id, true)
+	await process_frame
+	shape_page._on_clear_shape()
+	await process_frame
+	shape_ws.set_tool("select")
+	await process_frame
+	var grid_node := shape_ws._overlay_node.get_node_or_null("GroundGrid") if shape_ws._overlay_node != null else null
+	var grid_mesh: ArrayMesh = (grid_node as MeshInstance3D).mesh if grid_node != null else null
+	var grid_aabb := grid_mesh.get_aabb() if grid_mesh != null else AABB()
+	_check(grid_node != null and grid_aabb.position.x <= -0.199 and grid_aabb.end.x >= 1.199 and grid_aabb.position.z <= -0.199 and grid_aabb.end.z >= 1.199, "ground grid stays visible in select mode and overflows 0.2 beyond the unit cube")
+	_check(grid_mesh != null and grid_mesh.get_surface_count() == 3 and shape_ws._grid_line_level(0.0) == 2 and shape_ws._grid_line_level(0.5) == 2 and shape_ws._grid_line_level(1.0) == 2 and shape_ws._grid_line_level(0.1) == 1 and shape_ws._grid_line_level(0.05) == 0, "ground grid separates thin step lines, medium 0.1 lines and bold 0/0.5/1 lines")
+	_check(shape_ws._settings_button != null and shape_ws._settings_panel != null and not shape_ws._settings_panel.visible and shape_ws._tool_buttons.has("rectangle") and shape_ws._tool_buttons.has("circle") and shape_ws._rectangle_tool_button.tooltip_text.contains("Rectangle (R)") and shape_ws._circle_tool_button.tooltip_text.contains("Cercle (C)") and shape_ws._circle_tool_button.tooltip_text.contains("32"), "workspace exposes rectangle/circle buttons with tooltips and a hidden page settings panel")
+	shape_ws.toggle_settings_panel()
+	await process_frame
+	_check(shape_ws._settings_panel.visible and is_equal_approx(shape_ws._circle_sides_spin.value, 32.0) and shape_ws._circle_sides_spin.min_value == 3.0 and shape_ws._circle_sides_spin.max_value == 64.0 and shape_ws._grid_preview != null and is_equal_approx(shape_ws._grid_preview.step, 0.05) and is_equal_approx(shape_ws._grid_preview.overflow, 0.2), "settings panel opens with 32 circle points (3-64), 0.05 grid step, 0.2 overflow and a visual grid preview")
+	shape_ws._circle_sides_spin.value = 12.0
+	await process_frame
+	_check(shape_ws.get_circle_sides() == 12 and shape_ws._circle_tool_button.tooltip_text.contains("12"), "circle point setting updates future circles and the circle tool tooltip")
+	shape_ws._grid_step_spin.value = 0.1
+	shape_ws._grid_overflow_spin.value = 0.3
+	await process_frame
+	var grid_node2 := shape_ws._overlay_node.get_node_or_null("GroundGrid") if shape_ws._overlay_node != null else null
+	var grid_mesh2: ArrayMesh = (grid_node2 as MeshInstance3D).mesh if grid_node2 != null else null
+	var grid_aabb2 := grid_mesh2.get_aabb() if grid_mesh2 != null else AABB()
+	var snapped := shape_ws._snap_point(Vector3(0.26, 0.0, 0.26), Vector3.ZERO, Vector3.UP)
+	_check(is_equal_approx(shape_ws.get_grid_step(), 0.1) and is_equal_approx(shape_ws.get_grid_overflow(), 0.3) and shape_ws._snap_toggle.tooltip_text.contains("0.1") and is_equal_approx(shape_ws._grid_preview.step, 0.1) and is_equal_approx(shape_ws._grid_preview.overflow, 0.3) and grid_aabb2.position.x <= -0.299 and grid_aabb2.end.x >= 1.299, "grid settings update the rendered grid, the visual preview, the snap tooltip and the 0.3 overflow")
+	_check(absf(snapped.x - 0.3) < 0.001 and absf(snapped.z - 0.3) < 0.001, "grid step drives the magnet snap step")
+	shape_ws.toggle_settings_panel()
+	shape_ws.set_circle_sides(32)
+	shape_ws.set_grid_step(0.05)
+	shape_ws.set_grid_overflow(0.2)
+	await process_frame
+	# Rectangle tool on y=0 then on a visible face.
+	shape_page._on_clear_shape()
+	await process_frame
+	shape_ws.set_tool("rectangle")
+	await process_frame
+	_check(shape_ws.get_tool() == "rectangle" and shape_page._preview.camera.global_position.y > 0.0, "rectangle tool frames the y=0 ground plane on an empty shape")
+	var rect_a := Vector3(0.1, 0.0, 0.1)
+	var rect_b := Vector3(0.9, 0.0, 0.9)
+	shape_ws.simulate_pointer_moved(shape_page._preview.project(rect_a))
+	shape_ws.simulate_click(shape_page._preview.project(rect_a))
+	await process_frame
+	_check(shape_ws.is_rectangle_drawing() and shape_ws._rectangle_plane_normal.is_equal_approx(Vector3.UP), "first rectangle click anchors the first corner on y=0")
+	var rect_b_screen: Vector2 = shape_page._preview.project(rect_b)
+	shape_ws.simulate_pointer_moved(rect_b_screen)
+	await process_frame
+	_check(shape_ws._current_rectangle_profile().size() == 4 and shape_ws._rectangle_dimensions().is_equal_approx(Vector2(0.8, 0.8)), "moving the pointer previews the opposite-corner rectangle dimensions")
+	shape_ws.simulate_click(rect_b_screen)
+	await process_frame
+	_check(shape_ws.get_tool() == "pushpull" and shape_ws.is_push_active() and shape_ws.is_push_pending() and shape_ws._push_profile.size() == 4, "second rectangle click closes the 4-point profile and switches to push/pull")
+	shape_ws.set_push_depth(0.2, true)
+	shape_ws.commit_push()
+	await process_frame
+	_check(shape_page._shape.polygon_count() == 6 and shape_page._shape.validate().is_empty() and absf(float(shape_page._shape.get_mesh_info().get("material_volume", 0.0)) - 0.128) < 0.002, "rectangle profile pushes to a valid 0.8x0.8x0.2 prism")
+	shape_page._preview.target = Vector3(0.5, 0.3, 0.5)
+	shape_page._preview.distance = 3.4
+	shape_page._preview.yaw = deg_to_rad(35.0)
+	shape_page._preview.pitch = deg_to_rad(50.0)
+	shape_page._preview._update_camera()
+	await process_frame
+	shape_ws.set_tool("rectangle")
+	await process_frame
+	var face_a := Vector3(0.3, 0.2, 0.3)
+	var face_b := Vector3(0.7, 0.2, 0.7)
+	shape_ws.simulate_pointer_moved(shape_page._preview.project(face_a))
+	shape_ws.simulate_click(shape_page._preview.project(face_a))
+	await process_frame
+	_check(shape_ws.is_rectangle_drawing() and shape_ws._rectangle_face >= 0 and absf(shape_ws._rectangle_first.y - 0.2) < 0.001, "rectangle first corner can be placed on a visible face")
+	var face_b_screen: Vector2 = shape_page._preview.project(face_b)
+	shape_ws.simulate_pointer_moved(face_b_screen)
+	shape_ws.simulate_click(face_b_screen)
+	await process_frame
+	var rect_face_volume := float(shape_page._shape.get_mesh_info().get("material_volume", 0.0))
+	_check(shape_ws.is_push_active() and shape_ws._push_face >= 0 and shape_ws._push_profile.size() == 4, "rectangle drawn on a face extrudes along the face normal")
+	shape_ws.set_push_depth(0.1, true)
+	shape_ws.commit_push()
+	await process_frame
+	_check(float(shape_page._shape.get_mesh_info().get("material_volume", 0.0)) > rect_face_volume + 0.01 and shape_page._shape.validate().is_empty(), "face rectangle push/pull adds a valid prism on top of the shape")
+	# Circle tool: center + drag/release diameter, default 32 points, configurable for future circles only.
+	shape_page._on_clear_shape()
+	await process_frame
+	shape_ws.set_tool("circle")
+	await process_frame
+	_check(shape_ws.get_tool() == "circle" and shape_page._preview.camera.global_position.y > 0.0, "circle tool frames the y=0 ground plane on an empty shape")
+	var circle_center := Vector3(0.5, 0.0, 0.5)
+	var circle_edge := Vector3(0.8, 0.0, 0.5)
+	var cc_screen: Vector2 = shape_page._preview.project(circle_center)
+	var ce_screen: Vector2 = shape_page._preview.project(circle_edge)
+	shape_ws.simulate_pointer_moved(cc_screen)
+	shape_ws.simulate_click(cc_screen)
+	await process_frame
+	_check(shape_ws.is_circle_drawing() and shape_ws._circle_center.is_equal_approx(circle_center), "circle first click anchors the center on y=0")
+	shape_ws.simulate_pointer_moved(ce_screen)
+	await process_frame
+	_check(absf(shape_ws._circle_radius_preview - 0.3) < 0.001 and shape_ws._circle_preview_valid and shape_ws._circle_sides_active == 32, "dragging the circle pointer previews the 0.3 radius with 32 points")
+	shape_ws.simulate_pointer_released(ce_screen)
+	await process_frame
+	_check(shape_ws.get_tool() == "pushpull" and shape_ws.is_push_active() and shape_ws.is_push_pending() and shape_ws._push_profile.size() == 32, "releasing the circle drag closes a 32-point profile and switches to push/pull")
+	shape_ws.set_push_depth(0.2, true)
+	shape_ws.commit_push()
+	await process_frame
+	var circle_cap := -1
+	for i in shape_page._faces.size():
+		var cap_positions: PackedVector3Array = shape_page._faces[i].get("positions", PackedVector3Array())
+		var cap_normal: Vector3 = shape_page._faces[i].get("normal", Vector3.UP)
+		if cap_normal.y > 0.9 and cap_positions.size() == 32:
+			circle_cap = i
+	var circle_info: Dictionary = shape_page._shape.get_mesh_info()
+	_check(circle_cap >= 0 and shape_page._shape.validate().is_empty() and bool(circle_info.get("closed", false)) and absf(float(circle_info.get("material_volume", 0.0)) - 0.056186) < 0.003, "32-point circle pushes to a valid closed cylinder with a 32-vertex cap")
+	var existing_polygons: int = shape_page._shape.polygon_count()
+	var existing_volume := float(shape_page._shape.get_mesh_info().get("material_volume", 0.0))
+	shape_ws._circle_sides_spin.value = 8.0
+	await process_frame
+	var cap_still_32 := false
+	for i in shape_page._faces.size():
+		if (shape_page._faces[i].get("normal", Vector3.UP) as Vector3).y > 0.9 and (shape_page._faces[i].get("positions", PackedVector3Array()) as PackedVector3Array).size() == 32:
+			cap_still_32 = true
+	_check(shape_ws.get_circle_sides() == 8 and shape_page._shape.polygon_count() == existing_polygons and absf(float(shape_page._shape.get_mesh_info().get("material_volume", 0.0)) - existing_volume) < 0.0001 and cap_still_32, "changing circle point count leaves existing circles untouched")
+	shape_page._on_clear_shape()
+	await process_frame
+	shape_ws.set_tool("circle")
+	await process_frame
+	var c8_center := Vector3(0.5, 0.0, 0.5)
+	var c8_edge := Vector3(0.7, 0.0, 0.5)
+	shape_ws.simulate_pointer_moved(shape_page._preview.project(c8_center))
+	shape_ws.simulate_click(shape_page._preview.project(c8_center))
+	await process_frame
+	shape_ws.simulate_pointer_moved(shape_page._preview.project(c8_edge))
+	shape_ws.simulate_click(shape_page._preview.project(c8_edge))
+	await process_frame
+	_check(shape_ws.is_push_active() and shape_ws.is_push_pending() and shape_ws._push_profile.size() == 8, "second circle click also validates the diameter and uses the configured 8 points")
+	shape_ws.set_push_depth(0.1, true)
+	shape_ws.commit_push()
+	await process_frame
+	var cap8 := false
+	for i in shape_page._faces.size():
+		if (shape_page._faces[i].get("normal", Vector3.UP) as Vector3).y > 0.9 and (shape_page._faces[i].get("positions", PackedVector3Array()) as PackedVector3Array).size() == 8:
+			cap8 = true
+	_check(cap8 and shape_page._shape.validate().is_empty(), "configured 8-point circle bakes an 8-vertex cap")
+	shape_ws.set_circle_sides(32)
+	shape_ws.set_grid_step(0.05)
+	shape_ws.set_grid_overflow(0.2)
+	await process_frame
 	_pack.shape_defs.erase("tube_ui_test")
 	shape_page._select(new_shape_id, true)
 	shape_page._on_delete()

@@ -243,7 +243,9 @@ func _workspace_config() -> Dictionary:
 		"face_draw_radius": 0.0,
 		"ground_grid_center": Vector3(0.5, 0.0, 0.5),
 		"ground_grid_extent": 0.5,
-		"ground_grid_step": 0.125,
+		"ground_grid_step": 0.05,
+		"ground_grid_overflow": 0.2,
+		"circle_sides": 32,
 		"ground_camera_distance": 3.6,
 	}
 

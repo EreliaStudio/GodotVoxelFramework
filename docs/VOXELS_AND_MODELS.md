@@ -75,8 +75,8 @@ hole bridging for preview/CSG/mesher/collision copy; inner walls and ring triang
 the opening empty. Pousser/Tirer on a hole face uses `push_pull_profile_with_holes`: the
 ring region (outer minus holes) is extruded/carved as a ring prism, so pushing the top ring
 inward lowers the tube while preserving its hole. The chunk mesher emits inner walls whenever the hole is not fully
-enclosed by six full neighbours. The shared SketchUp-style workspace (**Crayon** +
-**Pousser/Tirer**, Undo/Redo, snap, shortcuts) draws free profiles on any visible face or on
+enclosed by six full neighbours. The shared SketchUp-style workspace (**Crayon** + **Rectangle** +
+**Cercle** + **Pousser/Tirer**, Undo/Redo, snap, page settings, shortcuts) draws free or parametric profiles on any visible face or on
 the y=0 ground plane and extrudes/carves them inside the unit cube (concave profiles are triangulated into convex
 polygons; new faces inherit the face slot or the chosen ground slot). Shapes support optional
 per-face `name` metadata, face-slot renaming (synced to voxels using the shape) and
@@ -174,7 +174,7 @@ game-layer `VoxelGenerator` passes ([GENERATION.md](GENERATION.md)).
 - Collision uses **only** `collision_shapes/<id>.json` (geometry-only convex polygons; see
   [CONTENT_PACK.md](CONTENT_PACK.md)). Render shapes, slots, UVs and materials never influence
   physics. A voxel without `collision.shape` has no collider. The Collision editor shares the
-  same SketchUp-style workspace as Forme (Crayon + Pousser/Tirer drawn profiles on faces or
+  same SketchUp-style workspace as Forme (Crayon, Rectangle, Cercle and Pousser/Tirer profiles on faces or
   y=0 ground, constrained to the unit cube) and explicit render-to-collision copy-import;
   legacy box/prism/hole/extrude helpers are removed.
 - `VoxelCollisionShape` (C++ resource) provides `make_box`, `add_box`, `subtract_box`,
@@ -234,14 +234,21 @@ A part (`parts/<id>.json`) is a reusable 3D piece:
 
 `VoxelModelPart` bakes forms through BSP CSG into a mesh with auto-generated UV atlas
 (concave profiles are ear-clipped into triangle prisms and unioned). Studio **Partie** uses a
-SketchUp-style workflow: a floating **Sélection / Crayon / Pousser/Tirer** tool palette and a
-bottom status/measurement bar. **Crayon** draws a closed polygon directly on a visible face or
-on the ground plane y=0 (click the first point / double-click to close, 0.05 grid snap
-optional); it then switches automatically to **Pousser/Tirer**, which previews the live
-extruded/carved solid along the normal as the mouse moves (positive = add, negative = carve,
-numeric depth editable) and commits on click/Valider. **Pousser/Tirer** also works directly on
-any baked face. Existing CSG box/prism forms in part data are still baked, but new forms are
-authored only through Crayon + Pousser/Tirer (legacy form-list controls are removed). The page
+SketchUp-style workflow: a floating **Sélection / Crayon / Rectangle / Cercle / Pousser/Tirer**
+tool palette, a **Réglages** page settings panel (circle point count 3–64 for future circles,
+default 32; ground grid step/overflow/visibility with 2D preview) and a bottom
+status/measurement bar. The ground grid is always visible: thin lines at the grid step
+(default 0.05), medium lines every 0.1, bold lines at multiples of 0.5 (0/0.5/1 on the unit
+cube), overflowing 0.2 outside the modeled space with open ends (no outer boundary square).
+**Crayon** draws a closed polygon directly on a visible face or on the ground plane y=0 (click
+the first point / double-click to close, snap optional); **Rectangle (R)** places a first corner
+then the opposite corner; **Cercle (C)** places the center then drags/clicks the diameter
+(32 points by default, setting changes future circles only). They then switch automatically to
+**Pousser/Tirer**, which previews the live extruded/carved solid along the normal as the mouse
+moves (positive = add, negative = carve, numeric depth editable) and commits on click/Valider.
+**Pousser/Tirer** also works directly on any baked face. Existing CSG box/prism forms in part
+data are still baked, but new forms are authored only through Crayon / Rectangle / Cercle +
+Pousser/Tirer (legacy form-list controls are removed). The page
 also edits slots, previews the baked part and exports/regenerates/reloads the PNG texture. You can
 repaint the PNG externally (e.g. in an image editor) and click reload; the part then uses the
 new texture.
@@ -347,7 +354,7 @@ golem.play("walk")
 | New render geometry | **Forme** → new shape | `shapes/<id>.json` | `MeshSpec` oriented polygons, slots/UVs |
 | New collision geometry | **Collision** → new / import copy | `collision_shapes/<id>.json` | `VoxelCollisionShape` → greedy chunk collision |
 | New block | **Voxel** → render/collision/material + slot tiles/flipbook + tags/light | `voxels/<id>.json` | `VoxelRegistry`, `VoxelWorld` cell ids, `VoxelLightManager` |
-| New arm / limb / weapon / piece | **Partie** → Crayon/Pousser-Tirer or CSG forms, slots, texture | `parts/<id>.json`, `textures/parts/<id>.png` | `VoxelModelPart` |
+| New arm / limb / weapon / piece | **Partie** → Crayon/Rectangle/Cercle/Pousser-Tirer or CSG forms, slots, texture | `parts/<id>.json`, `textures/parts/<id>.png` | `VoxelModelPart` |
 | New creature/machine model | **Modèle** → nodes via parts + slots | `models/<id>.json` | `VoxelModel` → `VoxelModelInstance` |
 | New animation | **Animation** → tracks/keys | `animations/<id>.json` | `VoxelAnimation` → `play()` |
 | New generic visual entity | **Entités** (visual kit) | `entities/<id>.json` | `VoxelVisualEntity` |

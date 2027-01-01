@@ -2,6 +2,38 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.37.0] — 2027-01-01
+
+Rectangle and Circle drawing tools + page settings with hierarchical ground grid.
+
+### Added
+
+- **Shared SketchUp workspace — Rectangle (R) and Circle (C) tools** (`VoxelSketchWorkspace`):
+  - **Rectangle**: place a first corner then the opposite corner on any visible face or on the
+    y=0 ground plane; live rectangle preview/fill with dimensions in the status bar; closes
+    into the existing **Pousser/Tirer** profile pipeline.
+  - **Circle**: place the center then drag/release (or click twice) to set the diameter on a
+    face or y=0; live N-gon preview/fill, radius line and diameter readout; default **32
+    points**, configurable 3–64 in the page settings; the setting applies to future circles
+    only (existing geometry is never modified).
+  - New icon-only toolbar buttons (`rectangle.svg`, `circle.svg`) with tooltips and R/C
+    shortcuts; `VoxelPreviewStage` now emits `pointer_released` for click-drag-release.
+- **Page settings panel** (gear button, stays available while modeling): circle point count
+  (3–64, default 32) and ground grid controls — visibility, thin-line step (0.01–0.10,
+  default 0.05, also drives the magnet snap step and its tooltip), overflow around the
+  modeled space (default 0.20) — plus a 2D `GridPreview` visual showing the same line
+  hierarchy and overflow.
+- **Always-visible hierarchical ground grid**: thin lines at the grid step, medium lines
+  every 0.1, bold lines at multiples of 0.5 (0 / 0.5 / 1 on the unit cube), default 0.7 half
+  extent (0.5 cube + 0.2 overflow) on Forme/Collision and open-ended grid lines with no
+  outer boundary square; Partie keeps a coarser grid (0.25 thin / 0.5 medium / 1.0 bold over
+  3.0 + 0.2 overflow). Grid is visible in every tool (Sélection, Crayon, Rectangle, Cercle,
+  Pousser/Tirer) and depth-tested under the model.
+- **Tests**: contract suite now 322 assertions (+23) covering grid hierarchy/overflow/
+  visibility, settings panel, circle point count affecting future circles only, rectangle on
+  y=0 and on a face, circle drag-release and click-click flows; full suite **1026
+  assertions** green. Docs/version 0.37.0.
+
 ## [0.36.0] — 2027-01-01
 
 Remove all legacy modeling APIs, wrappers and hidden controls.

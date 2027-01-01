@@ -92,19 +92,29 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   (Nouvelle, Dupliquer, Suppr., Vider, Éditeur Voxel/Modèle; Collision also exposes an
   icon-only **Importer rendu** menu). All modeling/toolbar/action buttons are icon-only
   (`addons/voxel_framework/icons/*.svg`) with tooltips and keyboard shortcuts. Modeling itself happens directly in the 3D preview: floating
-  **Sélection / Crayon / Pousser/Tirer** palette, **Annuler / Rétablir** buttons
-  (Ctrl+Z / Ctrl+Shift+Z), 0.05 snap toggle, bottom status/measurement bar (signed numeric
-  depth + Valider / Annuler), keyboard shortcuts (Espace = Sélection, L = Crayon, P =
-  Pousser/Tirer, Échap = annuler, Entrée = valider), ground grid / face / point / outline
-  overlays and live candidate preview. **Crayon** draws a profile on a visible face or on the
-  y=0 ground plane (empty geometry), closes on the first point / double-click and switches to
+  **Sélection / Crayon / Rectangle / Cercle / Pousser/Tirer** palette, **Annuler / Rétablir**
+  buttons (Ctrl+Z / Ctrl+Shift+Z), snap toggle (follows the grid step, 0.05 by default),
+  **Réglages** button opening a compact page settings panel, bottom status/measurement bar
+  (signed numeric depth + Valider / Annuler), keyboard shortcuts (Espace = Sélection, L =
+  Crayon, R = Rectangle, C = Cercle, P = Pousser/Tirer, Échap = annuler, Entrée = valider),
+  ground grid / face / point / outline overlays and live candidate preview. **Crayon** draws a
+  profile on a visible face or on the y=0 ground plane (empty geometry), closes on the first
+  point / double-click; **Rectangle** places a first corner then the opposite corner on a face
+  or y=0; **Cercle** places the center then drags (or clicks) the diameter on a face or y=0 —
+  circles use 32 points by default and the settings panel sets the point count (3–64) for
+  future circles only, leaving existing geometry untouched. All three switch to
   **Pousser/Tirer** (click or Valider commits; positive adds, negative carves);
-  **Pousser/Tirer** also works on any existing face. While Crayon / Pousser/Tirer is active
-  the right inspector is hidden (full-width viewport) for lighter modeling. The right
-  inspector is intentionally minimal: metadata/validation only (+ contextual face inspector
-  and ground slot for Forme; articulation slots/texture for Partie); legacy hole/box/prism
-  buttons, face extrude/profile helpers and hidden form editor controls are removed from the UI
-  and the API (modeling uses only Crayon + Pousser/Tirer).
+  **Pousser/Tirer** also works on any existing face. While a modeling tool is active the right
+  inspector is hidden (full-width viewport) for lighter modeling; the settings panel stays
+  available from the toolbar. The **page settings** panel also controls the always-visible
+  hierarchical ground grid: thin lines at the grid step (default 0.05), medium lines every
+  0.1, bold lines for 0 / 0.5 / 1 (multiples of 0.5), overflowing 0.2 outside the 1×1×1 cube
+  (step, overflow and visibility are editable, with a 2D visual grid preview); the grid snaps
+  together with the magnet and is visible in every modeling tool. The right inspector is
+  intentionally minimal: metadata/validation only (+ contextual face inspector and ground slot
+  for Forme; articulation slots/texture for Partie); legacy hole/box/prism buttons, face
+  extrude/profile helpers and hidden form editor controls are removed from the UI and the API
+  (modeling uses only Crayon / Rectangle / Cercle + Pousser/Tirer).
 - **Forme — contextual face inspector + UV editor**: in Sélection, clicking a face
   highlights/selects it (translucent fill, bright outline and **numbered 3D markers/labels**
   at each polygon vertex) and opens the **Inspecteur de face** (current face only: name, slot,

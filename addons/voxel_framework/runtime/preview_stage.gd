@@ -4,6 +4,7 @@ extends Control
 ## Used by every page of the in-game creator.
 
 signal clicked(screen_position: Vector2)
+signal pointer_released(screen_position: Vector2)
 signal pointer_moved(screen_position: Vector2)
 signal camera_changed()
 
@@ -198,8 +199,11 @@ func _gui_input(event: InputEvent) -> void:
 			if mb.pressed:
 				grab_focus()
 			accept_event()
-		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
-			emit_signal("clicked", mb.position)
+		elif mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				emit_signal("clicked", mb.position)
+			else:
+				emit_signal("pointer_released", mb.position)
 			accept_event()
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion

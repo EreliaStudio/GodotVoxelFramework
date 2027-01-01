@@ -664,6 +664,10 @@ func _workspace_config() -> Dictionary:
 		"ground_grid_center": Vector3.ZERO,
 		"ground_grid_extent": 3.0,
 		"ground_grid_step": 0.25,
+		"ground_grid_medium_step": 0.5,
+		"ground_grid_bold_step": 1.0,
+		"ground_grid_overflow": 0.2,
+		"circle_sides": 32,
 		"ground_camera_distance": 4.6,
 	}
 

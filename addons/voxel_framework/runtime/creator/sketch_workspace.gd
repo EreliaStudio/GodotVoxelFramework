@@ -1,7 +1,8 @@
 class_name VoxelSketchWorkspace
 extends Control
 ## Reusable SketchUp-style modeling workspace: 3D preview + floating tool palette
-## (Sélection / Crayon / Pousser/Tirer) + bottom status/measurement bar + overlays.
+## (Sélection / Crayon / Rectangle / Cercle / Pousser/Tirer) + bottom status/measurement
+## bar + overlays + page settings (circle point count, ground grid).
 ## Used by the Forme, Collision, Partie (render & collision) editors with the same UX.
 ##
 ## The host page owns the geometry kernel and provides callbacks:
@@ -14,11 +15,107 @@ extends Control
 ## Optional:
 ##   get_ground_slot() -> String
 ##   bounds_min / bounds_max / use_bounds / max_depth / face_draw_radius
-##   ground_grid_center / ground_grid_extent / ground_grid_step / ground_camera_distance
+##   ground_grid_center / ground_grid_extent / ground_grid_step / ground_grid_overflow
+##   ground_grid_visible / ground_camera_distance / circle_sides
 
 const Ui = preload("res://addons/voxel_framework/runtime/creator/ui_helpers.gd")
 const Icons = preload("res://addons/voxel_framework/runtime/creator/icons.gd")
-const GRID_SNAP := 0.05
+const CIRCLE_SIDES_MIN := 3
+const CIRCLE_SIDES_MAX := 64
+const GRID_STEP_MIN := 0.01
+const GRID_STEP_MAX := 0.5
+const GRID_OVERFLOW_MAX := 1.0
+const GRID_MEDIUM_STEP := 0.1
+const GRID_BOLD_STEP := 0.5
+
+
+class GridPreview extends Control:
+	var step := 0.05
+	var overflow := 0.2
+	var half_size := 0.5
+	var center := Vector3(0.5, 0.0, 0.5)
+	var medium_step := 0.1
+	var bold_step := 0.5
+
+	func _ready() -> void:
+		custom_minimum_size = Vector2(252, 112)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		clip_contents = true
+
+	func configure_values(p_step: float, p_overflow: float, p_half_size: float, p_center: Vector3, p_medium_step: float = 0.1, p_bold_step: float = 0.5) -> void:
+		step = maxf(0.001, p_step)
+		overflow = maxf(0.0, p_overflow)
+		half_size = maxf(0.01, p_half_size)
+		center = p_center
+		medium_step = maxf(0.001, p_medium_step)
+		bold_step = maxf(0.001, p_bold_step)
+		queue_redraw()
+
+	func _level(value: float) -> int:
+		if absf(value / bold_step - roundf(value / bold_step)) < 1.0e-4:
+			return 2
+		if absf(value / medium_step - roundf(value / medium_step)) < 1.0e-4:
+			return 1
+		return 0
+
+	func _fmt_number(value: float) -> String:
+		var txt := "%.2f" % value
+		txt = txt.rstrip("0").rstrip(".")
+		return txt if txt != "" else "0"
+
+	func _draw() -> void:
+		if size.x <= 1.0 or size.y <= 1.0:
+			return
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.04, 0.08, 0.92), true)
+		var pad_l := 22.0
+		var pad_r := 10.0
+		var pad_t := 10.0
+		var pad_b := 34.0
+		var area := Rect2(pad_l, pad_t, maxf(1.0, size.x - pad_l - pad_r), maxf(1.0, size.y - pad_t - pad_b))
+		var total_half := half_size + overflow
+		var min_x := center.x - total_half
+		var max_x := center.x + total_half
+		var min_z := center.z - total_half
+		var max_z := center.z + total_half
+		var span := maxf(0.0001, max_x - min_x)
+		var model_left := area.position.x + (center.x - half_size - min_x) / span * area.size.x
+		var model_right := area.position.x + (center.x + half_size - min_x) / span * area.size.x
+		var model_top := area.position.y + (max_z - (center.z + half_size)) / span * area.size.y
+		var model_bottom := area.position.y + (max_z - (center.z - half_size)) / span * area.size.y
+		var model_rect := Rect2(Vector2(model_left, model_top), Vector2(model_right - model_left, model_bottom - model_top))
+		draw_rect(model_rect, Color(0.16, 0.5, 0.9, 0.08), true)
+		var start_i := int(ceil((min_x - 1.0e-4) / step))
+		var end_i := int(floor((max_x + 1.0e-4) / step))
+		for i in range(start_i, end_i + 1):
+			var coord := float(i) * step
+			if coord <= min_x + 1.0e-4 or coord >= max_x - 1.0e-4:
+				continue
+			var level := _level(coord)
+			var color := Color(0.35, 0.62, 0.92, 0.28)
+			var width := 1.0
+			if level == 1:
+				color = Color(0.45, 0.76, 1.0, 0.58)
+				width = 2.0
+			elif level == 2:
+				color = Color(0.68, 0.9, 1.0, 0.92)
+				width = 3.0
+			var px := area.position.x + (coord - min_x) / span * area.size.x
+			var pz := area.end.y - (coord - min_z) / span * area.size.y
+			draw_line(Vector2(px, area.position.y), Vector2(px, area.end.y), color, width)
+			draw_line(Vector2(area.position.x, pz), Vector2(area.end.x, pz), color, width)
+		var font := get_theme_default_font()
+		if font != null:
+			if span <= 2.5:
+				for raw_value in [0.0, 0.5, 1.0]:
+					var value := float(raw_value)
+					if value < min_x - 1.0e-4 or value > max_x + 1.0e-4 or value < min_z - 1.0e-4 or value > max_z + 1.0e-4:
+						continue
+					var lx := area.position.x + (value - min_x) / span * area.size.x
+					var ly := area.end.y - (value - min_z) / span * area.size.y
+					draw_string(font, Vector2(lx - 8.0, area.end.y + 13.0), _fmt_number(value), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color(0.75, 0.86, 1.0, 0.9))
+					draw_string(font, Vector2(2.0, ly + 3.0), _fmt_number(value), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color(0.62, 0.78, 0.98, 0.85))
+			var legend := "fin: %s  ·  moyen: %s  ·  fort: %s" % [_fmt_number(step), _fmt_number(medium_step), _fmt_number(bold_step)]
+			draw_string(font, Vector2(8.0, size.y - 8.0), legend, HORIZONTAL_ALIGNMENT_LEFT, size.x - 16.0, 10, Color(0.68, 0.8, 0.96, 0.95))
 
 var preview: VoxelPreviewStage
 var _stage: Control
@@ -35,6 +132,16 @@ var _status_panel: PanelContainer
 var _hint_top_label: Label
 var _tool_buttons: Dictionary = {}
 var _snap_toggle: Button
+var _circle_tool_button: Button
+var _rectangle_tool_button: Button
+var _settings_button: Button
+var _settings_panel: PanelContainer
+var _circle_sides_spin: SpinBox
+var _grid_step_spin: SpinBox
+var _grid_overflow_spin: SpinBox
+var _grid_visible_check: CheckBox
+var _grid_preview: GridPreview
+var _grid_hint_label: Label
 var _status_label: Label
 var _push_depth_label: Label
 var _push_depth_spin: SpinBox
@@ -65,8 +172,16 @@ var _max_depth := 1.0
 var _face_draw_radius := 0.0
 var _ground_grid_center := Vector3.ZERO
 var _ground_grid_extent := 3.0
-var _ground_grid_step := 0.25
+var _ground_grid_step := 0.05
+var _ground_grid_medium_step := GRID_MEDIUM_STEP
+var _ground_grid_bold_step := GRID_BOLD_STEP
+var _ground_grid_overflow := 0.2
+var _ground_grid_visible := true
 var _ground_camera_distance := 4.6
+var _circle_sides := 32
+var _updating_settings := false
+var _grid_mesh: ArrayMesh
+var _grid_mesh_dirty := true
 
 var _built := false
 var _tool := "select"
@@ -77,6 +192,23 @@ var _pencil_slot := ""
 var _pencil_plane_origin := Vector3.ZERO
 var _pencil_plane_normal := Vector3.UP
 var _pencil_points: Array[Vector3] = []
+var _rectangle_drawing := false
+var _rectangle_first := Vector3.ZERO
+var _rectangle_face := -1
+var _rectangle_plane_origin := Vector3.ZERO
+var _rectangle_plane_normal := Vector3.UP
+var _rectangle_slot := ""
+var _circle_drawing := false
+var _circle_center := Vector3.ZERO
+var _circle_face := -1
+var _circle_plane_origin := Vector3.ZERO
+var _circle_plane_normal := Vector3.UP
+var _circle_slot := ""
+var _circle_sides_active := 32
+var _circle_press_screen := Vector2.ZERO
+var _circle_dragging := false
+var _circle_radius_preview := 0.0
+var _circle_preview_valid := false
 var _hover_valid := false
 var _hover_point := Vector3.ZERO
 var _hover_face := -1
@@ -131,16 +263,26 @@ func configure(params: Dictionary) -> void:
 	_face_draw_radius = float(params.get("face_draw_radius", 0.0))
 	_ground_grid_center = params.get("ground_grid_center", Vector3.ZERO)
 	_ground_grid_extent = float(params.get("ground_grid_extent", 3.0))
-	_ground_grid_step = float(params.get("ground_grid_step", 0.25))
+	_ground_grid_step = clampf(float(params.get("ground_grid_step", 0.05)), GRID_STEP_MIN, GRID_STEP_MAX)
+	_ground_grid_medium_step = maxf(0.001, float(params.get("ground_grid_medium_step", GRID_MEDIUM_STEP)))
+	_ground_grid_bold_step = maxf(0.001, float(params.get("ground_grid_bold_step", GRID_BOLD_STEP)))
+	_ground_grid_overflow = clampf(float(params.get("ground_grid_overflow", 0.2)), 0.0, GRID_OVERFLOW_MAX)
+	_ground_grid_visible = bool(params.get("ground_grid_visible", true))
 	_ground_camera_distance = float(params.get("ground_camera_distance", 4.6))
+	_circle_sides = clampi(int(params.get("circle_sides", 32)), CIRCLE_SIDES_MIN, CIRCLE_SIDES_MAX)
+	_grid_mesh_dirty = true
+	_grid_mesh = null
 	if _hint_top_label != null:
 		_hint_top_label.text = str(params.get("hint_title", "APERÇU 3D"))
 	if _push_depth_spin != null:
 		_push_depth_spin.min_value = -_max_depth
 		_push_depth_spin.max_value = _max_depth
+	_sync_settings_controls()
+	_update_tool_tooltips()
 	_rebuild_header()
 	refresh_ui()
 	rebuild_overlay()
+	_layout_settings_panel.call_deferred()
 
 
 func _ensure_built() -> void:
@@ -178,6 +320,7 @@ func _ensure_built() -> void:
 	preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_stage.add_child(preview)
 	preview.clicked.connect(_on_preview_clicked)
+	preview.pointer_released.connect(_on_preview_pointer_released)
 	preview.pointer_moved.connect(_on_preview_pointer_moved)
 	preview.camera_changed.connect(func(): pass)
 
@@ -201,13 +344,24 @@ func _ensure_built() -> void:
 	tool_holder.add_child(_toolbar_panel)
 	var tool_row := Ui.hbox(6)
 	_toolbar_panel.add_child(tool_row)
-	for entry in [["select", "Sélection", "Sélection (Espace)", "select"], ["pencil", "Crayon", "Crayon (L) : dessiner un profil sur une face ou au sol y=0", "pencil"], ["pushpull", "Pousser/Tirer", "Pousser/Tirer (P) : extruder ou creuser une face ou un profil", "pushpull"]]:
+	for entry in [
+		["select", "Sélection", "Sélection (Espace)", "select"],
+		["pencil", "Crayon", "Crayon (L) : dessiner un profil sur une face ou au sol y=0", "pencil"],
+		["rectangle", "Rectangle", "Rectangle (R) : tracer un rectangle par deux coins opposés sur une face ou au sol y=0", "rectangle"],
+		["circle", "Cercle", "Cercle (C) : placer le centre puis tirer le diamètre (32 points)", "circle"],
+		["pushpull", "Pousser/Tirer", "Pousser/Tirer (P) : extruder ou creuser une face ou un profil", "pushpull"],
+	]:
 		var tool_btn := Button.new()
 		tool_btn.custom_minimum_size = Vector2(38, 34)
 		Icons.apply_icon(tool_btn, str(entry[3]), str(entry[2]), 21)
-		tool_btn.pressed.connect(func(): set_tool(entry[0]))
+		var tool_id := str(entry[0])
+		tool_btn.pressed.connect(func(): set_tool(tool_id))
 		tool_row.add_child(tool_btn)
-		_tool_buttons[entry[0]] = tool_btn
+		_tool_buttons[tool_id] = tool_btn
+		if tool_id == "rectangle":
+			_rectangle_tool_button = tool_btn
+		elif tool_id == "circle":
+			_circle_tool_button = tool_btn
 	_undo_button = Button.new()
 	_undo_button.custom_minimum_size = Vector2(34, 34)
 	Icons.apply_icon(_undo_button, "undo", "Annuler (Ctrl+Z)", 20)
@@ -226,9 +380,14 @@ func _ensure_built() -> void:
 	Icons.apply_icon(_snap_toggle, "snap", "Aimant grille 0.05 (actif)", 20)
 	_snap_toggle.toggled.connect(func(enabled):
 		_snap_toggle.theme_type_variation = "PrimaryButton" if enabled else "Button"
-		_snap_toggle.tooltip_text = "Aimant grille 0.05 (actif)" if enabled else "Aimant grille 0.05 (désactivé)"
+		_update_snap_tooltip()
 	)
 	tool_row.add_child(_snap_toggle)
+	_settings_button = Button.new()
+	_settings_button.custom_minimum_size = Vector2(34, 34)
+	Icons.apply_icon(_settings_button, "settings", "Réglages de la page (cercle, grille)", 20)
+	_settings_button.pressed.connect(toggle_settings_panel)
+	tool_row.add_child(_settings_button)
 
 	_status_panel = PanelContainer.new()
 	_status_panel.add_theme_stylebox_override("panel", _overlay_panel_style())
@@ -271,6 +430,8 @@ func _ensure_built() -> void:
 	Icons.apply_icon(_push_cancel_button, "deselect", "Annuler (Échap)", 18)
 	_push_cancel_button.pressed.connect(cancel_active_operation)
 	status_row.add_child(_push_cancel_button)
+	_build_settings_panel()
+	_stage.resized.connect(_layout_settings_panel)
 
 
 func _rebuild_header() -> void:
@@ -380,9 +541,231 @@ func _overlay_panel_style() -> StyleBoxFlat:
 	return sb
 
 
+func _build_settings_panel() -> void:
+	_settings_panel = PanelContainer.new()
+	_settings_panel.add_theme_stylebox_override("panel", _overlay_panel_style())
+	_settings_panel.visible = false
+	_settings_panel.custom_minimum_size.x = 286
+	_settings_panel.z_index = 5
+	_stage.add_child(_settings_panel)
+	var box := Ui.vbox(4)
+	_settings_panel.add_child(box)
+	var head := Ui.hbox(6)
+	var title := Ui.section("RÉGLAGES")
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	var close_btn := Button.new()
+	close_btn.custom_minimum_size = Vector2(28, 24)
+	Icons.apply_icon(close_btn, "deselect", "Fermer les réglages", 16)
+	close_btn.pressed.connect(func(): set_settings_panel_open(false))
+	head.add_child(close_btn)
+	box.add_child(head)
+	box.add_child(Ui.section("CERCLE"))
+	_circle_sides_spin = Ui.spin(float(CIRCLE_SIDES_MIN), float(CIRCLE_SIDES_MAX), 1.0, float(_circle_sides), 0)
+	_circle_sides_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_circle_sides_spin.tooltip_text = "Nombre de points des prochains cercles (3 à 64)"
+	_circle_sides_spin.value_changed.connect(_on_circle_sides_changed)
+	box.add_child(_settings_row("Points", _circle_sides_spin))
+	box.add_child(Ui.wrapped_muted("Prochains cercles uniquement (3–64)."))
+	box.add_child(Ui.divider())
+	box.add_child(Ui.section("GRILLE AU SOL"))
+	_grid_visible_check = CheckBox.new()
+	_grid_visible_check.text = "Afficher la grille"
+	_grid_visible_check.button_pressed = true
+	_grid_visible_check.focus_mode = Control.FOCUS_NONE
+	_grid_visible_check.add_theme_font_size_override("font_size", 12)
+	_grid_visible_check.toggled.connect(_on_grid_visible_toggled)
+	box.add_child(_grid_visible_check)
+	_grid_step_spin = Ui.spin(GRID_STEP_MIN, GRID_STEP_MAX, 0.01, _ground_grid_step, 2)
+	_grid_step_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_grid_step_spin.tooltip_text = "Pas des traits fins de la grille (0.01 à 0.50)"
+	_grid_step_spin.value_changed.connect(_on_grid_step_changed)
+	box.add_child(_settings_row("Pas", _grid_step_spin))
+	_grid_overflow_spin = Ui.spin(0.0, GRID_OVERFLOW_MAX, 0.05, _ground_grid_overflow, 2)
+	_grid_overflow_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_grid_overflow_spin.tooltip_text = "Débord de la grille en dehors de l'espace modelé"
+	_grid_overflow_spin.value_changed.connect(_on_grid_overflow_changed)
+	box.add_child(_settings_row("Débord", _grid_overflow_spin))
+	_grid_preview = GridPreview.new()
+	box.add_child(_grid_preview)
+	_grid_hint_label = Ui.muted("Fin = pas · moyen = 0.1 · fort = 0.5")
+	box.add_child(_grid_hint_label)
+	_sync_settings_controls()
+	_sync_grid_preview()
+
+
+func _settings_row(label_text: String, control: Control) -> HBoxContainer:
+	var row := Ui.hbox(6)
+	var lbl := Ui.muted(label_text)
+	lbl.custom_minimum_size.x = 66
+	row.add_child(lbl)
+	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(control)
+	return row
+
+
+func _layout_settings_panel() -> void:
+	if _settings_panel == null or _stage == null:
+		return
+	_settings_panel.size = Vector2(286.0, _settings_panel.size.y)
+	var min_size := _settings_panel.get_combined_minimum_size()
+	var panel_width := maxf(286.0, min_size.x)
+	_settings_panel.size = Vector2(panel_width, maxf(1.0, min_size.y))
+	var toolbar_bottom := 112.0
+	if _toolbar_panel != null and _toolbar_panel.is_inside_tree() and _stage.is_inside_tree():
+		toolbar_bottom = _toolbar_panel.get_global_rect().end.y - _stage.get_global_rect().position.y + 10.0
+	var x := maxf(12.0, _stage.size.x - _settings_panel.size.x - 14.0)
+	var max_y := maxf(12.0, _stage.size.y - _settings_panel.size.y - 76.0)
+	var y := maxf(12.0, minf(toolbar_bottom, max_y))
+	_settings_panel.position = Vector2(x, y)
+
+
+func set_settings_panel_open(open: bool) -> void:
+	if _settings_panel == null:
+		return
+	_settings_panel.visible = open
+	if _settings_button != null:
+		_settings_button.theme_type_variation = "PrimaryButton" if open else "Button"
+	if open:
+		_layout_settings_panel()
+		_layout_settings_panel.call_deferred()
+
+
+func toggle_settings_panel() -> void:
+	if _settings_panel == null:
+		return
+	set_settings_panel_open(not _settings_panel.visible)
+
+
+func _format_number(value: float) -> String:
+	var txt := "%.3f" % value
+	txt = txt.rstrip("0").rstrip(".")
+	return txt if txt != "" else "0"
+
+
+func _update_snap_tooltip() -> void:
+	if _snap_toggle == null:
+		return
+	var active := _snap_toggle.button_pressed
+	_snap_toggle.tooltip_text = "Aimant grille %s (%s)" % [_format_number(_ground_grid_step), "actif" if active else "désactivé"]
+
+
+func _update_tool_tooltips() -> void:
+	if _circle_tool_button != null:
+		_circle_tool_button.tooltip_text = "Cercle (C) : placer le centre puis tirer le diamètre (%d points)" % _circle_sides
+
+
+func _sync_settings_controls() -> void:
+	_updating_settings = true
+	if _circle_sides_spin != null:
+		_circle_sides_spin.value = float(_circle_sides)
+	if _grid_step_spin != null:
+		_grid_step_spin.value = _ground_grid_step
+	if _grid_overflow_spin != null:
+		_grid_overflow_spin.value = _ground_grid_overflow
+	if _grid_visible_check != null:
+		_grid_visible_check.button_pressed = _ground_grid_visible
+	_updating_settings = false
+	_sync_grid_preview()
+	_update_snap_tooltip()
+	_update_tool_tooltips()
+
+
+func _sync_grid_preview() -> void:
+	if _grid_preview != null:
+		_grid_preview.configure_values(_ground_grid_step, _ground_grid_overflow, _ground_grid_extent, _ground_grid_center, _ground_grid_medium_step, _ground_grid_bold_step)
+	if _grid_hint_label != null:
+		_grid_hint_label.text = "Fin = pas · moyen = %s · fort = %s" % [_format_number(_ground_grid_medium_step), _format_number(_ground_grid_bold_step)]
+
+
+func get_circle_sides() -> int:
+	return _circle_sides
+
+
+func set_circle_sides(sides: int) -> void:
+	var clamped := clampi(sides, CIRCLE_SIDES_MIN, CIRCLE_SIDES_MAX)
+	_circle_sides = clamped
+	if _circle_sides_spin != null and int(roundf(_circle_sides_spin.value)) != clamped:
+		_updating_settings = true
+		_circle_sides_spin.value = float(clamped)
+		_updating_settings = false
+	_update_tool_tooltips()
+	refresh_ui()
+
+
+func get_grid_step() -> float:
+	return _ground_grid_step
+
+
+func set_grid_step(step: float) -> void:
+	var clamped := clampf(step, GRID_STEP_MIN, GRID_STEP_MAX)
+	_ground_grid_step = clamped
+	_grid_mesh_dirty = true
+	if _grid_step_spin != null and not is_equal_approx(_grid_step_spin.value, clamped):
+		_updating_settings = true
+		_grid_step_spin.value = clamped
+		_updating_settings = false
+	_sync_grid_preview()
+	_update_snap_tooltip()
+	rebuild_overlay()
+	refresh_ui()
+
+
+func get_grid_overflow() -> float:
+	return _ground_grid_overflow
+
+
+func set_grid_overflow(overflow: float) -> void:
+	_ground_grid_overflow = clampf(overflow, 0.0, GRID_OVERFLOW_MAX)
+	_grid_mesh_dirty = true
+	if _grid_overflow_spin != null and not is_equal_approx(_grid_overflow_spin.value, _ground_grid_overflow):
+		_updating_settings = true
+		_grid_overflow_spin.value = _ground_grid_overflow
+		_updating_settings = false
+	_sync_grid_preview()
+	rebuild_overlay()
+
+
+func is_grid_visible() -> bool:
+	return _ground_grid_visible
+
+
+func set_grid_visible(visible_value: bool) -> void:
+	_ground_grid_visible = visible_value
+	if _grid_visible_check != null and _grid_visible_check.button_pressed != visible_value:
+		_updating_settings = true
+		_grid_visible_check.button_pressed = visible_value
+		_updating_settings = false
+	rebuild_overlay()
+
+
+func _on_circle_sides_changed(value: float) -> void:
+	if _updating_settings:
+		return
+	set_circle_sides(int(roundf(value)))
+
+
+func _on_grid_step_changed(value: float) -> void:
+	if _updating_settings:
+		return
+	set_grid_step(value)
+
+
+func _on_grid_overflow_changed(value: float) -> void:
+	if _updating_settings:
+		return
+	set_grid_overflow(value)
+
+
+func _on_grid_visible_toggled(enabled: bool) -> void:
+	if _updating_settings:
+		return
+	set_grid_visible(enabled)
+
+
 ## Escape behavior: cancel active tool/operation, else deselect the selected face.
 func handle_escape() -> bool:
-	if _push_active or _pencil_drawing or not _pencil_points.is_empty() or _tool != "select":
+	if _push_active or _pencil_drawing or _rectangle_drawing or _circle_drawing or not _pencil_points.is_empty() or _tool != "select":
 		cancel_active_operation()
 		return true
 	if _selected_face() >= 0 and not _select_face_callback.is_null():
@@ -408,7 +791,7 @@ func _can_redo() -> bool:
 func _do_undo() -> void:
 	if _undo_callback.is_null() or not _can_undo():
 		return
-	if _push_active or _pencil_drawing:
+	if _push_active or _pencil_drawing or _rectangle_drawing or _circle_drawing:
 		cancel_active_operation()
 	_undo_callback.call()
 	rebuild_overlay()
@@ -418,7 +801,7 @@ func _do_undo() -> void:
 func _do_redo() -> void:
 	if _redo_callback.is_null() or not _can_redo():
 		return
-	if _push_active or _pencil_drawing:
+	if _push_active or _pencil_drawing or _rectangle_drawing or _circle_drawing:
 		cancel_active_operation()
 	_redo_callback.call()
 	rebuild_overlay()
@@ -455,12 +838,16 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		elif _pencil_drawing and _pencil_points.size() >= 3:
 			_finish_pencil_profile()
 			get_viewport().set_input_as_handled()
-	elif _push_active or _pencil_drawing:
+	elif _push_active or _pencil_drawing or _rectangle_drawing or _circle_drawing:
 		return
 	elif key.keycode == KEY_SPACE:
 		_set_tool("select")
 	elif key.keycode == KEY_L:
 		_set_tool("pencil")
+	elif key.keycode == KEY_R:
+		_set_tool("rectangle")
+	elif key.keycode == KEY_C:
+		_set_tool("circle")
 	elif key.keycode == KEY_P:
 		_set_tool("pushpull")
 
@@ -479,6 +866,14 @@ func pencil_point_count() -> int:
 
 func is_pencil_drawing() -> bool:
 	return _pencil_drawing
+
+
+func is_rectangle_drawing() -> bool:
+	return _rectangle_drawing
+
+
+func is_circle_drawing() -> bool:
+	return _circle_drawing
 
 
 func is_push_active() -> bool:
@@ -517,9 +912,15 @@ func simulate_click(screen_position: Vector2) -> void:
 	_on_preview_clicked(screen_position)
 
 
+func simulate_pointer_released(screen_position: Vector2) -> void:
+	_on_preview_pointer_released(screen_position)
+
+
 ## Clears tool state and overlay (used when switching selected content or before quick actions).
 func reset() -> void:
 	_clear_pencil_state()
+	_clear_rectangle_state()
+	_clear_circle_state()
 	_clear_push_state()
 	_tool = "select"
 	if _overlay_node != null and is_instance_valid(_overlay_node):
@@ -547,7 +948,7 @@ func refresh_ui() -> void:
 	_push_depth_label.visible = push_ui
 	_push_depth_spin.visible = push_ui
 	_push_commit_button.visible = push_ui
-	_push_cancel_button.visible = push_ui or _pencil_drawing or _tool != "select"
+	_push_cancel_button.visible = push_ui or _pencil_drawing or _rectangle_drawing or _circle_drawing or _tool != "select"
 	if push_ui:
 		_updating_push_spin = true
 		_push_depth_spin.value = _push_depth
@@ -566,6 +967,28 @@ func refresh_ui() -> void:
 			text = "Crayon — cliquez sur une face ou sur le sol (y=0) pour commencer."
 		else:
 			text = "Crayon — aucune forme : cliquez sur le sol (y=0) pour dessiner le premier point."
+	elif _tool == "rectangle":
+		if _rectangle_drawing:
+			var rect_pts := _current_rectangle_profile()
+			if _hover_valid and rect_pts.size() == 4:
+				var rect_dims := _rectangle_dimensions()
+				var rect_ok := _profile_points_valid(rect_pts, _rectangle_face, _rectangle_plane_origin)
+				text = "Rectangle — %.2f × %.2f%s · cliquez le coin opposé (Échap annule)." % [rect_dims.x, rect_dims.y, "" if rect_ok else " · hors limites"]
+			else:
+				text = "Rectangle — pointez le coin opposé sur le plan puis cliquez (Échap annule)."
+		else:
+			text = "Rectangle — cliquez le premier coin sur une face ou sur le sol (y=0)."
+	elif _tool == "circle":
+		if _circle_drawing:
+			var circle_target := "Face %d" % (_circle_face + 1) if _circle_face >= 0 else "Sol y=0"
+			if not _hover_valid:
+				text = "Cercle (%d points) — %s · pointeur hors du plan (Échap annule)." % [_circle_sides_active, circle_target]
+			elif not _circle_preview_valid:
+				text = "Cercle (%d points) — %s · Ø %.2f · dépasse les limites." % [_circle_sides_active, circle_target, _circle_radius_preview * 2.0]
+			else:
+				text = "Cercle (%d points) — %s · Ø %.2f · tirez puis relâchez ou cliquez pour valider (Échap annule)." % [_circle_sides_active, circle_target, _circle_radius_preview * 2.0]
+		else:
+			text = "Cercle (%d points) — cliquez le centre sur une face ou sur le sol (y=0)." % _circle_sides
 	elif _tool == "pushpull":
 		if has_geometry:
 			text = "Pousser/Tirer — cliquez une face, ou dessinez un profil avec le Crayon."
@@ -629,17 +1052,19 @@ func _ground_slot() -> String:
 
 
 func _set_tool(tool: String) -> void:
-	if not ["select", "pencil", "pushpull"].has(tool):
+	if not ["select", "pencil", "rectangle", "circle", "pushpull"].has(tool):
 		return
-	if _tool == tool and not _push_active and not _pencil_drawing:
+	if _tool == tool and not _push_active and not _pencil_drawing and not _rectangle_drawing and not _circle_drawing:
 		return
 	if tool != "select" and _selected_face() >= 0 and not _select_face_callback.is_null():
 		_select_face_callback.call(-1)
 	var had_push_preview := _push_preview_shown
 	_clear_pencil_state()
+	_clear_rectangle_state()
+	_clear_circle_state()
 	_clear_push_state()
 	_tool = tool
-	if tool == "pencil" and not _has_geometry():
+	if ["pencil", "rectangle", "circle"].has(tool) and not _has_geometry():
 		_frame_ground_camera()
 	if had_push_preview:
 		_refresh_host()
@@ -682,6 +1107,37 @@ func _clear_pencil_state() -> void:
 	_hover_plane_normal = Vector3.UP
 
 
+func _clear_rectangle_state() -> void:
+	_rectangle_drawing = false
+	_rectangle_first = Vector3.ZERO
+	_rectangle_face = -1
+	_rectangle_plane_origin = Vector3.ZERO
+	_rectangle_plane_normal = Vector3.UP
+	_rectangle_slot = ""
+	_hover_valid = false
+	_hover_face = -1
+	_hover_point = Vector3.ZERO
+	_hover_plane_origin = Vector3.ZERO
+	_hover_plane_normal = Vector3.UP
+
+
+func _clear_circle_state() -> void:
+	_circle_drawing = false
+	_circle_center = Vector3.ZERO
+	_circle_face = -1
+	_circle_plane_origin = Vector3.ZERO
+	_circle_plane_normal = Vector3.UP
+	_circle_slot = ""
+	_circle_dragging = false
+	_circle_radius_preview = 0.0
+	_circle_preview_valid = false
+	_hover_valid = false
+	_hover_face = -1
+	_hover_point = Vector3.ZERO
+	_hover_plane_origin = Vector3.ZERO
+	_hover_plane_normal = Vector3.UP
+
+
 func _clear_push_state() -> void:
 	_push_active = false
 	_push_profile.clear()
@@ -716,9 +1172,21 @@ func cancel_active_operation() -> void:
 		rebuild_overlay()
 		refresh_ui()
 		return
+	if _rectangle_drawing:
+		_clear_rectangle_state()
+		rebuild_overlay()
+		refresh_ui()
+		return
+	if _circle_drawing:
+		_clear_circle_state()
+		rebuild_overlay()
+		refresh_ui()
+		return
 	if _tool != "select":
 		_tool = "select"
 		_clear_pencil_state()
+		_clear_rectangle_state()
+		_clear_circle_state()
 		_notify_tool_changed()
 		rebuild_overlay()
 		refresh_ui()
@@ -787,10 +1255,11 @@ func _pick_face_at(screen_position: Vector2, front_only: bool = true) -> int:
 func _snap_point(point: Vector3, plane_origin: Vector3, plane_normal: Vector3) -> Vector3:
 	if _snap_toggle == null or not _snap_toggle.button_pressed:
 		return point
+	var step := maxf(0.001, _ground_grid_step)
 	var snapped := Vector3(
-		roundf(point.x / GRID_SNAP) * GRID_SNAP,
-		roundf(point.y / GRID_SNAP) * GRID_SNAP,
-		roundf(point.z / GRID_SNAP) * GRID_SNAP)
+		roundf(point.x / step) * step,
+		roundf(point.y / step) * step,
+		roundf(point.z / step) * step)
 	snapped -= plane_normal * (snapped - plane_origin).dot(plane_normal)
 	return snapped
 
@@ -814,27 +1283,7 @@ func _valid_plane_point(point: Vector3, face_index: int, plane_origin: Vector3) 
 	return true
 
 
-func _update_pencil_hover(screen_position: Vector2) -> void:
-	_hover_valid = false
-	if preview == null:
-		return
-	if _pencil_drawing and _pencil_locked:
-		_hover_face = _pencil_face
-		_hover_plane_origin = _pencil_plane_origin
-		_hover_plane_normal = _pencil_plane_normal
-	else:
-		var face_index := _pick_face_at(screen_position, true)
-		if face_index >= 0:
-			var faces := _faces()
-			var face: Dictionary = faces[face_index]
-			_hover_face = face_index
-			_hover_plane_origin = face.get("centroid", Vector3.ZERO)
-			var face_normal: Vector3 = face.get("normal", Vector3.UP)
-			_hover_plane_normal = face_normal.normalized()
-		else:
-			_hover_face = -1
-			_hover_plane_origin = Vector3(0.0, 0.0, 0.0)
-			_hover_plane_normal = Vector3.UP
+func _project_hover_point(screen_position: Vector2) -> void:
 	var hit: Dictionary = preview.screen_to_plane(screen_position, _hover_plane_origin, _hover_plane_normal)
 	if not bool(hit.get("hit", false)):
 		return
@@ -844,6 +1293,136 @@ func _update_pencil_hover(screen_position: Vector2) -> void:
 		return
 	_hover_point = point
 	_hover_valid = true
+
+
+func _update_hover_unlocked(screen_position: Vector2) -> void:
+	_hover_valid = false
+	if preview == null:
+		return
+	var face_index := _pick_face_at(screen_position, true)
+	if face_index >= 0:
+		var faces := _faces()
+		if face_index < faces.size():
+			var face: Dictionary = faces[face_index]
+			_hover_face = face_index
+			_hover_plane_origin = face.get("centroid", Vector3.ZERO)
+			var face_normal: Vector3 = face.get("normal", Vector3.UP)
+			_hover_plane_normal = face_normal.normalized()
+	else:
+		_hover_face = -1
+		_hover_plane_origin = Vector3.ZERO
+		_hover_plane_normal = Vector3.UP
+	_project_hover_point(screen_position)
+
+
+func _update_hover_locked(screen_position: Vector2, face_index: int, plane_origin: Vector3, plane_normal: Vector3) -> void:
+	_hover_valid = false
+	if preview == null:
+		return
+	_hover_face = face_index
+	_hover_plane_origin = plane_origin
+	_hover_plane_normal = plane_normal
+	_project_hover_point(screen_position)
+
+
+func _update_pencil_hover(screen_position: Vector2) -> void:
+	if _pencil_drawing and _pencil_locked:
+		_update_hover_locked(screen_position, _pencil_face, _pencil_plane_origin, _pencil_plane_normal)
+	else:
+		_update_hover_unlocked(screen_position)
+
+
+func _update_rectangle_hover(screen_position: Vector2) -> void:
+	if _rectangle_drawing:
+		_update_hover_locked(screen_position, _rectangle_face, _rectangle_plane_origin, _rectangle_plane_normal)
+	else:
+		_update_hover_unlocked(screen_position)
+
+
+func _update_circle_hover(screen_position: Vector2) -> void:
+	_circle_radius_preview = 0.0
+	_circle_preview_valid = false
+	if _circle_drawing:
+		_update_hover_locked(screen_position, _circle_face, _circle_plane_origin, _circle_plane_normal)
+		if _hover_valid:
+			var normal := _circle_plane_normal.normalized()
+			var delta := _hover_point - _circle_center
+			delta -= normal * delta.dot(normal)
+			_circle_radius_preview = delta.length()
+			if _circle_radius_preview > 0.005:
+				var ring := _circle_profile_points(_circle_center, normal, _circle_radius_preview, _circle_sides_active)
+				_circle_preview_valid = ring.size() >= 3 and _profile_points_valid(ring, _circle_face, _circle_plane_origin)
+	else:
+		_update_hover_unlocked(screen_position)
+
+
+func _plane_basis(normal: Vector3) -> Array:
+	var n := normal.normalized()
+	var u := Vector3.RIGHT - n * n.x
+	if u.length_squared() < 1.0e-6:
+		var fwd := Vector3.FORWARD
+		u = fwd - n * fwd.dot(n)
+	if u.length_squared() < 1.0e-6:
+		u = Vector3.FORWARD
+	u = u.normalized()
+	var v := n.cross(u).normalized()
+	return [u, v]
+
+
+func _current_rectangle_profile() -> Array[Vector3]:
+	var result: Array[Vector3] = []
+	if not _rectangle_drawing or not _hover_valid:
+		return result
+	var normal := _rectangle_plane_normal.normalized()
+	var basis := _plane_basis(normal)
+	var u: Vector3 = basis[0]
+	var v: Vector3 = basis[1]
+	var delta := _hover_point - _rectangle_first
+	delta -= normal * delta.dot(normal)
+	var du := delta.dot(u)
+	var dv := delta.dot(v)
+	if absf(du) < 0.005 or absf(dv) < 0.005:
+		return result
+	result.append(_rectangle_first)
+	result.append(_rectangle_first + u * du)
+	result.append(_rectangle_first + u * du + v * dv)
+	result.append(_rectangle_first + v * dv)
+	if (result[1] - result[0]).cross(result[2] - result[0]).dot(normal) < 0.0:
+		result.reverse()
+	return result
+
+
+func _rectangle_dimensions() -> Vector2:
+	if not _rectangle_drawing or not _hover_valid:
+		return Vector2.ZERO
+	var normal := _rectangle_plane_normal.normalized()
+	var basis := _plane_basis(normal)
+	var delta := _hover_point - _rectangle_first
+	delta -= normal * delta.dot(normal)
+	return Vector2(absf(delta.dot(basis[0])), absf(delta.dot(basis[1])))
+
+
+func _circle_profile_points(center: Vector3, normal: Vector3, radius: float, sides: int) -> Array[Vector3]:
+	var result: Array[Vector3] = []
+	if radius <= 0.005 or sides < 3:
+		return result
+	var n := normal.normalized()
+	var basis := _plane_basis(n)
+	var u: Vector3 = basis[0]
+	var v: Vector3 = basis[1]
+	for i in sides:
+		var angle := TAU * float(i) / float(sides)
+		result.append(center + (u * cos(angle) + v * sin(angle)) * radius)
+	return result
+
+
+func _profile_points_valid(points: Array[Vector3], face_index: int, plane_origin: Vector3) -> bool:
+	if points.is_empty():
+		return false
+	for point in points:
+		if not _valid_plane_point(point, face_index, plane_origin):
+			return false
+	return true
 
 
 func _centroid(points) -> Vector3:
@@ -942,6 +1521,90 @@ func _finish_pencil_profile() -> void:
 	_start_push_pending(points, normal, plane_origin, face_index, anchor, slot)
 
 
+func _finish_rectangle_profile(screen_position: Vector2) -> bool:
+	var points := _current_rectangle_profile()
+	if points.size() != 4 or not _profile_points_valid(points, _rectangle_face, _rectangle_plane_origin):
+		return false
+	var normal := _rectangle_plane_normal
+	var plane_origin := _rectangle_plane_origin
+	var face_index := _rectangle_face
+	var slot := _rectangle_slot
+	_clear_rectangle_state()
+	_start_push_pending(points, normal, plane_origin, face_index, screen_position, slot)
+	return true
+
+
+func _finish_circle_profile(screen_position: Vector2) -> bool:
+	if not _hover_valid or not _circle_preview_valid or _circle_radius_preview <= 0.005:
+		return false
+	var points := _circle_profile_points(_circle_center, _circle_plane_normal, _circle_radius_preview, _circle_sides_active)
+	if points.size() < 3 or not _profile_points_valid(points, _circle_face, _circle_plane_origin):
+		return false
+	var normal := _circle_plane_normal
+	var plane_origin := _circle_plane_origin
+	var face_index := _circle_face
+	var slot := _circle_slot
+	_clear_circle_state()
+	_start_push_pending(points, normal, plane_origin, face_index, screen_position, slot)
+	return true
+
+
+func _on_rectangle_click(screen_position: Vector2) -> void:
+	_update_rectangle_hover(screen_position)
+	if not _rectangle_drawing:
+		if not _hover_valid:
+			rebuild_overlay()
+			return
+		_rectangle_drawing = true
+		_rectangle_first = _hover_point
+		_rectangle_face = _hover_face
+		_rectangle_plane_origin = _hover_plane_origin
+		_rectangle_plane_normal = _hover_plane_normal
+		if _hover_face >= 0:
+			var faces := _faces()
+			if _hover_face < faces.size():
+				_rectangle_slot = str((faces[_hover_face] as Dictionary).get("slot", ""))
+		else:
+			_rectangle_slot = _ground_slot()
+		refresh_ui()
+		rebuild_overlay()
+		return
+	if not _finish_rectangle_profile(screen_position):
+		refresh_ui()
+		rebuild_overlay()
+
+
+func _on_circle_click(screen_position: Vector2) -> void:
+	if not _circle_drawing:
+		_update_circle_hover(screen_position)
+		if not _hover_valid:
+			rebuild_overlay()
+			return
+		_circle_drawing = true
+		_circle_center = _hover_point
+		_circle_face = _hover_face
+		_circle_plane_origin = _hover_plane_origin
+		_circle_plane_normal = _hover_plane_normal
+		_circle_sides_active = _circle_sides
+		if _hover_face >= 0:
+			var faces := _faces()
+			if _hover_face < faces.size():
+				_circle_slot = str((faces[_hover_face] as Dictionary).get("slot", ""))
+		else:
+			_circle_slot = _ground_slot()
+		_circle_press_screen = screen_position
+		_circle_dragging = false
+		_circle_radius_preview = 0.0
+		_circle_preview_valid = false
+		refresh_ui()
+		rebuild_overlay()
+		return
+	_update_circle_hover(screen_position)
+	if not _finish_circle_profile(screen_position):
+		refresh_ui()
+		rebuild_overlay()
+
+
 func _on_pencil_click(screen_position: Vector2) -> void:
 	var now := Time.get_ticks_msec()
 	if _pencil_drawing and _pencil_points.size() >= 3 and now - _last_click_msec <= 340 and screen_position.distance_to(_last_click_screen) <= 8.0:
@@ -999,7 +1662,8 @@ func _update_push_from_screen(screen_position: Vector2) -> void:
 	else:
 		depth = (_push_anchor_screen.y - screen_position.y) / 100.0
 	if _snap_toggle != null and _snap_toggle.button_pressed:
-		depth = roundf(depth / GRID_SNAP) * GRID_SNAP
+		var snap_step := maxf(0.001, _ground_grid_step)
+		depth = roundf(depth / snap_step) * snap_step
 	depth = _clamp_depth_to_bounds(_push_profile, _push_normal, depth)
 	if absf(depth - _push_depth) < 0.001 and _push_valid:
 		return
@@ -1076,11 +1740,25 @@ func _on_preview_clicked(screen_position: Vector2) -> void:
 		return
 	if _tool == "pencil":
 		_on_pencil_click(screen_position)
+	elif _tool == "rectangle":
+		_on_rectangle_click(screen_position)
+	elif _tool == "circle":
+		_on_circle_click(screen_position)
 	elif _tool == "pushpull":
 		var face_index := _pick_face_at(screen_position, true)
 		if face_index < 0:
 			return
 		_start_push_on_face(face_index, screen_position)
+
+
+func _on_preview_pointer_released(screen_position: Vector2) -> void:
+	if _tool != "circle" or not _circle_drawing or not _circle_dragging:
+		return
+	_circle_dragging = false
+	_update_circle_hover(screen_position)
+	if not _finish_circle_profile(screen_position):
+		refresh_ui()
+		rebuild_overlay()
 
 
 func _on_preview_pointer_moved(screen_position: Vector2) -> void:
@@ -1096,6 +1774,28 @@ func _on_preview_pointer_moved(screen_position: Vector2) -> void:
 		_update_pencil_hover(screen_position)
 		if previous_valid != _hover_valid or previous_face != _hover_face or previous_point.distance_to(_hover_point) > 0.001:
 			rebuild_overlay()
+	elif _tool == "rectangle":
+		var rect_prev_valid := _hover_valid
+		var rect_prev_point := _hover_point
+		var rect_prev_face := _hover_face
+		_update_rectangle_hover(screen_position)
+		if rect_prev_valid != _hover_valid or rect_prev_face != _hover_face or rect_prev_point.distance_to(_hover_point) > 0.001:
+			rebuild_overlay()
+			if _rectangle_drawing:
+				refresh_ui()
+	elif _tool == "circle":
+		var circle_prev_valid := _hover_valid
+		var circle_prev_point := _hover_point
+		var circle_prev_face := _hover_face
+		var circle_prev_radius := _circle_radius_preview
+		var circle_prev_ring_valid := _circle_preview_valid
+		_update_circle_hover(screen_position)
+		if _circle_drawing and (_circle_radius_preview > 0.005 or screen_position.distance_to(_circle_press_screen) >= 6.0):
+			_circle_dragging = true
+		if circle_prev_valid != _hover_valid or circle_prev_face != _hover_face or circle_prev_point.distance_to(_hover_point) > 0.001 or absf(circle_prev_radius - _circle_radius_preview) > 0.0005 or circle_prev_ring_valid != _circle_preview_valid:
+			rebuild_overlay()
+			if _circle_drawing:
+				refresh_ui()
 	elif _tool == "pushpull":
 		var previous_face := _hover_face
 		_hover_valid = false
@@ -1116,6 +1816,8 @@ func _commit_push() -> void:
 		return
 	_clear_push_state()
 	_clear_pencil_state()
+	_clear_rectangle_state()
+	_clear_circle_state()
 	_hover_valid = false
 	_hover_face = -1
 	_refresh_host()
@@ -1136,6 +1838,8 @@ func rebuild_overlay() -> void:
 	_overlay_node = Node3D.new()
 	_overlay_node.name = "ToolOverlay"
 	root.add_child(_overlay_node)
+	if _ground_grid_visible:
+		_add_ground_grid(_overlay_node)
 	if _push_active:
 		var normal := _push_normal.normalized()
 		var outline_color := Color(1.0, 0.55, 0.2, 0.95) if _push_depth >= 0.0 else Color(1.0, 0.35, 0.35, 0.95)
@@ -1168,12 +1872,42 @@ func rebuild_overlay() -> void:
 		var target_face := _pencil_face if (_pencil_drawing and _pencil_locked) else _hover_face
 		if target_face >= 0 and target_face < faces.size():
 			_add_face_highlight(_overlay_node, faces[target_face], Color(0.22, 0.74, 1.0, 0.28))
-		elif (_pencil_drawing and _pencil_locked and _pencil_face < 0) or (not _pencil_drawing and _hover_valid and _hover_face < 0):
-			_add_ground_grid(_overlay_node)
 		if _hover_valid:
 			_add_dot(_overlay_node, _hover_point, 0.035, Color(0.85, 0.98, 1.0, 0.95))
 		if not _pencil_points.is_empty():
 			_add_pencil_points_and_lines(_overlay_node)
+	elif _tool == "rectangle":
+		var rect_faces := _faces()
+		var rect_target := _rectangle_face if _rectangle_drawing else _hover_face
+		if rect_target >= 0 and rect_target < rect_faces.size():
+			_add_face_highlight(_overlay_node, rect_faces[rect_target], Color(0.22, 0.74, 1.0, 0.28))
+		if _rectangle_drawing:
+			var rect_points := _current_rectangle_profile()
+			if rect_points.size() == 4:
+				var rect_ok := _profile_points_valid(rect_points, _rectangle_face, _rectangle_plane_origin)
+				var rect_color := Color(0.55, 0.95, 1.0, 1.0) if rect_ok else Color(1.0, 0.4, 0.35, 1.0)
+				_add_polygon_fill(_overlay_node, rect_points, _rectangle_plane_normal, Color(0.25, 0.8, 1.0, 0.14) if rect_ok else Color(1.0, 0.35, 0.3, 0.2))
+				_add_polygon_outline(_overlay_node, rect_points, _rectangle_plane_normal, rect_color)
+				_add_dot(_overlay_node, _rectangle_first, 0.03, Color(0.55, 0.95, 1.0))
+				_add_line_segment(_overlay_node, _rectangle_first + _rectangle_plane_normal.normalized() * 0.008, _hover_point + _rectangle_plane_normal.normalized() * 0.008, rect_color)
+		if _hover_valid:
+			_add_dot(_overlay_node, _hover_point, 0.035, Color(0.85, 0.98, 1.0, 0.95))
+	elif _tool == "circle":
+		var circle_faces := _faces()
+		var circle_target := _circle_face if _circle_drawing else _hover_face
+		if circle_target >= 0 and circle_target < circle_faces.size():
+			_add_face_highlight(_overlay_node, circle_faces[circle_target], Color(0.22, 0.74, 1.0, 0.28))
+		if _circle_drawing and _hover_valid and _circle_radius_preview > 0.005:
+			var ring := _circle_profile_points(_circle_center, _circle_plane_normal, _circle_radius_preview, _circle_sides_active)
+			if ring.size() >= 3:
+				var circle_color := Color(0.55, 0.95, 1.0, 1.0) if _circle_preview_valid else Color(1.0, 0.4, 0.35, 1.0)
+				var circle_normal := _circle_plane_normal.normalized()
+				_add_polygon_fill(_overlay_node, ring, circle_normal, Color(0.25, 0.8, 1.0, 0.14) if _circle_preview_valid else Color(1.0, 0.35, 0.3, 0.2))
+				_add_polygon_outline(_overlay_node, ring, circle_normal, circle_color)
+				_add_line_segment(_overlay_node, _circle_center + circle_normal * 0.008, _hover_point + circle_normal * 0.008, circle_color)
+				_add_dot(_overlay_node, _circle_center, 0.03, Color(0.55, 0.95, 1.0))
+		if _hover_valid:
+			_add_dot(_overlay_node, _hover_point, 0.035, Color(0.85, 0.98, 1.0, 0.95))
 	elif _tool == "pushpull" and _hover_face >= 0:
 		var push_faces := _faces()
 		if _hover_face < push_faces.size():
@@ -1246,6 +1980,43 @@ func _face_triangle_indices(face: Dictionary, positions: PackedVector3Array) -> 
 		fallback.append(i)
 		fallback.append(i + 1)
 	return fallback
+
+
+func _add_polygon_fill(parent: Node3D, points, normal: Vector3, color: Color) -> void:
+	if points.size() < 3:
+		return
+	var n := normal.normalized()
+	var abs_n := n.abs()
+	var flat := PackedVector2Array()
+	for p in points:
+		var point: Vector3 = p
+		if abs_n.y >= abs_n.x and abs_n.y >= abs_n.z:
+			flat.append(Vector2(point.x, point.z))
+		elif abs_n.x >= abs_n.z:
+			flat.append(Vector2(point.y, point.z))
+		else:
+			flat.append(Vector2(point.x, point.y))
+	var tris := Geometry2D.triangulate_polygon(flat)
+	if tris.is_empty():
+		return
+	var vertices := PackedVector3Array()
+	for p in points:
+		vertices.append((p as Vector3) + n * 0.004)
+	var indices := PackedInt32Array()
+	for t in range(0, tris.size(), 3):
+		indices.append(tris[t])
+		indices.append(tris[t + 2])
+		indices.append(tris[t + 1])
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, _overlay_material(color))
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	parent.add_child(instance)
 
 
 func _add_face_highlight(parent: Node3D, face: Dictionary, color: Color) -> void:
@@ -1382,43 +2153,90 @@ func _add_face_vertex_numbers(parent: Node3D, positions: PackedVector3Array, nor
 			parent.add_child(label)
 
 
-func _add_ground_grid(parent: Node3D) -> void:
-	var center := _ground_grid_center
-	var extent := _ground_grid_extent
-	var step := maxf(0.01, _ground_grid_step)
-	var lines := PackedVector3Array()
-	var count := maxi(1, int(round(extent / step)))
-	for i in range(-count, count + 1):
-		var c := float(i) * step
-		lines.append(center + Vector3(c, 0.003, -extent))
-		lines.append(center + Vector3(c, 0.003, extent))
-		lines.append(center + Vector3(-extent, 0.003, c))
-		lines.append(center + Vector3(extent, 0.003, c))
-	var line_arrays: Array = []
-	line_arrays.resize(Mesh.ARRAY_MAX)
-	line_arrays[Mesh.ARRAY_VERTEX] = lines
-	var line_mesh := ArrayMesh.new()
-	line_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, line_arrays)
-	line_mesh.surface_set_material(0, _overlay_material(Color(0.25, 0.75, 1.0, 0.38)))
-	var line_instance := MeshInstance3D.new()
-	line_instance.mesh = line_mesh
-	parent.add_child(line_instance)
-	var quad := PackedVector3Array([
-		center + Vector3(-extent, 0.001, -extent),
-		center + Vector3(extent, 0.001, -extent),
-		center + Vector3(extent, 0.001, extent),
-		center + Vector3(-extent, 0.001, extent)])
-	var fill_arrays: Array = []
-	fill_arrays.resize(Mesh.ARRAY_MAX)
-	fill_arrays[Mesh.ARRAY_VERTEX] = quad
-	fill_arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 2, 1, 0, 3, 2])
-	var fill_mesh := ArrayMesh.new()
-	fill_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, fill_arrays)
-	fill_mesh.surface_set_material(0, _overlay_material(Color(0.16, 0.5, 0.9, 0.06)))
-	var fill_instance := MeshInstance3D.new()
-	fill_instance.mesh = fill_mesh
-	parent.add_child(fill_instance)
+func _grid_line_level(value: float) -> int:
+	if absf(value / _ground_grid_bold_step - roundf(value / _ground_grid_bold_step)) < 1.0e-4:
+		return 2
+	if absf(value / _ground_grid_medium_step - roundf(value / _ground_grid_medium_step)) < 1.0e-4:
+		return 1
+	return 0
 
+
+func _append_grid_line_quad(verts: Array, indices: Array, a: Vector3, b: Vector3, width: float) -> void:
+	var dir := b - a
+	if dir.length_squared() < 1.0e-8:
+		return
+	dir = dir.normalized()
+	var side := Vector3(-dir.z, 0.0, dir.x) * (width * 0.5)
+	var base: int = verts.size()
+	verts.append(a - side)
+	verts.append(a + side)
+	verts.append(b + side)
+	verts.append(b - side)
+	indices.append(base)
+	indices.append(base + 1)
+	indices.append(base + 2)
+	indices.append(base)
+	indices.append(base + 2)
+	indices.append(base + 3)
+
+
+func _build_ground_grid_mesh() -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	var step := maxf(0.001, _ground_grid_step)
+	var half := _ground_grid_extent + _ground_grid_overflow
+	if half <= 0.0:
+		return mesh
+	var center := _ground_grid_center
+	var min_x := center.x - half
+	var max_x := center.x + half
+	var min_z := center.z - half
+	var max_z := center.z + half
+	var y := center.y + 0.003
+	var widths := [0.0035, 0.008, 0.013]
+	var colors := [Color(0.32, 0.56, 0.86, 0.20), Color(0.42, 0.72, 0.98, 0.44), Color(0.68, 0.88, 1.0, 0.82)]
+	var verts := [[], [], []]
+	var indices := [[], [], []]
+	var eps := 1.0e-4
+	var start_x := int(ceil((min_x - eps) / step))
+	var end_x := int(floor((max_x + eps) / step))
+	for i in range(start_x, end_x + 1):
+		var coord := float(i) * step
+		if coord <= min_x + eps or coord >= max_x - eps:
+			continue
+		var level := _grid_line_level(coord)
+		_append_grid_line_quad(verts[level], indices[level], Vector3(coord, y, min_z), Vector3(coord, y, max_z), float(widths[level]))
+	var start_z := int(ceil((min_z - eps) / step))
+	var end_z := int(floor((max_z + eps) / step))
+	for i in range(start_z, end_z + 1):
+		var coord := float(i) * step
+		if coord <= min_z + eps or coord >= max_z - eps:
+			continue
+		var level := _grid_line_level(coord)
+		_append_grid_line_quad(verts[level], indices[level], Vector3(min_x, y, coord), Vector3(max_x, y, coord), float(widths[level]))
+	for level in 3:
+		if (indices[level] as Array).is_empty():
+			continue
+		var arrays: Array = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array(verts[level])
+		arrays[Mesh.ARRAY_INDEX] = PackedInt32Array(indices[level])
+		var surface := mesh.get_surface_count()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var color: Color = colors[level]
+		mesh.surface_set_material(surface, _overlay_material(color))
+	return mesh
+
+
+func _add_ground_grid(parent: Node3D) -> void:
+	if _grid_mesh == null or _grid_mesh_dirty:
+		_grid_mesh = _build_ground_grid_mesh()
+		_grid_mesh_dirty = false
+	if _grid_mesh == null or _grid_mesh.get_surface_count() == 0:
+		return
+	var instance := MeshInstance3D.new()
+	instance.name = "GroundGrid"
+	instance.mesh = _grid_mesh
+	parent.add_child(instance)
 
 func _add_pencil_points_and_lines(parent: Node3D) -> void:
 	var normal_offset := _pencil_plane_normal.normalized() * 0.006

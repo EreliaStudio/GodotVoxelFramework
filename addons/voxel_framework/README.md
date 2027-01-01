@@ -59,8 +59,13 @@ added merged faces with holes (tube top/bottom rings as one face with outer + ho
 JSON/Undo/triangulation/collision-copy/mesher/UV-editor support), 0.35.0 made
 Pousser/Tirer hole-aware (`push_pull_profile_with_holes` ring-prism extrusion/carving), and
 0.36.0 removed all legacy modeling helpers/controls (`extrude_face`, `extrude_profile`,
-page box/prism/hole wrappers, hidden legacy form inputs) (see `docs/VOXEL_VERTICAL_SLICE.md`
-in the repository root); the remaining analyses are proposals, not implemented features.
+page box/prism/hole wrappers, hidden legacy form inputs), and 0.37.0 added Rectangle (two
+opposite corners) and Circle (center + dragged/clicked diameter; default 32 points,
+configurable in the page settings for future circles only) tools plus an always-visible
+hierarchical ground grid (thin step lines, medium 0.1 lines, bold 0/0.5/1 lines, 0.2
+overflow, configurable step/overflow/visibility with a visual preview) (see
+`docs/VOXEL_VERTICAL_SLICE.md` in the repository root); the remaining analyses are proposals,
+not implemented features.
 
 To use it in a game: copy this directory into your Godot project's `addons/` folder (keep the
 compiled binaries in `bin/`), then follow `docs/PROJECT_SKELETON.md` and

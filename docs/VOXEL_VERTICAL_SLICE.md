@@ -24,8 +24,8 @@ In addition to Q1–Q49 (with Q2/Q40/Q40b amended below):
    character/entity chantier. Games never provide or replace voxel/character shaders.
 3. **Dynamic light defaults** — `max_lights = 32`, `max_shadow_lights = 4`,
    `max_distance = 64.0`; all configurable on the light manager node.
-4. **Collision editor** — shared SketchUp-style workspace (Crayon + Pousser/Tirer profiles on
-   faces or y=0 ground), explicit import-copy from a render shape, 3D collision preview,
+4. **Collision editor** — shared SketchUp-style workspace (Crayon, Rectangle, Cercle and
+   Pousser/Tirer profiles on faces or y=0 ground, hierarchical ground grid, page settings), explicit import-copy from a render shape, 3D collision preview,
    undo/delete, validation. Legacy box/prism/hole/extrude helpers are removed. Collision files
    store final convex polygons only.
 5. Q9b is narrowed by Q11/Q12: the **material owns the atlas grid and render parameters**;
@@ -345,7 +345,7 @@ render shape editor), **Collision** (`collision_shape`), **Voxel** (`voxel`), **
   realistic. No environment data is written to the pack.
 - **Forme**: existing render shape editor (slots/UVs/CSG), unchanged except label.
 - **Collision**: separate editor for `collision_shapes/` using `VoxelCollisionShape`:
-  list/CRUD, shared SketchUp workspace (Crayon + Pousser/Tirer profiles on faces or y=0
+  list/CRUD, shared SketchUp workspace (Crayon, Rectangle, Cercle and Pousser/Tirer profiles on faces or y=0
   ground), **Import from render shape** action (choose render shape, copy positions only into
   the collision shape after confirmation when non-empty; no link; explicit re-import
   replaces), undo/delete, validation, 3D solid preview.
