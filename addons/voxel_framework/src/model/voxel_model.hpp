@@ -31,9 +31,9 @@ namespace vx
 		godot::Array _slots;
 		godot::Ref<godot::Texture2D> _texture;
 		godot::Color _base_color{0.62f, 0.7f, 0.82f, 1.0f};
+		float _pixels_per_unit = 64.0f;
 
 		[[nodiscard]] std::vector<CsgPolygon> _bake_polygons() const;
-		[[nodiscard]] int _sheet_columns(int polygon_count) const;
 
 	protected:
 		static void _bind_methods();
@@ -53,6 +53,8 @@ namespace vx
 		[[nodiscard]] godot::Ref<godot::Texture2D> get_texture() const;
 		void set_base_color(const godot::Color &color);
 		[[nodiscard]] godot::Color get_base_color() const;
+		void set_pixels_per_unit(float pixels_per_unit);
+		[[nodiscard]] float get_pixels_per_unit() const;
 
 		[[nodiscard]] godot::Array validate() const;
 		[[nodiscard]] godot::Ref<godot::ArrayMesh> build_mesh() const;

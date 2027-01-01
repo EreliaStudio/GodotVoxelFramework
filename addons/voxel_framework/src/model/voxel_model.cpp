@@ -15,6 +15,7 @@
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/packed_vector2_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
+#include <godot_cpp/variant/rect2i.hpp>
 
 namespace vx
 {
@@ -162,32 +163,219 @@ namespace vx
 			return polygons;
 		}
 
-		struct AtlasLayout
+		struct FaceFrame
 		{
-			int cols = 1;
-			int rows = 1;
+			Vector3 u_axis{1, 0, 0};
+			Vector3 v_axis{0, 0, 1};
+			float min_u = 0.0f;
+			float min_v = 0.0f;
+			float width = 1.0f;
+			float height = 1.0f;
 		};
 
-		AtlasLayout atlas_layout_for(int polygon_count)
+		struct FaceRect
 		{
-			AtlasLayout layout;
-			if (polygon_count <= 0)
+			int x = 0;
+			int y = 0;
+			int w = 1;
+			int h = 1;
+		};
+
+		struct AtlasPacking
+		{
+			int texture_size = 512;
+			int gutter = 2;
+			float pixels_per_unit = 64.0f;
+			std::vector<FaceFrame> frames;
+			std::vector<FaceRect> rects;
+		};
+
+		FaceFrame face_frame_for(const CsgPolygon &polygon)
+		{
+			FaceFrame frame;
+			Vector3 n = polygon.plane.normal;
+			if (!finite_vec(n) || n.length_squared() < 1.0e-8f)
 			{
-				return layout;
+				n = Vector3(0, 1, 0);
 			}
-			layout.cols = std::max(1, static_cast<int>(std::ceil(std::sqrt(static_cast<float>(polygon_count)))));
-			layout.rows = (polygon_count + layout.cols - 1) / layout.cols;
-			return layout;
+			n = n.normalized();
+			const float ax = std::abs(n.x);
+			const float ay = std::abs(n.y);
+			const float az = std::abs(n.z);
+			Vector3 tangent;
+			if (ax <= ay && ax <= az)
+			{
+				tangent = Vector3(1, 0, 0);
+			}
+			else if (ay <= az)
+			{
+				tangent = Vector3(0, 1, 0);
+			}
+			else
+			{
+				tangent = Vector3(0, 0, 1);
+			}
+			Vector3 u = tangent - n * tangent.dot(n);
+			if (u.length_squared() < 1.0e-8f)
+			{
+				u = Vector3(1, 0, 0) - n * n.x;
+			}
+			u = u.normalized();
+			const Vector3 v = n.cross(u).normalized();
+			frame.u_axis = u;
+			frame.v_axis = v;
+			if (polygon.vertices.empty())
+			{
+				return frame;
+			}
+			float min_u = 1.0e9f;
+			float min_v = 1.0e9f;
+			float max_u = -1.0e9f;
+			float max_v = -1.0e9f;
+			for (const CsgVertex &vertex : polygon.vertices)
+			{
+				const float du = vertex.position.dot(u);
+				const float dv = vertex.position.dot(v);
+				min_u = std::min(min_u, du);
+				max_u = std::max(max_u, du);
+				min_v = std::min(min_v, dv);
+				max_v = std::max(max_v, dv);
+			}
+			frame.min_u = min_u;
+			frame.min_v = min_v;
+			frame.width = std::max(1.0e-4f, max_u - min_u);
+			frame.height = std::max(1.0e-4f, max_v - min_v);
+			return frame;
 		}
 
-		Vector2 remap_uv(const Vector2 &uv, const Vector2 &min_uv, const Vector2 &span, int col, int row, const AtlasLayout &layout, float pad)
+		AtlasPacking build_atlas_packing(const std::vector<CsgPolygon> &polygons, int requested_size, float pixels_per_unit)
 		{
-			const float u = std::clamp((uv.x - min_uv.x) / std::max(1.0e-5f, span.x), 0.0f, 1.0f);
-			const float v = std::clamp((uv.y - min_uv.y) / std::max(1.0e-5f, span.y), 0.0f, 1.0f);
-			const float inner = 1.0f - 2.0f * pad;
-			return {
-				(static_cast<float>(col) + pad + u * inner) / static_cast<float>(layout.cols),
-				(static_cast<float>(row) + pad + v * inner) / static_cast<float>(layout.rows)};
+			AtlasPacking packing;
+			const int requested = std::clamp(requested_size, 64, 2048);
+			const int max_canvas = 4096;
+			packing.gutter = std::max(2, requested / 256);
+			const float ppu = std::max(1.0f, pixels_per_unit);
+			const float base_scale = ppu * (static_cast<float>(requested) / 512.0f);
+			const int count = static_cast<int>(polygons.size());
+			packing.frames.resize(static_cast<std::size_t>(count));
+			for (int i = 0; i < count; ++i)
+			{
+				packing.frames[static_cast<std::size_t>(i)] = face_frame_for(polygons[static_cast<std::size_t>(i)]);
+			}
+			packing.rects.assign(static_cast<std::size_t>(count), FaceRect{});
+			if (count == 0)
+			{
+				packing.texture_size = requested;
+				packing.pixels_per_unit = base_scale;
+				return packing;
+			}
+			const int gutter = packing.gutter;
+			struct Item
+			{
+				int index = 0;
+				int w = 1;
+				int h = 1;
+			};
+			const auto try_pack = [&](float scale, int canvas, std::vector<FaceRect> &out) -> bool {
+				std::vector<Item> items;
+				items.reserve(static_cast<std::size_t>(count));
+				for (int i = 0; i < count; ++i)
+				{
+					const FaceFrame &frame = packing.frames[static_cast<std::size_t>(i)];
+					const int w = std::max(2, static_cast<int>(std::ceil(frame.width * scale)));
+					const int h = std::max(2, static_cast<int>(std::ceil(frame.height * scale)));
+					if (w + 2 * gutter > canvas || h + 2 * gutter > canvas)
+					{
+						return false;
+					}
+					items.push_back({i, w, h});
+				}
+				std::sort(items.begin(), items.end(), [](const Item &a, const Item &b) {
+					if (a.h != b.h)
+					{
+						return a.h > b.h;
+					}
+					if (a.w != b.w)
+					{
+						return a.w > b.w;
+					}
+					return a.index < b.index;
+				});
+				out.assign(static_cast<std::size_t>(count), FaceRect{});
+				int x = gutter;
+				int y = gutter;
+				int row_height = 0;
+				for (const Item &item : items)
+				{
+					if (x + item.w + gutter > canvas)
+					{
+						x = gutter;
+						y += row_height + gutter;
+						row_height = 0;
+					}
+					if (y + item.h + gutter > canvas)
+					{
+						return false;
+					}
+					out[static_cast<std::size_t>(item.index)] = FaceRect{x, y, item.w, item.h};
+					x += item.w + gutter;
+					row_height = std::max(row_height, item.h);
+				}
+				return true;
+			};
+			int canvas = requested;
+			float scale = base_scale;
+			std::vector<FaceRect> rects;
+			bool packed = false;
+			for (int attempt = 0; attempt < 64; ++attempt)
+			{
+				if (try_pack(scale, canvas, rects))
+				{
+					packed = true;
+					break;
+				}
+				if (canvas < max_canvas)
+				{
+					canvas = std::min(max_canvas, canvas * 2);
+					continue;
+				}
+				double needed = 0.0;
+				for (int i = 0; i < count; ++i)
+				{
+					const FaceFrame &frame = packing.frames[static_cast<std::size_t>(i)];
+					const double w = std::max(2.0, std::ceil(static_cast<double>(frame.width * scale)));
+					const double h = std::max(2.0, std::ceil(static_cast<double>(frame.height * scale)));
+					needed += (w + gutter) * (h + gutter);
+				}
+				const double usable = std::max(1.0, static_cast<double>(max_canvas - 2 * gutter));
+				const double available = usable * usable;
+				const double factor = std::clamp(std::sqrt(available / std::max(1.0, needed)) * 0.90, 0.05, 0.98);
+				scale *= static_cast<float>(factor);
+				if (scale < 0.05f)
+				{
+					break;
+				}
+			}
+			if (!packed)
+			{
+				scale = 0.05f;
+				canvas = max_canvas;
+				try_pack(scale, canvas, rects);
+			}
+			packing.texture_size = canvas;
+			packing.pixels_per_unit = scale / (static_cast<float>(requested) / 512.0f);
+			packing.rects = rects;
+			return packing;
+		}
+
+		Vector2 packed_face_uv(const FaceFrame &frame, const FaceRect &rect, const Vector3 &position, int texture_size)
+		{
+			const float u = std::clamp((position.dot(frame.u_axis) - frame.min_u) / std::max(1.0e-5f, frame.width), 0.0f, 1.0f);
+			const float v = std::clamp((position.dot(frame.v_axis) - frame.min_v) / std::max(1.0e-5f, frame.height), 0.0f, 1.0f);
+			const float px = static_cast<float>(rect.x) + u * static_cast<float>(rect.w);
+			const float py = static_cast<float>(rect.y) + v * static_cast<float>(rect.h);
+			const float inv = 1.0f / static_cast<float>(std::max(1, texture_size));
+			return {px * inv, py * inv};
 		}
 
 		float face_shade(const Vector3 &normal)
@@ -228,6 +416,10 @@ namespace vx
 		godot::ClassDB::bind_method(godot::D_METHOD("get_base_color"), &VoxelModelPart::get_base_color);
 		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::COLOR, "base_color"), "set_base_color", "get_base_color");
 
+		godot::ClassDB::bind_method(godot::D_METHOD("set_pixels_per_unit", "pixels_per_unit"), &VoxelModelPart::set_pixels_per_unit);
+		godot::ClassDB::bind_method(godot::D_METHOD("get_pixels_per_unit"), &VoxelModelPart::get_pixels_per_unit);
+		ADD_PROPERTY(godot::PropertyInfo(godot::Variant::FLOAT, "pixels_per_unit"), "set_pixels_per_unit", "get_pixels_per_unit");
+
 		godot::ClassDB::bind_method(godot::D_METHOD("validate"), &VoxelModelPart::validate);
 		godot::ClassDB::bind_method(godot::D_METHOD("build_mesh"), &VoxelModelPart::build_mesh);
 		godot::ClassDB::bind_method(godot::D_METHOD("generate_texture", "size"), &VoxelModelPart::generate_texture, DEFVAL(512));
@@ -249,6 +441,14 @@ namespace vx
 	godot::Ref<godot::Texture2D> VoxelModelPart::get_texture() const { return _texture; }
 	void VoxelModelPart::set_base_color(const godot::Color &color) { _base_color = color; }
 	godot::Color VoxelModelPart::get_base_color() const { return _base_color; }
+	void VoxelModelPart::set_pixels_per_unit(float pixels_per_unit)
+	{
+		if (std::isfinite(pixels_per_unit))
+		{
+			_pixels_per_unit = std::clamp(pixels_per_unit, 4.0f, 512.0f);
+		}
+	}
+	float VoxelModelPart::get_pixels_per_unit() const { return _pixels_per_unit; }
 
 	std::vector<CsgPolygon> VoxelModelPart::_bake_polygons() const
 	{
@@ -283,11 +483,6 @@ namespace vx
 		return current;
 	}
 
-	int VoxelModelPart::_sheet_columns(int polygon_count) const
-	{
-		return atlas_layout_for(polygon_count).cols;
-	}
-
 	godot::Array VoxelModelPart::validate() const
 	{
 		godot::Array errors;
@@ -299,6 +494,10 @@ namespace vx
 		if (_forms.size() > 64)
 		{
 			errors.push_back("La partie dépasse la limite de 64 formes.");
+		}
+		if (!std::isfinite(_pixels_per_unit) || _pixels_per_unit <= 0.0f)
+		{
+			errors.push_back("Le nombre de pixels par unité est invalide.");
 		}
 		int add_count = 0;
 		for (int64_t i = 0; i < _forms.size(); ++i)
@@ -419,8 +618,7 @@ namespace vx
 		{
 			return mesh;
 		}
-		const AtlasLayout layout = atlas_layout_for(static_cast<int>(polygons.size()));
-		const float pad = 0.08f;
+		const AtlasPacking layout = build_atlas_packing(polygons, 512, _pixels_per_unit);
 		std::vector<Vector3> vertices;
 		std::vector<Vector3> normals;
 		std::vector<Vector2> uvs;
@@ -432,24 +630,14 @@ namespace vx
 			{
 				continue;
 			}
-			Vector2 min_uv(1.0e9f, 1.0e9f);
-			Vector2 max_uv(-1.0e9f, -1.0e9f);
-			for (const CsgVertex &vertex : polygon.vertices)
-			{
-				min_uv.x = std::min(min_uv.x, vertex.uv.x);
-				min_uv.y = std::min(min_uv.y, vertex.uv.y);
-				max_uv.x = std::max(max_uv.x, vertex.uv.x);
-				max_uv.y = std::max(max_uv.y, vertex.uv.y);
-			}
-			const Vector2 span = max_uv - min_uv;
-			const int col = static_cast<int>(p) % layout.cols;
-			const int row = static_cast<int>(p) / layout.cols;
+			const FaceFrame &frame = layout.frames[p];
+			const FaceRect &rect = layout.rects[p];
 			const int32_t base = static_cast<int32_t>(vertices.size());
 			for (const CsgVertex &vertex : polygon.vertices)
 			{
 				vertices.push_back(vertex.position);
 				normals.push_back(polygon.plane.normal);
-				uvs.push_back(remap_uv(vertex.uv, min_uv, span, col, row, layout, pad));
+				uvs.push_back(packed_face_uv(frame, rect, vertex.position, layout.texture_size));
 			}
 			for (std::size_t i = 1; i + 1 < polygon.vertices.size(); ++i)
 			{
@@ -496,24 +684,25 @@ namespace vx
 
 	godot::Ref<godot::Image> VoxelModelPart::generate_texture(int size) const
 	{
-		const int texture_size = std::clamp(size, 64, 2048);
+		const int requested = std::clamp(size, 64, 2048);
+		const std::vector<CsgPolygon> polygons = _bake_polygons();
+		const AtlasPacking layout = build_atlas_packing(polygons, requested, _pixels_per_unit);
+		const int texture_size = layout.texture_size;
 		godot::Ref<godot::Image> image = godot::Image::create(texture_size, texture_size, false, godot::Image::FORMAT_RGBA8);
 		const godot::Color background(0.035f, 0.055f, 0.09f, 1.0f);
 		image->fill(background);
-		const std::vector<CsgPolygon> polygons = _bake_polygons();
 		if (polygons.empty())
 		{
 			return image;
 		}
-		const AtlasLayout layout = atlas_layout_for(static_cast<int>(polygons.size()));
+		const int checker = std::max(2, texture_size / 32);
 		for (std::size_t p = 0; p < polygons.size(); ++p)
 		{
-			const int col = static_cast<int>(p) % layout.cols;
-			const int row = static_cast<int>(p) / layout.cols;
-			const int x0 = col * texture_size / layout.cols;
-			const int x1 = (col + 1) * texture_size / layout.cols;
-			const int y0 = row * texture_size / layout.rows;
-			const int y1 = (row + 1) * texture_size / layout.rows;
+			const FaceRect &rect = layout.rects[p];
+			const int x0 = rect.x;
+			const int y0 = rect.y;
+			const int x1 = rect.x + rect.w;
+			const int y1 = rect.y + rect.h;
 			const float shade = face_shade(polygons[p].plane.normal);
 			godot::Color fill(
 				std::clamp(_base_color.r * shade, 0.0f, 1.0f),
@@ -525,13 +714,14 @@ namespace vx
 				std::clamp(fill.g * 0.55f, 0.0f, 1.0f),
 				std::clamp(fill.b * 0.55f, 0.0f, 1.0f),
 				1.0f);
+			const int border_px = std::clamp(std::min(rect.w, rect.h) / 8, 1, 3);
 			for (int y = y0; y < y1; ++y)
 			{
 				for (int x = x0; x < x1; ++x)
 				{
-					const bool edge = (x - x0 < 3) || (x1 - 1 - x < 3) || (y - y0 < 3) || (y1 - 1 - y < 3);
+					const bool edge = (x - x0 < border_px) || (x1 - 1 - x < border_px) || (y - y0 < border_px) || (y1 - 1 - y < border_px);
 					godot::Color pixel = edge ? border : fill;
-					if (!edge && ((x - x0) / 16 + (y - y0) / 16) % 2 == 1)
+					if (!edge && ((x - x0) / checker + (y - y0) / checker) % 2 == 1)
 					{
 						pixel = pixel * 0.94f;
 						pixel.a = 1.0f;
@@ -546,7 +736,7 @@ namespace vx
 	godot::Dictionary VoxelModelPart::get_bake_info() const
 	{
 		const std::vector<CsgPolygon> polygons = _bake_polygons();
-		const AtlasLayout layout = atlas_layout_for(static_cast<int>(polygons.size()));
+		const AtlasPacking layout = build_atlas_packing(polygons, 512, _pixels_per_unit);
 		int triangles = 0;
 		Vector3 min_point(1.0e9f, 1.0e9f, 1.0e9f);
 		Vector3 max_point(-1.0e9f, -1.0e9f, -1.0e9f);
@@ -569,9 +759,16 @@ namespace vx
 		godot::Dictionary info;
 		info["polygons"] = static_cast<int>(polygons.size());
 		info["triangles"] = triangles;
-		info["sheet_cols"] = layout.cols;
-		info["sheet_rows"] = layout.rows;
+		info["texture_size"] = layout.texture_size;
+		info["pixels_per_unit"] = layout.pixels_per_unit;
+		info["requested_pixels_per_unit"] = _pixels_per_unit;
 		info["slots"] = _slots.size();
+		godot::Array face_rects;
+		for (const FaceRect &rect : layout.rects)
+		{
+			face_rects.push_back(godot::Rect2i(rect.x, rect.y, rect.w, rect.h));
+		}
+		info["face_rects"] = face_rects;
 		if (!polygons.empty())
 		{
 			info["bounds_size"] = max_point - min_point;

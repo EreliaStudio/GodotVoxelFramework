@@ -181,7 +181,11 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   direction/angle), orientation preview.
 - **Partie** reuses the same **VoxelSketchWorkspace** modeling UI/UX (document bar with
   « Ouvrir une partie », toolbar, shortcuts, status bar, snap, overlays, live preview) with
-  open part bounds instead of the unit cube. Undo/Redo works on form snapshots; the inspector
+  open part bounds instead of the unit cube. The inspector exposes a **Pixels / unité**
+  setting (default 64 px/u): each baked face is packed into a texture rectangle whose pixel
+  size is proportional to the face’s real dimensions and scaled by that density, instead of
+  uniform square cells (auto-regenerates the PNG; atlas may grow above 512 to preserve the
+  requested density). Undo/Redo works on form snapshots; the inspector
   keeps only metadata/validation, articulation slots and texture generation/export/reload.
   (A future part collision mode will reuse the same workspace and document bar.)
 - **Modèle / Animation** retain their articulation-slot assembly and timeline preview pages.

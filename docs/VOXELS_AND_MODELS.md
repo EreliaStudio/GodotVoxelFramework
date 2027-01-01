@@ -230,9 +230,12 @@ A part (`parts/<id>.json`) is a reusable 3D piece:
   direction stored as `op: "subtract"` with positive `depth`);
 - `slots`: named attachment pivots `{name, position, rotation}` used to articulate children
   (e.g. `head`, `arm_l`, `arm_r`, `leg_l`, `leg_r`, `top` on the golem body);
-- `base_color` and optional generated `textures/parts/<id>.png` (512×512).
+- `base_color`, optional `pixels_per_unit` (default 64 px/unit), and optional generated
+  `textures/parts/<id>.png` (square atlas, 512×512 by default; each face gets a packed rect
+  proportional to its physical dimensions, grown above 512 if the requested pixel density
+  needs it).
 
-`VoxelModelPart` bakes forms through BSP CSG into a mesh with auto-generated UV atlas
+`VoxelModelPart` bakes forms through BSP CSG into a mesh with an auto-generated variable-size UV atlas (face rects sized by physical dimensions × `pixels_per_unit`, shelf-packed with gutters)
 (concave profiles are ear-clipped into triangle prisms and unioned). Studio **Partie** uses a
 SketchUp-style workflow: a floating **Sélection / Crayon / Rectangle / Cercle / Pousser/Tirer**
 tool palette, a **Réglages** page settings panel (circle point count 3–64 for future circles,

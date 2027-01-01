@@ -240,7 +240,7 @@ Dedicated geometry-only format (no slots, UVs, materials or textures):
 - Prisms are regular `sides`-gons (3–12) extruded along Y.
 - Slots are named articulation anchors (position and rotation in part space).
 - The baked mesh maps every resulting polygon into a deterministic UV atlas; `texture` is a
-  512×512 PNG generated from the part's base colour and face shading. Repaint it externally and
+  variable-size face rect atlas (pixel size proportional to face dimensions × `pixels_per_unit`, 512×512 by default) generated from the part's base colour and face shading. Repaint it externally and
   press **Recharger** in the Part page, or **Régénérer** to recreate it from geometry.
 
 ## Model

@@ -307,6 +307,44 @@ func _run() -> void:
 	var tex_b: Image = part.generate_texture(128)
 	_check(tex_a.get_size() == Vector2i(128, 128), "part texture has requested size")
 	_check(tex_a.get_data() == tex_b.get_data(), "part texture generation is deterministic")
+	var sized_part := VoxelModelPart.new()
+	sized_part.set_forms([{"op": "add", "kind": "box", "position": Vector3.ZERO, "rotation": Vector3.ZERO, "size": Vector3(2.0, 1.0, 0.5), "sides": 6}])
+	sized_part.set_slots([{"name": "top", "position": Vector3(2, 2, 2), "rotation": Vector3.ZERO}])
+	sized_part.set_pixels_per_unit(64.0)
+	var sized_info: Dictionary = sized_part.get_bake_info()
+	var rects64: Array = sized_info.get("face_rects", [])
+	var unique_sizes := {}
+	var all_non_square := true
+	for rect_variant in rects64:
+		var rect: Rect2i = rect_variant
+		unique_sizes[Vector2i(rect.size.x, rect.size.y)] = true
+		if rect.size.x == rect.size.y:
+			all_non_square = false
+	_check(int(sized_info.get("texture_size", 0)) == 512 and is_equal_approx(float(sized_info.get("pixels_per_unit", 0.0)), 64.0) and unique_sizes.size() == 3 and all_non_square, "part atlas packs variable-size non-square face rects sized by physical dimensions")
+	var sized_mesh: ArrayMesh = sized_part.build_mesh()
+	var sized_arrays: Array = sized_mesh.surface_get_arrays(0)
+	var sized_uvs: PackedVector2Array = sized_arrays[Mesh.ARRAY_TEX_UV]
+	var uv_min := Vector2(1.0e9, 1.0e9)
+	var uv_max := Vector2(-1.0e9, -1.0e9)
+	for k in 4:
+		uv_min.x = minf(uv_min.x, sized_uvs[k].x)
+		uv_min.y = minf(uv_min.y, sized_uvs[k].y)
+		uv_max.x = maxf(uv_max.x, sized_uvs[k].x)
+		uv_max.y = maxf(uv_max.y, sized_uvs[k].y)
+	var first_rect: Rect2i = rects64[0]
+	var uv_span := uv_max - uv_min
+	_check(absf(uv_span.x - float(first_rect.size.x) / 512.0) < 0.002 and absf(uv_span.y - float(first_rect.size.y) / 512.0) < 0.002, "part mesh UVs span each packed face rect proportionally")
+	sized_part.set_pixels_per_unit(32.0)
+	var sized_info32: Dictionary = sized_part.get_bake_info()
+	var rects32: Array = sized_info32.get("face_rects", [])
+	var halved := rects32.size() == rects64.size()
+	if halved:
+		for i in rects64.size():
+			var r64: Rect2i = rects64[i]
+			var r32: Rect2i = rects32[i]
+			if absf(float(r64.size.x) * 0.5 - float(r32.size.x)) > 1.5 or absf(float(r64.size.y) * 0.5 - float(r32.size.y)) > 1.5:
+				halved = false
+	_check(halved and is_equal_approx(float(sized_info32.get("pixels_per_unit", 0.0)), 32.0) and int(sized_info32.get("texture_size", 0)) == 512, "pixels-per-unit setting scales every face texture rect proportionally")
 	var bad_part := VoxelModelPart.new()
 	bad_part.set_forms([{"op": "subtract", "kind": "box", "position": Vector3.ZERO, "rotation": Vector3.ZERO, "size": Vector3(1, 1, 1)}])
 	_check(not bad_part.validate().is_empty(), "part without additive form is rejected")
@@ -1167,6 +1205,10 @@ func _run() -> void:
 	_check(not part_page.has_method("add_form") and not part_page.has_method("_on_delete_form") and not part_page.has_node("LegacyFormControls"), "part page exposes no legacy form editor controls or APIs")
 	part_page._on_add_slot()
 	_check((part_page._slots() as Array).size() == 2, "part page adds an articulation slot")
+	_check(is_equal_approx(part_page._ppu_spin.value, 64.0) and is_equal_approx(float(_pack.part_defs[new_part_id].get("pixels_per_unit", 0.0)), 64.0), "new part defaults to 64 pixels per unit")
+	part_page._ppu_spin.value = 32.0
+	await process_frame
+	_check(is_equal_approx(float(_pack.part_defs[new_part_id].get("pixels_per_unit", 0.0)), 32.0) and part_page._info_label.text.contains("32 px/u") and is_equal_approx(_pack.build_part(new_part_id).get_pixels_per_unit(), 32.0), "part page pixels-per-unit setting persists, regenerates and reports the atlas scale")
 	var built_part := _pack.build_part(new_part_id)
 	_check(built_part.validate().is_empty(), "edited part validates: %s" % str(built_part.validate()))
 	part_page.regenerate_texture()

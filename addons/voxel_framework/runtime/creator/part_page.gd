@@ -24,6 +24,7 @@ var _slots_list: VBoxContainer
 var _slot_props: VBoxContainer
 var _slot_summary: Label
 var _texture_rect: TextureRect
+var _ppu_spin: SpinBox
 var _texture_path_label: Label
 var _texture_hint: Label
 var _validation_label: Label
@@ -169,6 +170,17 @@ func _build() -> void:
 	_texture_hint = Ui.muted("Texture PNG produite à partir des faces de la partie. Redessinez-la dans un logiciel externe puis rechargez-la.")
 	_texture_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	props.add_child(_texture_hint)
+	var ppu_row := Ui.hbox(6)
+	var ppu_lbl := Ui.muted("Pixels / unité")
+	ppu_lbl.custom_minimum_size.x = 96
+	ppu_row.add_child(ppu_lbl)
+	_ppu_spin = Ui.spin(4.0, 512.0, 4.0, 64.0, 0)
+	_ppu_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ppu_spin.tooltip_text = "Pixels par unité de taille pour les zones de la texture générée (référence 512×512)"
+	_ppu_spin.value_changed.connect(_on_pixels_per_unit_changed)
+	ppu_row.add_child(_ppu_spin)
+	props.add_child(ppu_row)
+	props.add_child(Ui.wrapped_muted("Chaque face reçoit une zone de pixels proportionnelle à ses dimensions réelles (plus de cases carrées uniques)."))
 	var tex_holder := CenterContainer.new()
 	props.add_child(tex_holder)
 	_texture_rect = TextureRect.new()
@@ -290,6 +302,9 @@ func _refresh_all() -> void:
 	_copy_path_button.disabled = not has_part
 	_name_edit.text = str(def.get("name", _selected_id)) if has_part else ""
 	_color_picker.color = VoxelContentPack.color_of(def.get("base_color", [0.34, 0.5, 0.7, 1.0])) if has_part else Color(0.34, 0.5, 0.7)
+	if _ppu_spin != null:
+		_ppu_spin.value = float(def.get("pixels_per_unit", 64.0))
+		_ppu_spin.editable = has_part
 	_updating = false
 	_rebuild_slots_list()
 	_rebuild_slot_props()
@@ -486,7 +501,10 @@ func regenerate_texture() -> void:
 	_persist_part_meta()
 	_refresh_texture_preview()
 	_refresh_preview()
-	_message_label.text = "Texture régénérée (512×512) et enregistrée dans le pack."
+	_update_validation()
+	var image_size := image.get_size()
+	var bake: Dictionary = part.get_bake_info()
+	_message_label.text = "Texture régénérée (%d×%d, %d px/u) et enregistrée dans le pack." % [image_size.x, image_size.y, int(round(float(bake.get("pixels_per_unit", 64.0))))]
 	_message_label.add_theme_color_override("font_color", Color("#34D399"))
 	if creator != null:
 		creator.notify_changed("")
@@ -517,6 +535,16 @@ func export_texture() -> void:
 	image.save_png(path)
 	_message_label.text = "Texture exportée : %s" % ProjectSettings.globalize_path(path)
 	_message_label.add_theme_color_override("font_color", Color("#34D399"))
+
+
+func _on_pixels_per_unit_changed(value: float) -> void:
+	if _updating or _selected_id == "" or not pack.part_defs.has(_selected_id):
+		return
+	pack.part_defs[_selected_id]["pixels_per_unit"] = float(value)
+	pack.invalidate()
+	if creator != null:
+		creator.notify_changed("")
+	regenerate_texture()
 
 
 func _on_color_changed(color: Color) -> void:
@@ -553,9 +581,11 @@ func _update_validation() -> void:
 		return
 	var part := pack.build_part(_selected_id)
 	var info: Dictionary = part.get_bake_info()
-	_info_label.text = "%d polygones · %d triangles · %d slot(s) · grille UV %d×%d" % [
+	var atlas_size := int(info.get("texture_size", 512))
+	var effective_ppu := int(round(float(info.get("pixels_per_unit", info.get("requested_pixels_per_unit", 64.0)))))
+	_info_label.text = "%d polygones · %d triangles · %d slot(s) · atlas %d×%d · %d px/u" % [
 		int(info.get("polygons", 0)), int(info.get("triangles", 0)), int(info.get("slots", 0)),
-		int(info.get("sheet_cols", 1)), int(info.get("sheet_rows", 1))]
+		atlas_size, atlas_size, effective_ppu]
 	if _sketch != null and not _sketch.is_empty():
 		_info_label.text += "\nEsquisse : %d trait(s) · %d face(s) plane(s)" % [_sketch.stroke_count(), _sketch.face_count()]
 	var errors: Array = part.validate()
@@ -884,6 +914,7 @@ func _on_new() -> void:
 		"forms": [{"op": "add", "kind": "box", "position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "size": [1.0, 1.0, 1.0], "sides": 6}],
 		"slots": [{"name": "top", "position": [0.0, 0.5, 0.0], "rotation": [0.0, 0.0, 0.0]}],
 		"base_color": VoxelContentPack.acolor(color),
+		"pixels_per_unit": 64.0,
 		"texture": "textures/parts/%s.png" % id,
 	}
 	pack.part_defs[id] = def

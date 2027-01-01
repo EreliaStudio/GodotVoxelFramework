@@ -956,6 +956,7 @@ func build_part(id: String) -> VoxelModelPart:
 	part.set_forms(_to_forms_array(id))
 	part.set_slots(_to_slots_array(id))
 	part.set_base_color(color_of(def.get("base_color", [0.62, 0.72, 0.84, 1.0])))
+	part.set_pixels_per_unit(float(def.get("pixels_per_unit", 64.0)))
 	var path := part_texture_path(id)
 	if FileAccess.file_exists(path):
 		var image := part_image(id, false)

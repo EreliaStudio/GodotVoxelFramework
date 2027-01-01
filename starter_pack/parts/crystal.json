@@ -29,6 +29,7 @@
   ],
   "id": "crystal",
   "name": "Cristal",
+  "pixels_per_unit": 64.0,
   "slots": [],
   "texture": "textures/parts/crystal.png"
 }

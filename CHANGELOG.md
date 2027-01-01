@@ -2,6 +2,32 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.42.0] — 2027-01-01
+
+Variable-size part texture rects driven by pixels per unit.
+
+### Added
+
+- **`VoxelModelPart.pixels_per_unit`** (default 64 px/unit, clamped 4–512, persisted in part
+  JSON as `pixels_per_unit`). Each baked face now gets a texture rectangle whose pixel size is
+  computed from the face's real 3D width/height (orthonormal in-plane frame) multiplied by
+  the density — smaller/larger and non-square faces get correspondingly smaller/larger or
+  non-square rects instead of uniform square cells, removing texture deformation. Rects are
+  shelf-packed with gutters into a square atlas; the atlas grows (power-of-two up to 4096)
+  when needed to preserve the requested density, and scales down only if it cannot fit the
+  maximum canvas. Mesh UVs are generated from the same face frames and packed rects, and
+  `get_bake_info()` now reports `texture_size`, `pixels_per_unit`, `requested_pixels_per_unit`
+  and `face_rects` (Rect2i list) instead of uniform `sheet_cols/sheet_rows`.
+- **Partie editor setting**: **Pixels / unité** spin box (4–512, step 4, default 64) in the
+  generated-texture section; changing it persists to the part JSON, regenerates the PNG
+  automatically and updates the info line (`atlas 512×512 · 64 px/u`). New parts default to
+  64; starter parts include `pixels_per_unit: 64` and their bundled PNG textures were
+  regenerated with the variable-size packing.
+- **Tests**: contract suite 351 assertions (+5) covering variable non-square face rect
+  sizes, proportional mesh UV spans, pixels-per-unit scaling, new-part default 64 and the
+  Partie setting persistence/reporting; full suite **1055 assertions** green.
+- Docs/version 0.42.0.
+
 ## [0.41.0] — 2027-01-01
 
 Text-labelled inspector action buttons.
