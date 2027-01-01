@@ -2,6 +2,13 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.45.1] — 2027-01-01
+
+- **Map field row remove buttons are icon-only trash buttons** (tooltip « Retirer ») instead
+  of text buttons, matching the icon-only document-bar/action style and keeping entity
+  animation rows compact. Visual test assertion updated to check the icon-only trash button;
+  counts unchanged (**358 contract / 54 visual / 1072 total**), version 0.45.1.
+
 ## [0.45.0] — 2027-01-01
 
 No left panel in creator pages; entity animations become a free key → animation dictionary.

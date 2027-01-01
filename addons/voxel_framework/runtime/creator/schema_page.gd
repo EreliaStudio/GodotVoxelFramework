@@ -2,6 +2,7 @@ class_name VoxelCreatorSchemaPage
 extends VoxelCreatorPage
 
 const DocumentBar = preload("res://addons/voxel_framework/runtime/creator/document_bar.gd")
+const Icons = preload("res://addons/voxel_framework/runtime/creator/icons.gd")
 ## Declarative CRUD content page driven by a schema dictionary. It creates the standard
 ## list / preview / inspector UI for a custom content type and edits its JSON definitions.
 ##
@@ -521,9 +522,9 @@ func _rebuild_map_rows(entry: Dictionary, value: Variant) -> void:
 		var value_control := _build_map_value_control(field, str(map_value[key_variant]))
 		value_control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(value_control)
-		var remove_button := Ui.button("Retirer", false, true, true)
-		remove_button.custom_minimum_size = Vector2(66, 30)
-		remove_button.add_theme_font_size_override("font_size", 12)
+		var remove_button := Ui.button("", false, true)
+		remove_button.custom_minimum_size = Vector2(32, 30)
+		Icons.apply_icon(remove_button, "delete", "Retirer", 16)
 		row.add_child(remove_button)
 		var row_data := {
 			"uid": _next_map_row_uid,

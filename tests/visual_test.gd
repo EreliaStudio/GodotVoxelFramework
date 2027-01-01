@@ -191,7 +191,12 @@ func _run() -> void:
 	_check(statue_prev != null and statue_prev.preview_id == "statue_guardian", "selecting another entity refreshes its preview")
 	_check(entity_page.set_field_value("scale", 0.8) and is_equal_approx(float(studio_pack.get_content_def("entity", "statue_guardian").get("scale", 0.0)), 0.8), "entity fields edit the data-only definition")
 	_check(entity_page.set_field_value("animations", {"idle": "idle", "danse": "walk"}) and (studio_pack.get_content_def("entity", "statue_guardian").get("animations", {}) as Dictionary).get("danse", "") == "walk", "animation map edits store a free key -> animation dictionary")
-	_check(entity_page._field_nodes["animations"]["rows"].size() == 2, "map field rebuilds one editor row per animation key")
+	var map_row_buttons_ok := true
+	for row_variant in entity_page._field_nodes["animations"]["rows"]:
+		var remove_button: Button = (row_variant as Dictionary).get("remove_button", null)
+		if remove_button == null or remove_button.text != "" or remove_button.icon == null or remove_button.tooltip_text != "Retirer":
+			map_row_buttons_ok = false
+	_check(entity_page._field_nodes["animations"]["rows"].size() == 2 and map_row_buttons_ok, "map field rebuilds one editor row per animation key with icon-only trash remove buttons")
 	entity_page._on_map_add("animations")
 	_check((studio_pack.get_content_def("entity", "statue_guardian").get("animations", {}) as Dictionary).has("cle"), "map field add button inserts a new key row")
 	_check(not studio_pack.validate_content_entry("entity", "statue_guardian").is_empty(), "entity validation rejects an empty animation value in the map")

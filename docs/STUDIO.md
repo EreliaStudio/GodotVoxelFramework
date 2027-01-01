@@ -208,10 +208,11 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
 - **Schema pages (Biomes, Entités, custom types)**: no left list either; the document bar
   opens entries (**Ouvrir un biome / une entité / …**), with icon-only Nouveau/Dupliquer/
   Suppr., the preview below and the inspector form on the right. The generic form field type
-  **`map`** edits string → value dictionaries as dynamic key/value rows (used by Entités for
-  the free `animations` key → animation dictionary).
+  **`map`** edits string → value dictionaries as dynamic key/value rows with icon-only trash
+  remove buttons (used by Entités for the free `animations` key → animation dictionary).
 - **Entités**: the right inspector no longer hardcodes animation roles; it edits a free
-  `animations` dictionary (string key → animation reference, add/remove rows). Runtime
+  `animations` dictionary (string key → animation reference rows, add button and icon-only
+  trash remove buttons per row). Runtime
   `VoxelVisualEntity.play_animation(key)` plays the mapped animation and logs a strict engine
   error + returns false when the key does not exist (`has_animation(key)` probes safely).
 Each game can add its own content types and pages (declarative `VoxelCreatorSchemaPage` or
