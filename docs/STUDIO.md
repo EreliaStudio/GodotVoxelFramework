@@ -108,7 +108,10 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   Sélection opens the Forme **stroke inspector**: both endpoints XYZ (constrained to the
   stroke support plane), a lock button per endpoint, length (moves the unlocked point along
   the segment), angle in degrees within the plane (reference +X projected, falling back to
-  +Y on a vertical YZ plane without X; +90° toward +Z on ground) and delete (also Suppr).
+  +Y on a vertical YZ plane without X; +90° toward +Z on ground) and a text button
+  **Supprimer le trait** (also Suppr). Inspector action buttons (stroke delete, face
+  deselect, Partie slot/texture actions) are text-labelled; icon-only buttons are kept for
+  the drawing toolbar/document bar.
   **Rectangle** places a first corner then the opposite corner on a face or y=0; **Cercle**
   places the center then drags (or clicks) the diameter on a face or y=0 — circles use 32
   points by default and the settings panel sets the point count (3–64) for future circles

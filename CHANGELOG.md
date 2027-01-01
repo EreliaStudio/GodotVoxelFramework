@@ -2,6 +2,26 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.41.0] — 2027-01-01
+
+Text-labelled inspector action buttons.
+
+### Changed
+
+- **Forme stroke inspector**: the delete action is now a full-width text button
+  **« Supprimer le trait »** (danger style, tooltip keeps the Suppr shortcut) instead of an
+  icon-only trash button; the face inspector's deselect action is likewise a text button
+  **« Désélectionner »** (Échap tooltip).
+- **Partie inspector**: slot actions are text buttons **« Ajouter un slot »** /
+  **« Supprimer le slot »**; texture actions are a 2×2 grid of text buttons
+  **« Copier le chemin »**, **« Régénérer »**, **« Recharger »**, **« Exporter »** (tooltips
+  preserved) instead of icon-only buttons.
+- **Drawing interface unchanged**: Sélection/Crayon/Rectangle/Cercle/Pousser-Tirer,
+  Annuler/Rétablir, aimant, Réglages, document bar actions and Pousser/Tirer Valider/Annuler
+  remain icon-only with tooltips/shortcuts.
+- **Tests**: contract suite 346 assertions (+1), full suite **1050 assertions** green;
+  docs/version 0.41.0.
+
 ## [0.40.0] — 2027-01-01
 
 Sketch-only validity and cleaner stroke inspector fields.

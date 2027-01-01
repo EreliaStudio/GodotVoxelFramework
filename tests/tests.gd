@@ -996,6 +996,7 @@ func _run() -> void:
 	shape_page._on_workspace_stroke_selected(0)
 	await process_frame
 	_check(shape_page._selected_stroke == 0 and shape_page._stroke_panel.visible and shape_page._stroke_title_label.text == "Trait 1" and is_equal_approx((shape_page._stroke_point_spins[0][0] as SpinBox).value, 0.2) and is_equal_approx(shape_page._stroke_length_spin.value, 0.6), "selecting a stroke opens the stroke inspector with both endpoints and length")
+	_check(shape_page._stroke_delete_button.text == "Supprimer le trait" and (shape_page._stroke_point_spins[0][0] as SpinBox).prefix == "" and shape_page._stroke_lock_buttons[0].text == "", "inspector action buttons use text and stroke coordinate fields have no axis prefixes")
 	shape_page._on_stroke_lock_toggled(true, 0)
 	await process_frame
 	_check(shape_page._sketch.is_stroke_point_locked(0, 0) and not (shape_page._stroke_point_spins[0][0] as SpinBox).editable, "locking one stroke point disables its coordinate fields")

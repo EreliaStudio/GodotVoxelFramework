@@ -191,9 +191,10 @@ func _build() -> void:
 	_uv_rows_box = Ui.vbox(3)
 	_uv_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	uv_scroll.add_child(_uv_rows_box)
-	var deselect_btn := Ui.button("")
-	deselect_btn.custom_minimum_size = Vector2(36, 30)
-	Icons.apply_icon(deselect_btn, "deselect", "Désélectionner (Échap)", 18)
+	var deselect_btn := Ui.button("Désélectionner")
+	deselect_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	deselect_btn.custom_minimum_size = Vector2(0, 30)
+	deselect_btn.tooltip_text = "Désélectionner (Échap)"
 	deselect_btn.pressed.connect(_clear_face_selection)
 	_face_panel.add_child(deselect_btn)
 
@@ -251,9 +252,10 @@ func _build() -> void:
 	_stroke_plane_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_stroke_panel.add_child(_stroke_plane_label)
 	_stroke_panel.add_child(Ui.wrapped_muted("Verrouillez un point puis réglez la longueur ou l'angle ; les points restent dans le plan du trait."))
-	_stroke_delete_button = Ui.button("")
-	_stroke_delete_button.custom_minimum_size = Vector2(36, 30)
-	Icons.apply_icon(_stroke_delete_button, "delete", "Supprimer le trait (Suppr)", 18)
+	_stroke_delete_button = Ui.button("Supprimer le trait", false, true)
+	_stroke_delete_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stroke_delete_button.custom_minimum_size = Vector2(0, 30)
+	_stroke_delete_button.tooltip_text = "Supprimer le trait (Suppr)"
 	_stroke_delete_button.pressed.connect(_on_delete_selected_stroke)
 	_stroke_panel.add_child(_stroke_delete_button)
 

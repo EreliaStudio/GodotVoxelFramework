@@ -146,15 +146,16 @@ func _build() -> void:
 	props.add_child(_slots_list)
 	var slot_actions := Ui.hbox(6)
 	props.add_child(slot_actions)
-	var add_slot_btn := Ui.button("", true)
+	var add_slot_btn := Ui.button("Ajouter un slot", true)
 	add_slot_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_slot_btn.custom_minimum_size = Vector2(36, 30)
-	Icons.apply_icon(add_slot_btn, "slot_add", "Ajouter un slot", 18)
+	add_slot_btn.custom_minimum_size = Vector2(0, 30)
+	add_slot_btn.tooltip_text = "Ajouter un slot"
 	add_slot_btn.pressed.connect(_on_add_slot)
 	slot_actions.add_child(add_slot_btn)
-	var del_slot_btn := Ui.button("")
-	del_slot_btn.custom_minimum_size = Vector2(36, 30)
-	Icons.apply_icon(del_slot_btn, "slot_remove", "Supprimer le slot", 18)
+	var del_slot_btn := Ui.button("Supprimer le slot", false, true)
+	del_slot_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	del_slot_btn.custom_minimum_size = Vector2(0, 30)
+	del_slot_btn.tooltip_text = "Supprimer le slot"
 	del_slot_btn.pressed.connect(_on_delete_slot)
 	slot_actions.add_child(del_slot_btn)
 	_slot_summary = Ui.muted("Sélectionnez un slot pour régler sa position et son orientation.")
@@ -179,12 +180,15 @@ func _build() -> void:
 	_texture_path_label = Ui.muted("")
 	_texture_path_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	props.add_child(_texture_path_label)
-	var tex_actions := Ui.hbox(6)
+	var tex_actions := GridContainer.new()
+	tex_actions.columns = 2
+	tex_actions.add_theme_constant_override("h_separation", 6)
+	tex_actions.add_theme_constant_override("v_separation", 6)
 	props.add_child(tex_actions)
-	_copy_path_button = Ui.button("")
+	_copy_path_button = Ui.button("Copier le chemin")
 	_copy_path_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_copy_path_button.custom_minimum_size = Vector2(36, 30)
-	Icons.apply_icon(_copy_path_button, "copy_path", "Copier le chemin de la texture", 18)
+	_copy_path_button.custom_minimum_size = Vector2(0, 30)
+	_copy_path_button.tooltip_text = "Copier le chemin de la texture"
 	_copy_path_button.pressed.connect(func():
 		if _selected_id != "":
 			DisplayServer.clipboard_set(ProjectSettings.globalize_path(pack.part_texture_path(_selected_id)))
@@ -192,22 +196,22 @@ func _build() -> void:
 			_message_label.add_theme_color_override("font_color", Color("#34D399"))
 	)
 	tex_actions.add_child(_copy_path_button)
-	_regenerate_button = Ui.button("", true)
+	_regenerate_button = Ui.button("Régénérer", true)
 	_regenerate_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_regenerate_button.custom_minimum_size = Vector2(36, 30)
-	Icons.apply_icon(_regenerate_button, "refresh", "Régénérer la texture (écrase le PNG)", 18)
+	_regenerate_button.custom_minimum_size = Vector2(0, 30)
+	_regenerate_button.tooltip_text = "Régénérer la texture (écrase le PNG)"
 	_regenerate_button.pressed.connect(regenerate_texture)
 	tex_actions.add_child(_regenerate_button)
-	_reload_button = Ui.button("")
+	_reload_button = Ui.button("Recharger")
 	_reload_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_reload_button.custom_minimum_size = Vector2(36, 30)
-	Icons.apply_icon(_reload_button, "reload", "Recharger la texture depuis le PNG", 18)
+	_reload_button.custom_minimum_size = Vector2(0, 30)
+	_reload_button.tooltip_text = "Recharger la texture depuis le PNG"
 	_reload_button.pressed.connect(reload_texture)
 	tex_actions.add_child(_reload_button)
-	_export_button = Ui.button("")
+	_export_button = Ui.button("Exporter")
 	_export_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_export_button.custom_minimum_size = Vector2(36, 30)
-	Icons.apply_icon(_export_button, "export", "Exporter la texture vers user://exports", 18)
+	_export_button.custom_minimum_size = Vector2(0, 30)
+	_export_button.tooltip_text = "Exporter la texture vers user://exports"
 	_export_button.pressed.connect(export_texture)
 	tex_actions.add_child(_export_button)
 	props.add_child(Ui.divider())
