@@ -2,6 +2,15 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.52.2] — 2027-01-02
+
+- **Configurable studio header**: `VoxelStudio.studio_title` / `studio_subtitle` and
+  `set_studio_header(title, subtitle)` let host games customise the top-left header.
+- **Cleaner creator header**: the « + Prefab » button is now labelled « Nouveau prefab »,
+  and the active page title is hidden when it duplicates the active group title (e.g.
+  Accueil) along with its separator.
+- Tests: full suite **1111 assertions** green; version 0.52.2.
+
 ## [0.52.1] — 2027-01-02
 
 - **Creator display resolution + key-mode consistency**:
