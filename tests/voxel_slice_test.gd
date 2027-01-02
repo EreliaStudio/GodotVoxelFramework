@@ -148,6 +148,11 @@ func _run() -> void:
 	_pack.voxel_defs["stone"]["slots"]["top"]["animation"] = {"frame_count": 2, "duration_ms": 500, "duration": 0.5}
 	errors = _pack.validate()
 	_check(errors.any(func(e): return str(e).contains("exactement")), "flipbook validation requires exactly one duration unit")
+	_pack.voxel_defs["stone"]["slots"]["top"]["animation"] = {"frame_count": 0, "duration_ms": 500, "frame_stride": 1}
+	errors = _pack.validate()
+	_check(errors.any(func(e): return str(e).contains(">= 1")), "flipbook validation rejects zero frame_count")
+	_pack.voxel_defs["stone"]["slots"]["top"]["animation"] = {"frame_count": 1, "duration_ms": 500, "frame_stride": 1}
+	_check(_pack._validate_voxel_slots(_pack.voxel_defs["stone"]).is_empty(), "flipbook validation accepts single-frame animation")
 	_pack.voxel_defs["stone"]["slots"]["top"].erase("animation")
 	_pack.voxel_defs["stone"]["tags"] = ["dup", "dup"]
 	_check(not _pack.validate().is_empty(), "tag validation rejects duplicate tags")

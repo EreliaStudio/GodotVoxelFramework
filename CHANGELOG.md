@@ -2,6 +2,15 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.52.4] — 2027-01-02
+
+- **Voxel slot animation**: removed the **Animation flipbook** checkbox — every slot is
+  always animated and simply exposes **Frames** (default 1), **Pas** and **Durée (ms)**.
+  Single-frame slots are stored as a 1-frame animation; validation now accepts
+  `frame_count >= 1`. Frames/Pas/Durée reject zero or negative input (minimum 1, clamped on
+  typing and on commit).
+- Tests: full suite **1120 assertions** green; version 0.52.4.
+
 ## [0.52.3] — 2027-01-02
 
 - **Voxel creator page**:
