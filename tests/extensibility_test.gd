@@ -70,6 +70,12 @@ func _run() -> void:
 	i18n_pack.voxel_defs["grass"]["name"] = "content.voxel.grass.name"
 	i18n_pack.save()
 	_check(i18n_pack.translations.has_key("content.voxel.grass.name") and i18n_pack.translations.get_text("content.voxel.grass.name", "fr") == "", "key-mode pack save auto-adds referenced display keys with empty values")
+	i18n_pack.translations.set_translation("content.voxel.grass.name", "fr", "Herbe")
+	i18n_pack.translations.set_translation("content.voxel.grass.name", "en", "Grass")
+	_check(i18n_pack.content_display_name(i18n_pack.voxel_defs["grass"], "grass", "fr") == "Herbe" and i18n_pack.content_display_name(i18n_pack.voxel_defs["grass"], "grass", "en") == "Grass", "content_display_name resolves built-in name keys through the translation catalog per locale")
+	var generated_name_key := i18n_pack.make_content_display_name("voxel", "grass_new", "Voxel 2")
+	var copied_name_key := i18n_pack.make_content_display_name("voxel", "grass_copy", "Herbe copie", "content.voxel.grass.name")
+	_check(generated_name_key == "content.voxel.grass_new.name" and i18n_pack.translations.has_key(generated_name_key) and i18n_pack.translations.get_text(generated_name_key, "fr") == "" and copied_name_key == "content.voxel.grass_copy.name" and i18n_pack.translations.get_text(copied_name_key, "fr") == "Herbe" and i18n_pack.translations.get_text(copied_name_key, "en") == "Grass", "make_content_display_name generates and ensures new keys in key mode and copies translations for duplicates")
 	var i18n_reloaded := VoxelContentPack.new()
 	i18n_reloaded.load_dir("user://test_pack_ext_i18n")
 	_check(i18n_reloaded.translations.get_text("ui.title", "en") == "Hello" and i18n_reloaded.translations.get_text("ui.greeting", "fr") == "Bonjour {0}, {1} fois", "translation catalogs survive reload from locales/*.json")

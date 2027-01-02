@@ -2,6 +2,26 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.52.1] — 2027-01-02
+
+- **Creator display resolution + key-mode consistency**:
+  - Added `VoxelContentPack.content_display_name`, `make_content_display_key`,
+    `make_content_display_name` and `ensure_display_name_key`. Schema-page `content_ref`
+    and `map` reference dropdowns now show resolved names with ids (custom `name_key` and
+    built-in `name` keys), and document-bar « Ouvrir » menus resolve display names.
+  - Built-in pages (Matériaux, Forme, Collision, Voxel, Partie, Modèle, Animation) and the
+    visual entity page resolve translation keys in their entry menus, reference selectors
+    and previews; in key mode the name label reads « Clé du nom ».
+  - In key mode, new and duplicated built-in/schema entries auto-generate
+    `content.<type>.<id>.name` (and `.description` for entities) keys, ensure them in every
+    locale file and copy translations from the source key on duplicate. Edited name keys
+    are ensured on commit.
+  - French UI polish: Partie page labels now use « ancrage » / « EMPLACEMENTS
+    D'ARTICULATION » (data ids remain `anchor_N`), the part info line wraps cleanly, and
+    the Voxel selector is labelled « Forme de rendu ».
+- Docs: `docs/EXTENDING_CONTENT.md`, `docs/STUDIO.md`, `docs/MINI_MINECRAFT_SCREENS.md`.
+  Tests: extensibility **139** (+2), full suite **1110 assertions** green. Version 0.52.1.
+
 ## [0.52.0] — 2027-01-02
 
 - **Generic translation catalogs (`VoxelTranslations`, key mode)**:

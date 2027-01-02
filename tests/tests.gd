@@ -1305,9 +1305,9 @@ func _run() -> void:
 		var trash_btn := row_node.get_child(1) as Button
 		if select_btn == null or select_btn.text == "" or not select_btn.text.contains("("):
 			slot_rows_ok = false
-		if trash_btn == null or trash_btn.text != "" or trash_btn.icon == null or trash_btn.tooltip_text != "Retirer l'anchor":
+		if trash_btn == null or trash_btn.text != "" or trash_btn.icon == null or trash_btn.tooltip_text != "Retirer l'ancrage":
 			slot_rows_ok = false
-	_check((part_page._slots() as Array).size() == 2 and slot_rows_ok and part_page._add_anchor_button != null and part_page._add_anchor_button.text == "Ajouter anchor" and part_page._add_anchor_button.size_flags_horizontal == Control.SIZE_EXPAND_FILL and str((part_page._slots()[1] as Dictionary).get("name", "")) == "anchor_1", "part page lists anchors as rows with name/position/trash icon and a wide Ajouter anchor button below")
+	_check((part_page._slots() as Array).size() == 2 and slot_rows_ok and part_page._add_anchor_button != null and part_page._add_anchor_button.text == "Ajouter un ancrage" and part_page._add_anchor_button.size_flags_horizontal == Control.SIZE_EXPAND_FILL and str((part_page._slots()[1] as Dictionary).get("name", "")) == "anchor_1", "part page lists anchors as rows with name/position/trash icon and a wide Ajouter un ancrage button below")
 	var slots_before_delete: int = (part_page._slots() as Array).size()
 	part_page._on_delete_slot_at(1)
 	var slot_deleted_ok: bool = (part_page._slots() as Array).size() == slots_before_delete - 1 and part_page._selected_slot == -1

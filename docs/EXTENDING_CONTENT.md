@@ -343,6 +343,13 @@ as `pack.translations`. Locale files live in `<pack>/locales/<locale>.json` (for
   `name`/`description`, recursive `*_key` strings) and auto-adds any missing key to all
   locale files. With key mode off (default), content names stay raw display strings and no
   locale files are created.
+- `pack.content_display_name(def, fallback_id, locale)` resolves custom `name_key` entries
+  and built-in/schema `name` translation keys for creator labels, menus, references and
+  previews. `pack.make_content_display_key(type, id, field, fallback, copy_from_key)` /
+  `make_content_display_name(type, id, fallback, copy_from_key)` generate
+  `content.<type>.<id>.<field>` keys for new or duplicated built-in/schema entries in key
+  mode (copying translations from an existing key on duplicate) and ensure them in every
+  locale file; `ensure_display_name_key(value)` does the same for an edited key.
 
 ---
 

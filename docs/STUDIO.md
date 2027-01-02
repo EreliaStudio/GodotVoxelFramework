@@ -208,7 +208,7 @@ The embedded `VoxelCreator` hosts the voxel chantier pages:
   visor opening) are packed together as one logical group block preserving their relative 2D
   layout, so repainting a face region in the atlas stays coherent. Articulation anchors are
   shown as a compact list where each row displays the anchor name, its position relative to
-  the part and an icon-only trash button to remove that row; a full-width **Ajouter anchor**
+  the part and an icon-only trash button to remove that row; a full-width **Ajouter un ancrage**
   button sits directly below the list (selecting a row opens its name/position/rotation
   fields). Undo/Redo works on form snapshots; the inspector keeps only metadata/validation,
   articulation slots and texture generation/export/reload. (A future part collision mode will
