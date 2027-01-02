@@ -318,6 +318,34 @@ custom folders are saved and hashed with the rest of the pack.
 
 ---
 
+## Translations (key mode)
+
+The framework ships a generic, data-only translation catalog: `VoxelTranslations`, available
+as `pack.translations`. Locale files live in `<pack>/locales/<locale>.json` (for example
+`locales/fr.json` and `locales/en.json`) and map a translation key to a formatted string:
+
+```json
+{
+  "content.ability.ember_spit.name": "Crachat de braise",
+  "ability.ember_spit.description": "À l'impact : inflige {0} dégâts magiques, puis applique {1} pendant {2} tours."
+}
+```
+
+- Templates use std::format-style positional placeholders `{0}`, `{1}`, ... (`{{`/`}}` escape
+  literal braces). `VoxelTranslations.format_template(template, args)` renders them;
+  `format_key(key, locale, args)` resolves a key and formats it; `resolve(key, locale)`
+  returns the key itself when the translation is empty.
+- `ensure_key(key)` / `ensure_keys(keys)` add missing keys with an empty value to every
+  locale catalog and write the files. `set_translation(key, locale, text)` edits a value
+  programmatically (`seed_from_dir("res://game/locales")` merges seed translations).
+- When `VoxelTranslations.key_mode = true` (set by the game layer), `pack.save()` scans the
+  pack for referenced display keys (built-in top-level `name`, custom top-level
+  `name`/`description`, recursive `*_key` strings) and auto-adds any missing key to all
+  locale files. With key mode off (default), content names stay raw display strings and no
+  locale files are created.
+
+---
+
 ## 5. Demo example
 
 `examples/mini_minecraft/main.gd` calls:

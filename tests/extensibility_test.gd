@@ -55,6 +55,27 @@ func _run() -> void:
 	_check(pack.validate_content_entry("voxel", "grass").is_empty() and pack.validate_content_entry("voxel", "nope").size() == 1, "validate_content_entry works for built-ins")
 	_check(pack.validate_content_type("voxel").is_empty() and pack.get_content_defs("unknown").is_empty(), "validate_content_type works for built-ins and unknown types return empty")
 
+	# Generic translation catalog: locale JSON files, auto-added keys, std::format placeholders.
+	_remove_dir_recursive("user://test_pack_ext_i18n")
+	VoxelTranslations.key_mode = true
+	var i18n_pack := VoxelContentPack.load_or_create("user://test_pack_ext_i18n")
+	_check(i18n_pack.translations.ensure_keys(["ui.title", "ui.greeting"]) == 4 and FileAccess.file_exists("user://test_pack_ext_i18n/locales/fr.json") and FileAccess.file_exists("user://test_pack_ext_i18n/locales/en.json"), "translation catalog auto-adds missing keys to fr.json and en.json")
+	_check(not i18n_pack.translations.ensure_key("ui.title") and i18n_pack.translations.has_key("ui.greeting") and i18n_pack.translations.missing_locales_for("ui.title").is_empty(), "translation catalog does not duplicate existing keys")
+	i18n_pack.translations.set_translation("ui.title", "fr", "Bonjour")
+	i18n_pack.translations.set_translation("ui.title", "en", "Hello")
+	i18n_pack.translations.set_translation("ui.greeting", "fr", "Bonjour {0}, {1} fois")
+	i18n_pack.translations.set_translation("ui.greeting", "en", "Hello {0}, {1} times")
+	_check(i18n_pack.translations.resolve("ui.title", "fr") == "Bonjour" and i18n_pack.translations.resolve("ui.title", "en") == "Hello" and i18n_pack.translations.resolve("ui.missing", "fr") == "ui.missing", "translation catalog resolves locales and falls back to keys")
+	_check(i18n_pack.translations.format_key("ui.greeting", "fr", ["Vaylora", 3]) == "Bonjour Vaylora, 3 fois" and i18n_pack.translations.format_key("ui.greeting", "en", ["Vaylora", 3]) == "Hello Vaylora, 3 times" and VoxelTranslations.format_template("{{literal}} {1}-{0}", ["A", "B"]) == "{literal} B-A", "translation catalog formats std::format-style positional placeholders and escaped braces")
+	i18n_pack.voxel_defs["grass"]["name"] = "content.voxel.grass.name"
+	i18n_pack.save()
+	_check(i18n_pack.translations.has_key("content.voxel.grass.name") and i18n_pack.translations.get_text("content.voxel.grass.name", "fr") == "", "key-mode pack save auto-adds referenced display keys with empty values")
+	var i18n_reloaded := VoxelContentPack.new()
+	i18n_reloaded.load_dir("user://test_pack_ext_i18n")
+	_check(i18n_reloaded.translations.get_text("ui.title", "en") == "Hello" and i18n_reloaded.translations.get_text("ui.greeting", "fr") == "Bonjour {0}, {1} fois", "translation catalogs survive reload from locales/*.json")
+	VoxelTranslations.key_mode = false
+	_remove_dir_recursive("user://test_pack_ext_i18n")
+
 	# ------------------------------------------------------------------
 	# 1. Custom content type registration + generic CRUD/validation/build.
 	# ------------------------------------------------------------------

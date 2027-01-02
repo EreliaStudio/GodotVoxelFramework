@@ -2,6 +2,23 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.52.0] — 2027-01-02
+
+- **Generic translation catalogs (`VoxelTranslations`, key mode)**:
+  - New data-only locale catalogs under `<pack>/locales/<locale>.json` (`fr.json`, `en.json`
+    by default) exposed as `VoxelContentPack.translations`; loaded on `load_dir`, saved on
+    `save()` (empty catalogs do not create files unless keys were added).
+  - APIs: `ensure_key`/`ensure_keys` (auto-add missing keys with empty values to every
+    locale), `set_translation`, `get_text`, `resolve` (fallback to key), `format_key` /
+    `format_template` with std::format-style positional placeholders `{0}`, `{1}` and
+    escaped `{{`/`}}`, `seed_from_dir`, `locale_ids`, `keys`.
+  - `VoxelTranslations.key_mode` (disabled by default for the sample game, enabled by game
+    layers such as Vaylora): `VoxelContentPack.save()` collects referenced display keys
+    (built-in top-level `name`, custom top-level `name`/`description`, recursive `*_key`
+    fields) and auto-adds them to every locale file.
+  - Docs: `docs/EXTENDING_CONTENT.md` translation section. Tests: extensibility **137**
+    (+6). Version 0.52.0.
+
 ## [0.51.0] — 2027-01-01
 
 - **Grouped creator page navigation** (no more truncated tab strip): `VoxelCreator.register_page()`
