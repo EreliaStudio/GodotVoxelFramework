@@ -1462,6 +1462,62 @@ func _run() -> void:
 	_check((_pack.model_defs[new_model_id]["nodes"] as Array).size() == 2, "model page adds a child node through a slot")
 	_check(_pack.build_model(new_model_id).validate().is_empty(), "edited model validates: %s" % str(_pack.build_model(new_model_id).validate()))
 	_check(model_page._instance != null, "model page builds a preview instance")
+	# Slot markers, Attacher menu and selected-part transform gizmo.
+	model_page._select_node(-1)
+	var new_markers: Array = model_page._slot_markers
+	var new_marker_mesh: MeshInstance3D = null
+	if not new_markers.is_empty():
+		new_marker_mesh = (new_markers[0] as Node3D).get_node_or_null("MarkerSphere") as MeshInstance3D
+	var new_marker_mat: StandardMaterial3D = new_marker_mesh.material_override as StandardMaterial3D if new_marker_mesh != null else null
+	_check(new_markers.size() == 2 and new_marker_mesh != null and new_marker_mat != null and new_marker_mat.albedo_color == Color("#FBBF24") and new_marker_mat.no_depth_test and (new_markers[0] as Node3D).visible and (new_markers[0] as Node3D).name.begins_with("SlotMarker_"), "model preview shows clickable yellow slot spheres for every slot on the model")
+	var attach_menu: PopupMenu = model_page._attach_menu
+	model_page._attach_parent_index = 1
+	model_page._attach_slot_name = "hand"
+	model_page._populate_attach_menu(attach_menu)
+	var crystal_item := -1
+	for menu_index in attach_menu.item_count:
+		if str(attach_menu.get_item_metadata(menu_index)) == "crystal":
+			crystal_item = menu_index
+	_check(attach_menu.item_count >= 8 and attach_menu.is_item_disabled(0) and str(attach_menu.get_item_text(0)) == "Attacher à arm · hand" and crystal_item >= 0, "clicking a slot opens the Attacher menu listing every available part")
+	var nodes_before_attach: int = (model_page._nodes() as Array).size()
+	if crystal_item >= 0:
+		model_page._on_attach_menu_index_pressed(crystal_item)
+	var attached_nodes: Array = _pack.model_defs[new_model_id]["nodes"]
+	var attached_ok: bool = attached_nodes.size() == nodes_before_attach + 1
+	if attached_ok:
+		var attached: Dictionary = attached_nodes[attached_nodes.size() - 1]
+		attached_ok = str(attached.get("part_id", "")) == "crystal" and int(attached.get("parent", -1)) == 1 and str(attached.get("slot", "")) == "hand" and (attached.get("position", []) as Array) == [0.0, 0.0, 0.0] and (attached.get("rotation", []) as Array) == [0.0, 0.0, 0.0] and (attached.get("scale", []) as Array) == [1.0, 1.0, 1.0] and _pack.build_model(new_model_id).validate().is_empty()
+	_check(attached_ok, "Attacher attaches the chosen part with its anchor on the clicked slot and keeps the model valid")
+	_check(model_page._attach_part_to_slot(1, "missing_slot", "crystal") == -1, "Attacher rejects an unknown slot")
+	model_page._select_node(0)
+	var markers_hidden: bool = not model_page._slot_markers.is_empty()
+	for marker_node in model_page._slot_markers:
+		if (marker_node as Node3D).visible:
+			markers_hidden = false
+	_check(markers_hidden and not model_page._gizmo_context().is_empty() and model_page._gizmo_root != null and model_page._gizmo_root.visible and model_page._gizmo_mode_bar.visible and (model_page._gizmo_mode_buttons["translate"] as Button).theme_type_variation == "PrimaryButton", "selecting a part hides the slot spheres and shows the part transform gizmo with mode buttons")
+	model_page._set_gizmo_mode("rotate")
+	_check(model_page._gizmo_mode == "rotate" and (model_page._gizmo_groups["rotate"] as Node3D).visible and not (model_page._gizmo_groups["translate"] as Node3D).visible and (model_page._gizmo_mode_buttons["rotate"] as Button).theme_type_variation == "PrimaryButton", "gizmo mode buttons switch between translate, rotate and scale")
+	model_page._set_gizmo_mode("scale")
+	var root_node: Dictionary = model_page._nodes()[0]
+	model_page._apply_gizmo_value(root_node, "position", Vector3(0.5, 1.0, -0.5))
+	model_page._apply_gizmo_value(root_node, "rotation", Vector3(0.0, 45.0, 0.0))
+	model_page._apply_gizmo_value(root_node, "scale", Vector3(1.2, 1.2, 1.2))
+	var root_element: Node3D = model_page._instance.get_element_node(str(root_node.get("name", "anvil")))
+	_check(root_element != null and root_element.position.is_equal_approx(Vector3(0.5, 1.0, -0.5)) and root_element.rotation_degrees.is_equal_approx(Vector3(0.0, 45.0, 0.0)) and root_element.scale.is_equal_approx(Vector3(1.2, 1.2, 1.2)) and _pack.model_defs[new_model_id]["nodes"][0]["position"] == [0.5, 1.0, -0.5], "gizmo edits apply position, rotation and scale to the selected part node")
+	model_page._select_node(-1)
+	var markers_shown_again: bool = not model_page._slot_markers.is_empty()
+	for marker_node in model_page._slot_markers:
+		if not (marker_node as Node3D).visible:
+			markers_shown_again = false
+	_check(markers_shown_again and not model_page._gizmo_root.visible and not model_page._gizmo_mode_bar.visible, "deselecting a part hides the gizmo and shows the slot spheres again")
+	model_page._select("golem", true)
+	var golem_markers: Array = model_page._slot_markers
+	var golem_marker_mesh: MeshInstance3D = null
+	if not golem_markers.is_empty():
+		golem_marker_mesh = (golem_markers[0] as Node3D).get_node_or_null("MarkerSphere") as MeshInstance3D
+	var golem_marker_mat: StandardMaterial3D = golem_marker_mesh.material_override as StandardMaterial3D if golem_marker_mesh != null else null
+	_check(golem_markers.size() == 8 and golem_marker_mat != null and golem_marker_mat.albedo_color == Color("#FBBF24") and golem_marker_mat.no_depth_test, "golem preview exposes its eight slot spheres drawn through the parts")
+	model_page._select(new_model_id, false)
 	model_page._on_delete()
 	_check(_pack.model_defs.size() == model_count, "model page deletes model")
 

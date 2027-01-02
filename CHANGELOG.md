@@ -2,6 +2,21 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.52.5] — 2027-01-02
+
+- **Model creator page**:
+  - Every part slot is displayed in the 3D preview as a clickable yellow sphere (drawn
+    through parts) with its slot name. Clicking a slot opens the **Attacher** context menu;
+    choosing a part adds a child node on that slot with its anchor aligned on the slot
+    (zero local position/rotation, unit scale).
+  - Clicking a part mesh in the preview selects its node, hides the slot spheres and shows a
+    transform gizmo with **Déplacer / Pivoter / Échelle** mode buttons; dragging axes/rings/
+    handles edits the node position, rotation and scale live. Clicking empty space
+    deselects and restores the spheres.
+  - Removed the per-model counter line, the hierarchy placeholder messages and the bottom
+    descriptive paragraph from the inspector.
+- Tests: full suite **1129 assertions** green; version 0.52.5.
+
 ## [0.52.4] — 2027-01-02
 
 - **Voxel slot animation**: removed the **Animation flipbook** checkbox — every slot is

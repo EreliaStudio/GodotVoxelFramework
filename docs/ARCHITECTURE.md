@@ -139,7 +139,7 @@ Sparkle shapes.
   custom content type. Pages edit dictionaries in the working pack, invalidate the snapshot and
   emit change notifications; the top bar shows live validation and saves the pack; **Modèle** is
   viewport-first with an icon-only **Ouvrir un modèle** document-bar menu and a minimal right
-  inspector (no left model list)
+  inspector (no left model list); the 3D preview shows every part slot as a clickable yellow sphere (clicking one opens the **Attacher** menu to add a part anchored on that slot), and clicking a part hides the spheres and shows the translate/rotate/scale gizmo for that node
   (`pack_saved`). It can run standalone or embedded in `VoxelStudio` (`setup(pack, embedded,
   top_inset)` hides its close button, offsets its page bar below the studio open-files bar and
   emits `dirty_changed`).
