@@ -217,7 +217,7 @@ func save() -> void:
 	_has_locale_files = true
 
 
-## Merges locale JSON files from `seed_dir` (e.g. `res://game/locales`). Missing locales are
+## Merges locale JSON files from `seed_dir` (e.g. `res://locales`). Missing locales are
 ## created, missing or empty translations are filled from the seed, and files are saved.
 func seed_from_dir(seed_dir: String) -> int:
 	var merged := 0
