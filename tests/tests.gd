@@ -1224,6 +1224,13 @@ func _run() -> void:
 	var voxel_menu: PopupMenu = voxel_page._document_bar.open_button.get_popup()
 	voxel_page._document_bar._populate(voxel_menu)
 	_check(not ("_list_box" in voxel_page) and voxel_page._document_bar != null and voxel_page._document_bar.open_button.tooltip_text == "Ouvrir un voxel" and voxel_menu.item_count == voxel_count and voxel_page._delete_button.text == "", "voxel page has no left list and exposes icon-only document-bar actions with an Ouvrir un voxel menu")
+	var voxel_helper_paragraphs := 0
+	for voxel_label in voxel_page.find_children("*", "Label", true, false):
+		var voxel_label_text := str((voxel_label as Label).text)
+		if voxel_label_text.begins_with("Un voxel =") or voxel_label_text.begins_with("Frames consécutives"):
+			voxel_helper_paragraphs += 1
+	_check(voxel_helper_paragraphs == 0, "voxel page hides descriptive helper paragraphs from the creator inspector")
+	_check(not ("_slot_span_x_spin" in voxel_page) and not ("_slot_span_y_spin" in voxel_page), "voxel slot editor exposes single-tile sprites without tile-span controls")
 	var voxel_editor_buttons_ok: bool = voxel_page._open_shape_button != null and voxel_page._open_collision_button != null and voxel_page._open_material_button != null
 	for entry in [[voxel_page._open_shape_button, voxel_page._shape_select, "Ouvrir l'éditeur Forme"], [voxel_page._open_collision_button, voxel_page._collision_select, "Ouvrir l'éditeur Collision"], [voxel_page._open_material_button, voxel_page._material_select, "Ouvrir l'éditeur Matériaux"]]:
 		var open_btn: Button = entry[0]
@@ -1270,8 +1277,20 @@ func _run() -> void:
 	voxel_page._on_slot_animation_toggled(false)
 	_check(not _pack.voxel_defs[new_voxel_id]["slots"][first_slot].has("animation"), "voxel page disables slot animation")
 	_check(voxel_page._add_tag("demo_tag") and _pack.voxel_defs[new_voxel_id]["tags"].has("demo_tag"), "voxel page adds free tags")
-	voxel_page._remove_tag("demo_tag")
+	var tag_edit_node = voxel_page.find_child("TagEdit_0", true, false)
+	var tag_remove_node = voxel_page.find_child("TagRemove_0", true, false)
+	var tag_add_button = voxel_page.find_child("TagAddButton", true, false) as Button
+	_check(tag_edit_node is LineEdit and (tag_edit_node as LineEdit).text == "demo_tag" and tag_remove_node is Button and tag_add_button != null and tag_add_button.theme_type_variation == "PrimaryButton" and tag_add_button.text == "Ajouter un tag", "voxel tags render editable rows with delete buttons and a centered light-blue add button")
+	(tag_remove_node as Button).pressed.emit()
 	_check(_pack.voxel_defs[new_voxel_id]["tags"].is_empty(), "voxel page removes tags")
+	tag_add_button.pressed.emit()
+	var added_tag_edit = voxel_page.find_child("TagEdit_0", true, false) as LineEdit
+	var tag_add_ok: bool = added_tag_edit != null and (_pack.voxel_defs[new_voxel_id]["tags"] as Array) == [""]
+	if added_tag_edit != null:
+		voxel_page._on_tag_edited(0, "demo_tag")
+	tag_add_ok = tag_add_ok and (_pack.voxel_defs[new_voxel_id]["tags"] as Array) == ["demo_tag"]
+	_check(tag_add_ok, "voxel tag add button appends an editable empty row and edited tags commit")
+	voxel_page._remove_tag("demo_tag")
 	voxel_page._on_light_toggled(true)
 	_check(_pack.voxel_defs[new_voxel_id].has("light") and str(_pack.voxel_defs[new_voxel_id]["light"].get("type", "")) == "omni", "voxel page adds a default omni light profile")
 	voxel_page._on_light_toggled(false)

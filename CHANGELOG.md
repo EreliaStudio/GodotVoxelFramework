@@ -2,6 +2,18 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.52.3] — 2027-01-02
+
+- **Voxel creator page**:
+  - Removed the two descriptive helper paragraphs from the right inspector
+    (« Un voxel = … » and « Frames consécutives… ») to keep the creator free of onboarding
+    text.
+  - Removed the **Étendue** (tile span) row: slots are edited as single-tile sprites
+    (`tile_span` remaining runtime data stays backward compatible).
+  - **Tags** now render as editable rows (one tag field + danger trash button per row) with
+    a centered light-blue **Ajouter un tag** primary button below the list.
+- Tests: full suite **1115 assertions** green; version 0.52.3.
+
 ## [0.52.2] — 2027-01-02
 
 - **Configurable studio header**: `VoxelStudio.studio_title` / `studio_subtitle` and
