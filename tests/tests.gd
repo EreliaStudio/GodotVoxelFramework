@@ -1470,6 +1470,12 @@ func _run() -> void:
 		new_marker_mesh = (new_markers[0] as Node3D).get_node_or_null("MarkerSphere") as MeshInstance3D
 	var new_marker_mat: StandardMaterial3D = new_marker_mesh.material_override as StandardMaterial3D if new_marker_mesh != null else null
 	_check(new_markers.size() == 2 and new_marker_mesh != null and new_marker_mat != null and new_marker_mat.albedo_color == Color("#FBBF24") and new_marker_mat.no_depth_test and (new_markers[0] as Node3D).visible and (new_markers[0] as Node3D).name.begins_with("SlotMarker_"), "model preview shows clickable yellow slot spheres for every slot on the model")
+	model_page._select_slot_marker(1, "hand")
+	var hand_mesh := ((model_page._slot_markers[1] as Node3D).get_node_or_null("MarkerSphere") as MeshInstance3D)
+	var other_mesh := ((model_page._slot_markers[0] as Node3D).get_node_or_null("MarkerSphere") as MeshInstance3D)
+	_check(hand_mesh != null and other_mesh != null and (hand_mesh.material_override as StandardMaterial3D).albedo_color == Color("#7DD3FC") and (other_mesh.material_override as StandardMaterial3D).albedo_color == Color("#FBBF24"), "selected slot sphere is highlighted in light blue while other slots stay yellow")
+	model_page._clear_slot_marker_selection()
+	_check((hand_mesh.material_override as StandardMaterial3D).albedo_color == Color("#FBBF24"), "closing the Attacher menu restores the selected slot sphere to yellow")
 	var attach_menu: PopupMenu = model_page._attach_menu
 	model_page._attach_parent_index = 1
 	model_page._attach_slot_name = "hand"
@@ -1488,7 +1494,24 @@ func _run() -> void:
 		var attached: Dictionary = attached_nodes[attached_nodes.size() - 1]
 		attached_ok = str(attached.get("part_id", "")) == "crystal" and int(attached.get("parent", -1)) == 1 and str(attached.get("slot", "")) == "hand" and (attached.get("position", []) as Array) == [0.0, 0.0, 0.0] and (attached.get("rotation", []) as Array) == [0.0, 0.0, 0.0] and (attached.get("scale", []) as Array) == [1.0, 1.0, 1.0] and _pack.build_model(new_model_id).validate().is_empty()
 	_check(attached_ok, "Attacher attaches the chosen part with its anchor on the clicked slot and keeps the model valid")
+	model_page._populate_attach_menu(attach_menu)
+	var delete_index := attach_menu.item_count - 1
+	var delete_meta = attach_menu.get_item_metadata(delete_index)
+	var delete_ok: bool = delete_meta is Dictionary and str((delete_meta as Dictionary).get("action", "")) == "delete" and int((delete_meta as Dictionary).get("node_index", -1)) == 2 and str(attach_menu.get_item_text(delete_index)).contains("Cristal")
+	_check(delete_ok and attach_menu.is_item_disabled(attach_menu.item_count - 2), "Attacher menu lists existing parts attached to the slot at the end with a delete action")
+	if delete_ok:
+		model_page._on_attach_menu_index_pressed(delete_index)
+	_check((_pack.model_defs[new_model_id]["nodes"] as Array).size() == nodes_before_attach and _pack.build_model(new_model_id).validate().is_empty(), "deleting an attached part from the slot menu removes its node and keeps the model valid")
 	_check(model_page._attach_part_to_slot(1, "missing_slot", "crystal") == -1, "Attacher rejects an unknown slot")
+	# Gizmo pivot stays on the slot anchor even after the child is translated.
+	model_page._select_node(1)
+	var child_node: Dictionary = model_page._nodes()[1]
+	var joint_before: Node3D = model_page._instance.get_joint_node(str(model_page._nodes()[0].get("name", "anvil")), "top")
+	var ctx_before: Dictionary = model_page._gizmo_context()
+	model_page._apply_gizmo_value(child_node, "position", Vector3(0.5, 0.0, 0.0))
+	var ctx_after: Dictionary = model_page._gizmo_context()
+	var child_element: Node3D = model_page._instance.get_element_node(str(child_node.get("name", "arm")))
+	_check(joint_before != null and not ctx_before.is_empty() and (ctx_before["pivot"] as Vector3).is_equal_approx(joint_before.global_position) and (ctx_after["pivot"] as Vector3).is_equal_approx(joint_before.global_position) and child_element != null and not (ctx_after["pivot"] as Vector3).is_equal_approx(child_element.global_position), "gizmo stays centered on the slot anchor instead of the moved part origin")
 	model_page._select_node(0)
 	var markers_hidden: bool = not model_page._slot_markers.is_empty()
 	for marker_node in model_page._slot_markers:
@@ -1498,6 +1521,22 @@ func _run() -> void:
 	model_page._set_gizmo_mode("rotate")
 	_check(model_page._gizmo_mode == "rotate" and (model_page._gizmo_groups["rotate"] as Node3D).visible and not (model_page._gizmo_groups["translate"] as Node3D).visible and (model_page._gizmo_mode_buttons["rotate"] as Button).theme_type_variation == "PrimaryButton", "gizmo mode buttons switch between translate, rotate and scale")
 	model_page._set_gizmo_mode("scale")
+	var model_ev_r := InputEventKey.new()
+	model_ev_r.physical_keycode = KEY_R
+	model_ev_r.pressed = true
+	model_page._unhandled_key_input(model_ev_r)
+	var shortcut_ok: bool = model_page._gizmo_mode == "rotate" and (model_page._gizmo_groups["rotate"] as Node3D).visible
+	var model_ev_t := InputEventKey.new()
+	model_ev_t.physical_keycode = KEY_T
+	model_ev_t.pressed = true
+	model_page._unhandled_key_input(model_ev_t)
+	shortcut_ok = shortcut_ok and model_page._gizmo_mode == "translate" and (model_page._gizmo_groups["translate"] as Node3D).visible
+	var model_ev_e := InputEventKey.new()
+	model_ev_e.physical_keycode = KEY_E
+	model_ev_e.pressed = true
+	model_page._unhandled_key_input(model_ev_e)
+	shortcut_ok = shortcut_ok and model_page._gizmo_mode == "scale" and (model_page._gizmo_groups["scale"] as Node3D).visible
+	_check(shortcut_ok, "R/T/E keyboard shortcuts switch the gizmo to rotate, translate and scale")
 	var root_node: Dictionary = model_page._nodes()[0]
 	model_page._apply_gizmo_value(root_node, "position", Vector3(0.5, 1.0, -0.5))
 	model_page._apply_gizmo_value(root_node, "rotation", Vector3(0.0, 45.0, 0.0))

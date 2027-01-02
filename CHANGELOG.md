@@ -2,6 +2,20 @@
 
 All notable changes to the Godot Voxel Framework are recorded here.
 
+## [0.52.6] — 2027-01-02
+
+- **Model creator page**:
+  - The slot sphere selected in the 3D preview (while the **Attacher** menu is open) is
+    highlighted in light blue (`#7DD3FC`) with its label tinted accordingly; closing the
+    menu restores it to yellow.
+  - The **Attacher** menu also lists the parts already attached to the selected slot at the
+    end, each with a trash icon to remove that node (and its descendants).
+  - The part transform gizmo stays centered on the slot anchor (root parts use the model
+    anchor); rotation orbits the part around that slot anchor and the gizmo remains on the
+    slot after translating the part. Keyboard shortcuts: **R** = Pivoter, **T** = Déplacer,
+    **E** = Échelle.
+- Tests: full suite **1135 assertions** green; version 0.52.6.
+
 ## [0.52.5] — 2027-01-02
 
 - **Model creator page**:
